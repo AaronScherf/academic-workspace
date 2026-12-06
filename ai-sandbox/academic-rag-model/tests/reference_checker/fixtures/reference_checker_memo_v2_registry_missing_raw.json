@@ -1,0 +1,2031 @@
+{
+  "10.1214/24-AOAS1959": {
+    "status": 200,
+    "data": {
+      "status": "ok",
+      "message-type": "work",
+      "message-version": "1.0.0",
+      "message": {
+        "indexed": {
+          "date-parts": [
+            [
+              2026,
+              10,
+              8
+            ]
+          ],
+          "date-time": "2026-10-08T05:32:41Z",
+          "timestamp": 1791437561387,
+          "version": "4.3.3"
+        },
+        "reference-count": 45,
+        "publisher": "Institute of Mathematical Statistics",
+        "issue": "1",
+        "content-domain": {
+          "domain": [],
+          "crossmark-restriction": false
+        },
+        "short-container-title": [
+          "Ann. Appl. Stat."
+        ],
+        "published-print": {
+          "date-parts": [
+            [
+              2025,
+              3,
+              1
+            ]
+          ]
+        },
+        "abstract": "",
+        "DOI": "10.1214/24-aoas1959",
+        "type": "journal-article",
+        "created": {
+          "date-parts": [
+            [
+              2025,
+              3,
+              18
+            ]
+          ],
+          "date-time": "2025-03-18T01:18:38Z",
+          "timestamp": 1742260718000
+        },
+        "page": "286-301",
+        "source": "Crossref",
+        "is-referenced-by-count": 4,
+        "title": [
+          "The short-term dynamics of conflict-driven displacement: Bayesian modeling of disaggregated data from Somalia"
+        ],
+        "prefix": "10.1214",
+        "volume": "19",
+        "author": [
+          {
+            "given": "Gregor",
+            "family": "Zens",
+            "sequence": "first",
+            "affiliation": [
+              {
+                "name": "Population and Just Societies Program, International Institute for Applied Systems Analysis (IIASA)"
+              }
+            ],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Lisa",
+            "family": "Thalheimer",
+            "sequence": "additional",
+            "affiliation": [
+              {
+                "name": "Environment and Migration: Interactions and Choices Division, United Nations University (UNU)"
+              }
+            ],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          }
+        ],
+        "member": "108",
+        "reference": [
+          {
+            "key": "35",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>Schwartz, J.</small> (2000). The distributed lag between air pollution and daily deaths. <i>Epidemiology</i> <b>11</b> 320–326.",
+            "DOI": "10.1097/00001648-200005000-00016"
+          },
+          {
+            "key": "24",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>Makalic, E.</small> and <small>Schmidt, D. F.</small> (2016). A simple sampler for the horseshoe estimator. <i>IEEE Signal Process. Lett.</i> <b>23</b> 179–182.",
+            "DOI": "10.1109/LSP.2015.2503725"
+          },
+          {
+            "key": "29",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>PIIRONEN, J.</small> and <small>VEHTARI, A.</small> (2017). Sparsity information and regularization in the horseshoe and other shrinkage priors. <i>Electron. J. Stat.</i> <b>11</b> 5018–5051.",
+            "DOI": "10.1214/17-EJS1337SI"
+          },
+          {
+            "key": "20",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>GHYSELS, E.</small>, <small>SINKO, A.</small> and <small>VALKANOV, R.</small> (2007). Midas regressions: Further results and new directions. <i>Econometric Rev.</i> <b>26</b> 53–90.",
+            "DOI": "10.1080/07474930600972467"
+          },
+          {
+            "key": "9",
+            "unstructured": "<small>CARVALHO, C. M.</small>, <small>POLSON, N. G.</small> and <small>SCOTT, J. G.</small> (2009). Handling sparsity via the horseshoe. In <i>Artificial Intelligence and Statistics</i> 73–80. PMLR."
+          },
+          {
+            "key": "4",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>BERRY, L. R.</small> and <small>WEST, M.</small> (2020). Bayesian forecasting of many count-valued time series. <i>J. Bus. Econom. Statist.</i> <b>38</b> 872–887.",
+            "DOI": "10.1080/07350015.2019.1604372"
+          },
+          {
+            "key": "3",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>BERRY, L. R.</small>, <small>HELMAN, P.</small> and <small>WEST, M.</small> (2020). Probabilistic forecasting of heterogeneous consumer transaction–sales time series. <i>Int. J. Forecast.</i> <b>36</b> 552–569.",
+            "DOI": "10.1016/j.ijforecast.2019.07.007"
+          },
+          {
+            "key": "8",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>CARROLL, R. J.</small>, <small>RUPPERT, D.</small>, <small>STEFANSKI, L. A.</small> and <small>CRAINICEANU, C. M.</small> (2006). <i>Measurement Error in Nonlinear Models</i>: <i>A Modern Perspective</i>, 2nd ed. <i>Monographs on Statistics and Applied Probability</i> <b>105</b>. CRC Press/CRC, Boca Raton, FL.",
+            "DOI": "10.1201/9781420010138"
+          },
+          {
+            "key": "43",
+            "unstructured": "<small>West, M.</small> and <small>Harrison, J.</small> (1997). <i>Bayesian Forecasting and Dynamic Models</i>, 2nd ed. <i>Springer Series in Statistics</i>. Springer, New York."
+          },
+          {
+            "key": "22",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>Lang, S.</small> and <small>Brezger, A.</small> (2004). Bayesian P-splines. <i>J. Comput. Graph. Statist.</i> <b>13</b> 183–212.",
+            "DOI": "10.1198/1061860043010"
+          },
+          {
+            "key": "37",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>TAI, X. H.</small>, <small>MEHRA, S.</small> and <small>BLUMENSTOCK, J. E.</small> (2022). Mobile phone data reveal the effects of violence on internal displacement in Afghanistan. <i>Nat. Hum. Behav.</i> <b>6</b> 624–634.",
+            "DOI": "10.1038/s41562-022-01336-4"
+          },
+          {
+            "key": "1",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>ABEL, G. J.</small>, <small>BROTTRAGER, M.</small>, <small>CUARESMA, J. C.</small> and <small>MUTTARAK, R.</small> (2019). Climate, conflict and forced migration. <i>Glob. Environ. Change</i> <b>54</b> 239–249.",
+            "DOI": "10.1016/j.gloenvcha.2018.12.003"
+          },
+          {
+            "key": "2",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>BALL, P.</small> and <small>ASHER, J.</small> (2002). Statistics and Slobodan: Using data analysis and statistics in the war crimes trial of former president Milosevic. <i>Chance</i> <b>15</b> 17–24.",
+            "DOI": "10.1080/09332480.2002.10554820"
+          },
+          {
+            "key": "5",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>BEYER, R. M.</small>, <small>SCHEWE, J.</small> and <small>LOTZE-CAMPEN, H.</small> (2022). Gravity models do not explain, and cannot predict, international migration dynamics. <i>Humanit. Soc. Sci. Commun.</i> <b>9</b> 1–10.",
+            "DOI": "10.1057/s41599-022-01067-x"
+          },
+          {
+            "key": "6",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>BIJAK, J.</small>, <small>DISNEY, G.</small>, <small>FINDLAY, A. M.</small>, <small>FORSTER, J. J.</small>, <small>SMITH, P. W. F.</small> and <small>WIŚNIOWSKI, A.</small> (2019). Assessing time series models for forecasting international migration: Lessons from the United Kingdom. <i>J. Forecast.</i> <b>38</b> 470–487.",
+            "DOI": "10.1002/for.2576"
+          },
+          {
+            "key": "7",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>BOHRA-MISHRA, P.</small> and <small>MASSEY, D. S.</small> (2011). Individual decisions to migrate during civil conflict. <i>Demography</i> <b>48</b> 401–424.",
+            "DOI": "10.1007/s13524-011-0016-5"
+          },
+          {
+            "key": "10",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>CHAN, J. C. C.</small> and <small>JELIAZKOV, I.</small> (2009). Efficient simulation and integrated likelihood estimation in state space models. <i>Int. J. Math. Model. Numer. Optim.</i> <b>1</b> 101–120.",
+            "DOI": "10.1504/IJMMNO.2009.030090"
+          },
+          {
+            "key": "11",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>CONTE, A.</small> and <small>MIGALI, S.</small> (2019). The role of conflict and organized violence in international forced migration. <i>Demogr. Res.</i> <b>41</b> 393–424.",
+            "DOI": "10.4054/DemRes.2019.41.14"
+          },
+          {
+            "key": "12",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>CONTI, G.</small>, <small>FRÜHWIRTH-SCHNATTER, S.</small>, <small>HECKMAN, J. J.</small> and <small>PIATEK, R.</small> (2014). Bayesian exploratory factor analysis. <i>J. Econometrics</i> <b>183</b> 31–57.",
+            "DOI": "10.1016/j.jeconom.2014.06.008"
+          },
+          {
+            "key": "13",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>DAVENPORT, C.</small>, <small>MOORE, W.</small> and <small>POE, S.</small> (2003). Sometimes you just have to leave: Domestic threats and forced migration, 1964-1989. <i>Int. Interact.</i> <b>29</b> 27–55.",
+            "DOI": "10.1080/03050620304597"
+          },
+          {
+            "key": "14",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>DIEBOLD, F. X.</small> (2015). Comparing predictive accuracy, twenty years later: A personal perspective on the use and abuse of Diebold-Mariano tests. <i>J. Bus. Econom. Statist.</i> <b>33</b> 1–9.",
+            "DOI": "10.1080/07350015.2014.983236"
+          },
+          {
+            "key": "15",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>DIRIKGIL, N.</small> (2023). Addressing the prevention of internal displacement: The right not to be arbitrarily displaced. <i>J. Int. Migr. Integr.</i> <b>24</b> 113–138.",
+            "DOI": "10.1007/s12134-022-00935-4"
+          },
+          {
+            "key": "16",
+            "unstructured": "<small>DRC</small> (2022). Global displacement forecast 2022. Danish Refugee Council Technical Report."
+          },
+          {
+            "key": "17",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>ECK, K.</small> (2012). In data we trust? A comparison of UCDP GED and ACLED conflict events datasets. <i>Coop. Confl.</i> <b>47</b> 124–141.",
+            "DOI": "10.1177/0010836711434463"
+          },
+          {
+            "key": "18",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>ENGEL, S.</small> and <small>IBÁÑEZ, A. M.</small> (2007). Displacement due to violence in Colombia: A household-level analysis. <i>Econ. Dev. Cult. Change</i> <b>55</b> 335–365.",
+            "DOI": "10.1086/508712"
+          },
+          {
+            "key": "19",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>FRÜHWIRTH-SCHNATTER, S.</small>, <small>HOSSZEJNI, D.</small> and <small>LOPES, H. F.</small> (2024). Sparse Bayesian factor analysis when the number of factors is unknown. <i>Bayesian Anal.</i> <b>1</b> 1–31.",
+            "DOI": "10.1214/24-BA1423"
+          },
+          {
+            "key": "21",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>HATTON, T. J.</small> (2009). The rise and fall of asylum: What happened and why? <i>Econ. J.</i> <b>119</b> F183–F213.",
+            "DOI": "10.1111/j.1468-0297.2008.02228.x"
+          },
+          {
+            "key": "23",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>LU, X.</small>, <small>BENGTSSON, L.</small> and <small>HOLME, P.</small> (2012). Predictability of population displacement after the 2010 Haiti earthquake. <i>Proc. Natl. Acad. Sci. USA</i> <b>109</b> 11576–11581.",
+            "DOI": "10.1073/pnas.1203882109"
+          },
+          {
+            "key": "25",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>MARTIN, S. F.</small> and <small>SINGH, L.</small> (2019). Big data and early warning of displacement. In <i>Mobilizing Global Knowledge</i>: <i>Refugee Research in an Age of Displacement</i> 129–150.",
+            "DOI": "10.2307/j.ctvpr7r1q.9"
+          },
+          {
+            "key": "26",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>MCCAUSLAND, W. J.</small>, <small>MILLER, S.</small> and <small>PELLETIER, D.</small> (2011). Simulation smoothing for state-space models: A computational efficiency analysis. <i>Comput. Statist. Data Anal.</i> <b>55</b> 199–212.",
+            "DOI": "10.1016/j.csda.2010.07.009"
+          },
+          {
+            "key": "27",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>OH, W. S.</small>, <small>MUNEEPEERAKUL, R.</small>, <small>RUBENSTEIN, D.</small> and <small>LEVIN, S.</small> (2024). Emergent network patterns of internal displacement in Somalia driven by natural disasters and conflicts. <i>Glob. Environ. Change</i> <b>84</b> 102793.",
+            "DOI": "10.1016/j.gloenvcha.2023.102793"
+          },
+          {
+            "key": "28",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>PHAM, K. H.</small> and <small>LUENGO-OROZ, M.</small> (2023). Predictive modeling of movements of refugees and internally displaced people: Towards a computational framework. <i>J. Ethn. Migr. Stud.</i> <b>49</b> 408–444.",
+            "DOI": "10.1080/1369183X.2022.2100546"
+          },
+          {
+            "key": "30",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>RALEIGH, C.</small>, <small>LINKE, A.</small>, <small>HEGRE, H.</small> and <small>KARLSEN, J.</small> (2010). Introducing ACLED: An armed conflict location and event dataset: Special data feature. <i>J. Peace Res.</i> <b>47</b> 651–660.",
+            "DOI": "10.1177/0022343310378914"
+          },
+          {
+            "key": "31",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>SARZIN, Z. I.</small> (2017). Stocktaking of global forced displacement data. World Bank Policy Research Working Paper <b>7985</b>.",
+            "DOI": "10.1596/1813-9450-7985"
+          },
+          {
+            "key": "32",
+            "unstructured": "<small>SCHMEIDL, S.</small> (1997). Exploring the causes of forced migration: A pooled time-series analysis, 1971–1990. <i>Soc. Sci. Q.</i> <b>78</b> 284–308."
+          },
+          {
+            "key": "33",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>SCHMEIDL, S.</small> (2001). Conflict and forced migration: A quantitative review, 1964–1995. In <i>Global Migrants, Global Refugees</i>: <i>Problems and Solutions</i> 62–94.",
+            "DOI": "10.1515/9781800734135-007"
+          },
+          {
+            "key": "34",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>SCHON, J.</small> (2015). Focus on the forest, not the trees: A changepoint model of forced displacement. <i>J. Refug. Stud.</i> <b>28</b> 437–467.",
+            "DOI": "10.1093/jrs/feu037"
+          },
+          {
+            "key": "36",
+            "unstructured": "<small>STEEL, M. F.</small> and <small>ZENS, G.</small> (2024). Model uncertainty in latent Gaussian models with univariate link function. Preprint. Available at arXiv:<a href=\"https://arxiv.org/abs/2406.17318\">2406.17318</a>."
+          },
+          {
+            "key": "38",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>THALHEIMER, L.</small>, <small>SCHWARZ, M. P.</small> and <small>PRETIS, F.</small> (2023). Large weather and conflict effects on internal displacement in Somalia with little evidence of feedback onto conflict. <i>Glob. Environ. Change</i> <b>79</b> 102641.",
+            "DOI": "10.1016/j.gloenvcha.2023.102641"
+          },
+          {
+            "key": "39",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>THALHEIMER, L.</small>, <small>SIMPERINGHAM, E.</small> and <small>JJEMBA, E. W.</small> (2022). The role of anticipatory humanitarian action to reduce disaster displacement. <i>Environ. Res. Lett.</i> <b>17</b> 014043.",
+            "DOI": "10.1088/1748-9326/ac4292"
+          },
+          {
+            "key": "40",
+            "unstructured": "<small>UNHCR</small> (2017). Internal displacements recorded by Protection and Return Monitoring Network Somalia. Notes on methodology."
+          },
+          {
+            "key": "41",
+            "doi-asserted-by": "publisher",
+            "unstructured": "<small>WAGNER, H.</small>, <small>FRÜHWIRTH-SCHNATTER, S.</small> and <small>JACOBI, L.</small> (2023). Factor-augmented Bayesian treatment effects models for panel outcomes. <i>Econom. Stat.</i> <b>28</b> 63–80.",
+            "DOI": "10.1016/j.ecosta.2022.04.003"
+          },
+          {
+            "key": "42",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>WELCH, N. G.</small> and <small>RAFTERY, A. E.</small> (2022). Probabilistic forecasts of international bilateral migration flows. <i>Proc. Natl. Acad. Sci. USA</i> <b>119</b> e2203822119.",
+            "DOI": "10.1073/pnas.2203822119"
+          },
+          {
+            "key": "44",
+            "unstructured": "<small>WYCOFF, N.</small>, <small>ARAB, A.</small>, <small>DONATO, K.</small>, <small>SINGH, L.</small>, <small>KAWINTIRANON, K.</small>, <small>LIU, Y.</small> and <small>JACOBS, E.</small> (2023). Forecasting Ukrainian refugee flows with organic data sources. <i>Int. Migr. Rev.</i> 01979183231203931."
+          },
+          {
+            "key": "45",
+            "doi-asserted-by": "crossref",
+            "unstructured": "<small>ZENS, G.</small> and <small>THALHEIMER, L.</small> (2025). Supplement to “The short-term dynamics of conflict-driven displacement: Bayesian modeling of disaggregated data from Somalia.” <a href=\"https://doi.org/10.1214/24-AOAS1959SUPP\">https://doi.org/10.1214/24-AOAS1959SUPP</a>",
+            "DOI": "10.1214/24-AOAS1959"
+          }
+        ],
+        "container-title": [
+          "The Annals of Applied Statistics"
+        ],
+        "original-title": [],
+        "deposited": {
+          "date-parts": [
+            [
+              2026,
+              10,
+              7
+            ]
+          ],
+          "date-time": "2026-10-07T16:54:16Z",
+          "timestamp": 1791392056000
+        },
+        "score": 1,
+        "resource": {
+          "primary": {
+            "URL": "https://projecteuclid.org/journals/annals-of-applied-statistics/volume-19/issue-1/The-short-term-dynamics-of-conflict-driven-displacement--Bayesian/10.1214/24-AOAS1959.full"
+          }
+        },
+        "subtitle": [],
+        "short-title": [],
+        "issued": {
+          "date-parts": [
+            [
+              2025,
+              3,
+              1
+            ]
+          ]
+        },
+        "references-count": 45,
+        "journal-issue": {
+          "issue": "1",
+          "published-online": {
+            "date-parts": [
+              [
+                2025,
+                3,
+                1
+              ]
+            ]
+          }
+        },
+        "URL": "https://doi.org/10.1214/24-aoas1959",
+        "relation": {},
+        "ISSN": [
+          "1932-6157",
+          "1941-7330"
+        ],
+        "issn-type": [
+          {
+            "value": "1932-6157",
+            "type": "print"
+          },
+          {
+            "value": "1941-7330",
+            "type": "electronic"
+          }
+        ],
+        "subject": [],
+        "published": {
+          "date-parts": [
+            [
+              2025,
+              3,
+              1
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "10.1086/709993": {
+    "status": 200,
+    "data": {
+      "status": "ok",
+      "message-type": "work",
+      "message-version": "1.0.0",
+      "message": {
+        "indexed": {
+          "date-parts": [
+            [
+              2026,
+              11,
+              11
+            ]
+          ],
+          "date-time": "2026-11-11T04:56:57Z",
+          "timestamp": 1794373017844,
+          "version": "4.9.0"
+        },
+        "reference-count": 66,
+        "publisher": "University of Chicago Press",
+        "issue": "10",
+        "content-domain": {
+          "domain": [],
+          "crossmark-restriction": false
+        },
+        "short-container-title": [
+          "Journal of Political Economy"
+        ],
+        "published-print": {
+          "date-parts": [
+            [
+              2020,
+              10,
+              1
+            ]
+          ]
+        },
+        "DOI": "10.1086/709993",
+        "type": "journal-article",
+        "created": {
+          "date-parts": [
+            [
+              2020,
+              5,
+              18
+            ]
+          ],
+          "date-time": "2020-05-18T09:57:12Z",
+          "timestamp": 1589795832000
+        },
+        "page": "3940-3997",
+        "source": "Crossref",
+        "is-referenced-by-count": 151,
+        "title": [
+          "The Economic Origins of Conflict in Africa"
+        ],
+        "prefix": "10.1086",
+        "volume": "128",
+        "author": [
+          {
+            "given": "Eoin",
+            "family": "McGuirk",
+            "sequence": "first",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Marshall",
+            "family": "Burke",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          }
+        ],
+        "member": "200",
+        "reference": [
+          {
+            "issue": "1",
+            "key": "rf1",
+            "first-page": "113",
+            "volume": "93",
+            "author": "Abadie Alberto",
+            "year": "2003",
+            "journal-title": "A.E.R."
+          },
+          {
+            "key": "rf2",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.worlddev.2011.04.020"
+          },
+          {
+            "key": "rf3",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1257/mac.6.4.1"
+          },
+          {
+            "key": "rf4",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1093/ajae/aau038"
+          },
+          {
+            "key": "rf5",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1162/REST_a_00521"
+          },
+          {
+            "issue": "6",
+            "key": "rf6",
+            "first-page": "1564",
+            "volume": "107",
+            "author": "Berman Nicolas",
+            "year": "2017",
+            "journal-title": "A.E.R."
+          },
+          {
+            "key": "rf9",
+            "volume-title": "Working Paper no. 14585 (December)",
+            "author": "Besley Timothy"
+          },
+          {
+            "key": "rf7",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.3982/ECTA8073"
+          },
+          {
+            "key": "rf8",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1093/qje/qjr025"
+          },
+          {
+            "key": "rf10",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1017/S0003055415000520"
+          },
+          {
+            "key": "rf11",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1111/j.1468-0297.2010.02353.x"
+          },
+          {
+            "key": "rf12",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1146/annurev-economics-080614-115430"
+          },
+          {
+            "key": "rf13",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1561/100.00008072"
+          },
+          {
+            "key": "rf14",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1257/app.3.4.215"
+          },
+          {
+            "key": "rf15",
+            "volume-title": "Breaking the Conflict Trap: Civil War and Development Policy. Publication no. 13938",
+            "author": "Collier Paul"
+          },
+          {
+            "key": "rf16",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1093/oep/gpf064"
+          },
+          {
+            "key": "rf17",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1177/0022002705277551"
+          },
+          {
+            "key": "rf18",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/S0304-4076(98)00084-0"
+          },
+          {
+            "key": "rf19",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1257/mac.5.1.49"
+          },
+          {
+            "key": "rf20",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1111/j.1542-4774.2011.01025.x"
+          },
+          {
+            "key": "rf22",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.2307/2234068"
+          },
+          {
+            "key": "rf21",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.jdeveco.2006.01.013"
+          },
+          {
+            "key": "rf23",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1257/jel.52.3.740"
+          },
+          {
+            "key": "rf24",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1162/REST_a_00046"
+          },
+          {
+            "key": "rf25",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1093/restud/rdt009"
+          },
+          {
+            "key": "rf26",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.jdeveco.2012.03.003"
+          },
+          {
+            "issue": "25",
+            "key": "rf27",
+            "first-page": "2540",
+            "volume": "39",
+            "author": "Political Weekly",
+            "year": "2004",
+            "journal-title": "Econ. and Polit. Weekly"
+          },
+          {
+            "key": "rf28",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1017/S0003055403000534"
+          },
+          {
+            "key": "rf29",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.worlddev.2014.10.032"
+          },
+          {
+            "key": "rf30",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1017/S0003055403000613"
+          },
+          {
+            "key": "rf31",
+            "volume-title": "Why Men Rebel",
+            "author": "Gurr Ted Robert",
+            "year": "1970"
+          },
+          {
+            "key": "rf32",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1162/rest_a_00730"
+          },
+          {
+            "key": "rf33",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1093/ajae/aav045"
+          },
+          {
+            "key": "rf34",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1146/annurev-resource-100815-095303"
+          },
+          {
+            "key": "rf35",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1177/0022343314561599"
+          },
+          {
+            "issue": "2",
+            "key": "rf36",
+            "first-page": "130",
+            "volume": "81",
+            "author": "Hirshleifer Jack",
+            "year": "1991",
+            "journal-title": "A.E.R."
+          },
+          {
+            "key": "rf37",
+            "volume-title": "Ethnic Groups in Conflict",
+            "author": "Horowitz Donald L"
+          },
+          {
+            "key": "rf38",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1073/pnas.1009510107"
+          },
+          {
+            "key": "rf39",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1126/science.1235367"
+          },
+          {
+            "key": "rf40",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1111/j.1540-5907.2008.00322.x"
+          },
+          {
+            "key": "rf41",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1111/j.1574-0862.2008.00347.x"
+          },
+          {
+            "key": "rf42",
+            "volume-title": "Policy Research Working Paper no. 7011",
+            "author": "Ivanic Maros"
+          },
+          {
+            "key": "rf43",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.worlddev.2012.03.024"
+          },
+          {
+            "key": "rf44",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1006/redy.2001.0133"
+          },
+          {
+            "key": "rf45",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1177/0022343313493455"
+          },
+          {
+            "key": "rf46",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.3982/ECTA9613"
+          },
+          {
+            "key": "rf47",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1111/0034-6527.00365"
+          },
+          {
+            "key": "rf48",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1257/app.3.4.228"
+          },
+          {
+            "key": "rf49",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1086/421174"
+          },
+          {
+            "key": "rf50",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1525/aa.1957.59.4.02a00090"
+          },
+          {
+            "key": "rf51",
+            "volume-title": "Washington, DC: Internat. Food Policy Res. Inst.",
+            "author": "Nelson Gerald C",
+            "year": "2010"
+          },
+          {
+            "issue": "6",
+            "key": "rf52",
+            "first-page": "1630",
+            "volume": "104",
+            "author": "Nunn Nathan",
+            "year": "2014",
+            "journal-title": "A.E.R."
+          },
+          {
+            "key": "rf53",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1257/089533004773563502"
+          },
+          {
+            "key": "rf54",
+            "volume-title": "The Better Angels of Our Nature: Why Violence Has Declined",
+            "author": "Pinker Steven"
+          },
+          {
+            "key": "rf55",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1177/0022343310378914"
+          },
+          {
+            "key": "rf56",
+            "volume-title": "Foley",
+            "author": "Ramankutty Navin",
+            "year": "2008"
+          },
+          {
+            "key": "rf57",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1146/annurev-polisci-052213-040359"
+          },
+          {
+            "key": "rf58",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.jdeveco.2014.12.007"
+          },
+          {
+            "key": "rf59",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1177/0022343313484347"
+          },
+          {
+            "key": "rf60",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1177/0022343311431287"
+          },
+          {
+            "key": "rf61",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1093/oep/gpw015"
+          },
+          {
+            "key": "rf62",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1016/j.foodpol.2012.12.006"
+          },
+          {
+            "key": "rf63",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1111/j.1467-8276.2007.01031.x"
+          },
+          {
+            "issue": "3",
+            "key": "rf64",
+            "first-page": "7",
+            "volume": "27",
+            "author": "Wong Jenny",
+            "year": "2005",
+            "journal-title": "Harvard Internat. Rev."
+          },
+          {
+            "key": "rf65",
+            "doi-asserted-by": "publisher",
+            "DOI": "10.1017/S0022278X03004427"
+          },
+          {
+            "key": "rf66",
+            "volume-title": "Year 5, issue 17",
+            "author": "World Bank"
+          }
+        ],
+        "container-title": [
+          "Journal of Political Economy"
+        ],
+        "original-title": [],
+        "language": "en",
+        "link": [
+          {
+            "URL": "https://www.journals.uchicago.edu/doi/pdf/10.1086/709993",
+            "content-type": "unspecified",
+            "content-version": "vor",
+            "intended-application": "similarity-checking"
+          }
+        ],
+        "deposited": {
+          "date-parts": [
+            [
+              2020,
+              10,
+              16
+            ]
+          ],
+          "date-time": "2020-10-16T14:20:31Z",
+          "timestamp": 1602858031000
+        },
+        "score": 1,
+        "resource": {
+          "primary": {
+            "URL": "https://www.journals.uchicago.edu/doi/10.1086/709993"
+          }
+        },
+        "subtitle": [],
+        "short-title": [],
+        "issued": {
+          "date-parts": [
+            [
+              2020,
+              10,
+              1
+            ]
+          ]
+        },
+        "references-count": 66,
+        "journal-issue": {
+          "issue": "10",
+          "published-print": {
+            "date-parts": [
+              [
+                2020,
+                10,
+                1
+              ]
+            ]
+          }
+        },
+        "alternative-id": [
+          "10.1086/709993"
+        ],
+        "URL": "https://doi.org/10.1086/709993",
+        "relation": {},
+        "ISSN": [
+          "0022-3808",
+          "1537-534X"
+        ],
+        "issn-type": [
+          {
+            "value": "0022-3808",
+            "type": "print"
+          },
+          {
+            "value": "1537-534X",
+            "type": "electronic"
+          }
+        ],
+        "subject": [],
+        "published": {
+          "date-parts": [
+            [
+              2020,
+              10,
+              1
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "10.1016/j.jeem.2012.02.001": {
+    "status": 200,
+    "data": {
+      "status": "ok",
+      "message-type": "work",
+      "message-version": "1.0.0",
+      "message": {
+        "indexed": {
+          "date-parts": [
+            [
+              2026,
+              11,
+              2
+            ]
+          ],
+          "date-time": "2026-11-02T20:26:28Z",
+          "timestamp": 1793651188747,
+          "version": "4.5.1"
+        },
+        "reference-count": 96,
+        "publisher": "Elsevier BV",
+        "issue": "3",
+        "license": [
+          {
+            "start": {
+              "date-parts": [
+                [
+                  2012,
+                  5,
+                  1
+                ]
+              ],
+              "date-time": "2012-05-01T00:00:00Z",
+              "timestamp": 1335830400000
+            },
+            "content-version": "tdm",
+            "delay-in-days": 0,
+            "URL": "https://www.elsevier.com/tdm/userlicense/1.0/"
+          }
+        ],
+        "content-domain": {
+          "domain": [],
+          "crossmark-restriction": false
+        },
+        "short-container-title": [
+          "Journal of Environmental Economics and Management"
+        ],
+        "published-print": {
+          "date-parts": [
+            [
+              2012,
+              5
+            ]
+          ]
+        },
+        "DOI": "10.1016/j.jeem.2012.02.001",
+        "type": "journal-article",
+        "created": {
+          "date-parts": [
+            [
+              2012,
+              2,
+              11
+            ]
+          ],
+          "date-time": "2012-02-11T10:07:39Z",
+          "timestamp": 1328954859000
+        },
+        "page": "355-374",
+        "source": "Crossref",
+        "is-referenced-by-count": 373,
+        "title": [
+          "The impact of weather anomalies on migration in sub-Saharan Africa"
+        ],
+        "prefix": "10.1016",
+        "volume": "63",
+        "author": [
+          {
+            "given": "Luca",
+            "family": "Marchiori",
+            "sequence": "first",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Jean-François",
+            "family": "Maystadt",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          },
+          {
+            "given": "Ingmar",
+            "family": "Schumacher",
+            "sequence": "additional",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          }
+        ],
+        "member": "78",
+        "reference": [
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib1",
+            "unstructured": "P. Adebusoye, Geographic Labour Mobility in Sub-Saharan Africa, Technical Report, IDRC Working Papers on Globalization, Growth and Poverty, 2006."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib2",
+            "doi-asserted-by": "crossref",
+            "first-page": "1",
+            "DOI": "10.1016/S0167-2681(97)00045-0",
+            "article-title": "Land relations under unbearable stress: Rwanda caught in the Malthusian trap",
+            "volume": "34",
+            "author": "Andre",
+            "year": "1998",
+            "journal-title": "Journal of Economic Behavior and Organization"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib3",
+            "series-title": "Mostly Harmless Econometrics: An Empiricist's Companion",
+            "author": "Angrist",
+            "year": "2009"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib4",
+            "doi-asserted-by": "crossref",
+            "first-page": "357",
+            "DOI": "10.1016/j.jue.2006.04.005",
+            "article-title": "Climatic change and rural–urban migration: the case of sub-Saharan Africa",
+            "volume": "60",
+            "author": "Barrios",
+            "year": "2006",
+            "journal-title": "Journal of Urban Economics"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib5",
+            "doi-asserted-by": "crossref",
+            "first-page": "350",
+            "DOI": "10.1162/rest.2010.11212",
+            "article-title": "Trends in rainfall and economic growth in Africa: a neglected cause of the African growth tragedy",
+            "volume": "92",
+            "author": "Barrios",
+            "year": "2010",
+            "journal-title": "The Review of Economics and Statistics"
+          },
+          {
+            "issue": "2–3",
+            "key": "10.1016/j.jeem.2012.02.001_bib6",
+            "doi-asserted-by": "crossref",
+            "first-page": "289",
+            "DOI": "10.1111/j.1542-4774.2010.tb00505.x",
+            "article-title": "Joseph Schumpeter Lecture the Great Moderation, the Great Panic, and the Great Contraction",
+            "volume": "8",
+            "author": "Bean",
+            "year": "2010",
+            "journal-title": "Journal of the European Economic Association"
+          },
+          {
+            "issue": "11",
+            "key": "10.1016/j.jeem.2012.02.001_bib7",
+            "doi-asserted-by": "crossref",
+            "first-page": "2245",
+            "DOI": "10.1080/0042098042000268447",
+            "article-title": "Migration and urbanization in Africa: an overview of the recent empirical evidence",
+            "volume": "41",
+            "author": "Beauchemin",
+            "year": "2004",
+            "journal-title": "Urban Studies"
+          },
+          {
+            "issue": "11",
+            "key": "10.1016/j.jeem.2012.02.001_bib8",
+            "doi-asserted-by": "crossref",
+            "first-page": "30",
+            "DOI": "10.1016/j.jdeveco.2009.11.004",
+            "article-title": "Diasporas",
+            "volume": "95",
+            "author": "Beine",
+            "year": "2011",
+            "journal-title": "Journal of Development Economics"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib9",
+            "unstructured": "R. Black, Environmental Refugees: Myth or Reality?, UNHCR Working Paper, 34, 2001."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib10",
+            "series-title": "Fourth Assessment Report of the Intergovernmental Panel on Climate Change",
+            "first-page": "433",
+            "article-title": "Africa. climate change 2007: impacts, adaptation and vulnerability. Contribution of working group II",
+            "author": "Boko",
+            "year": "2007"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib11",
+            "doi-asserted-by": "crossref",
+            "unstructured": "M. Bosker, H. Garretsen, Economic Geography and Economic Development in Sub-Saharan Africa, CESifo Working Paper Series No. 2490, 2008.",
+            "DOI": "10.2139/ssrn.1314711"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib12",
+            "doi-asserted-by": "crossref",
+            "first-page": "77",
+            "DOI": "10.1257/jep.23.1.77",
+            "article-title": "Deciphering the 2007-08 liquidity and credit crunch",
+            "volume": "23",
+            "author": "Brunnermeier",
+            "year": "2008",
+            "journal-title": "Journal of Economic Perspectives"
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib13",
+            "doi-asserted-by": "crossref",
+            "first-page": "357",
+            "DOI": "10.1177/0022343309102657",
+            "article-title": "Livestock, land and political power: the 1993 killings in Burundi",
+            "volume": "46",
+            "author": "Bundervoet",
+            "year": "2009",
+            "journal-title": "Journal of Peace Research"
+          },
+          {
+            "issue": "49",
+            "key": "10.1016/j.jeem.2012.02.001_bib14",
+            "doi-asserted-by": "crossref",
+            "first-page": "20670",
+            "DOI": "10.1073/pnas.0907998106",
+            "article-title": "Warming increases the risk of civil war in Africa",
+            "volume": "106",
+            "author": "Burke",
+            "year": "2009",
+            "journal-title": "Proceedings of the National Academy of Sciences"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib15",
+            "doi-asserted-by": "crossref",
+            "first-page": "245",
+            "DOI": "10.2307/2523702",
+            "article-title": "The impact of the Mariel Boatlift on the Miami labour markets",
+            "volume": "43",
+            "author": "Card",
+            "year": "1990",
+            "journal-title": "Industrial and Labor Relations Review"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib16",
+            "first-page": "83",
+            "article-title": "Distinguishing theories of the monetary transmission mechanism",
+            "volume": "77",
+            "author": "Cecchetti",
+            "year": "1995",
+            "journal-title": "Review-Federal Reserve Bank of Saint Louis"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib17",
+            "doi-asserted-by": "crossref",
+            "first-page": "51",
+            "DOI": "10.1257/jep.23.1.51",
+            "article-title": "Crisis and responses: the federal reserve in the early stages of the financial crisis",
+            "volume": "23",
+            "author": "Cecchetti",
+            "year": "2009",
+            "journal-title": "Journal of Economic Perspectives"
+          },
+          {
+            "issue": "4",
+            "key": "10.1016/j.jeem.2012.02.001_bib18",
+            "doi-asserted-by": "crossref",
+            "first-page": "455",
+            "DOI": "10.1111/0017-4815.00140",
+            "article-title": "Endogenous processes in European regional growth: convergence and policy",
+            "volume": "31",
+            "author": "Cheshire",
+            "year": "2000",
+            "journal-title": "Growth and Change"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib19",
+            "series-title": "Climate Change 2007: The Physical Science Basis. Contribution of Working Group I to the Fourth Assessment Report of the Intergovernmental Panel on Climate Change.",
+            "article-title": "Regional climate projections",
+            "author": "Christensen",
+            "year": "2007"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib20",
+            "series-title": "Human Migration",
+            "author": "Clark",
+            "year": "1986"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib21",
+            "doi-asserted-by": "crossref",
+            "first-page": "337",
+            "DOI": "10.1093/oxrep/grn019",
+            "article-title": "Climate change and Africa",
+            "volume": "24",
+            "author": "Collier",
+            "year": "2008",
+            "journal-title": "The Oxford Review of Economic Policy"
+          },
+          {
+            "issue": "4",
+            "key": "10.1016/j.jeem.2012.02.001_bib22",
+            "doi-asserted-by": "crossref",
+            "first-page": "1",
+            "DOI": "10.1257/mac.2.4.1",
+            "article-title": "Understanding PPPs and PPP-based national accounts",
+            "volume": "2",
+            "author": "Deaton",
+            "year": "2010",
+            "journal-title": "American Economic Journal: Macroeconomics"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib23",
+            "doi-asserted-by": "crossref",
+            "first-page": "198",
+            "DOI": "10.1257/aer.99.2.198",
+            "article-title": "Temperature and income: reconciling new cross-sectional and panel estimates",
+            "volume": "99",
+            "author": "Dell",
+            "year": "2009",
+            "journal-title": "The American Economic Review"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib24",
+            "doi-asserted-by": "crossref",
+            "first-page": "354",
+            "DOI": "10.1257/aer.97.1.354",
+            "article-title": "The economic impacts of climate change: evidence from agricultural output and random fluctuations in weather",
+            "volume": "97",
+            "author": "Deschenes",
+            "year": "2007",
+            "journal-title": "The American Economic Review"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib25",
+            "doi-asserted-by": "crossref",
+            "unstructured": "A. Dillon, V. Mueller, S. Salau, Migratory Responses to Agricultural Risk in Northern Nigeria, IFPRI Discussion Papers, 2010.",
+            "DOI": "10.1093/ajae/aar033"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib26",
+            "first-page": "2063",
+            "article-title": "Micro-foundations of urban agglomeration economies",
+            "volume": "vol. IV",
+            "author": "Duranton",
+            "year": "2004"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib27",
+            "unstructured": "E. El-Hinnawi, Environmental Refugees, United Nations Environment Programme, Nairobi, 1985."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib28",
+            "series-title": "Environmental Degradation as a Cause of Conflict in Darfur",
+            "article-title": "Natural resources management for sustainable peace in Darfur",
+            "author": "Fadul",
+            "year": "2006"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib29",
+            "series-title": "Globalization and Urbanization in Africa",
+            "author": "Falola",
+            "year": "2004"
+          },
+          {
+            "issue": "32",
+            "key": "10.1016/j.jeem.2012.02.001_bib30",
+            "doi-asserted-by": "crossref",
+            "first-page": "14257",
+            "DOI": "10.1073/pnas.1002632107",
+            "article-title": "Linkages among climate change, crop yields and Mexico—US cross-border migration",
+            "volume": "107",
+            "author": "Feng",
+            "year": "2010",
+            "journal-title": "Proceedings of the National Academy of Sciences"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib31",
+            "doi-asserted-by": "crossref",
+            "first-page": "539",
+            "DOI": "10.2307/2546820",
+            "article-title": "Does drought increase migration? A study of migration from rural mali during the 1983–1985 drought",
+            "author": "Findley",
+            "year": "1994",
+            "journal-title": "International Migration Review"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib32",
+            "unstructured": "A.C. Fisher, W.M. Hanemann, M.J. Roberts, W. Schlenker, The economic impacts of climate change: evidence from agricultural output and random fluctuations in weather: comment, The American Economic Review, Comments and Replies, forthcoming."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib33",
+            "unstructured": "Food and Agricultural Organization, The State of Food and Agriculture 2003–2004. FAO Food and Agricultural Organization, Agriculture Series (SOFA), 2004."
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib34",
+            "doi-asserted-by": "crossref",
+            "first-page": "23",
+            "DOI": "10.1257/jep.9.2.23",
+            "article-title": "The impact of immigration on host country wages, employment and growth",
+            "volume": "9",
+            "author": "Friedberg",
+            "year": "1995",
+            "journal-title": "Journal of Economic Perspectives"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib35",
+            "volume": "vol. 12",
+            "author": "Friedman",
+            "year": "1971"
+          },
+          {
+            "issue": "4",
+            "key": "10.1016/j.jeem.2012.02.001_bib36",
+            "doi-asserted-by": "crossref",
+            "first-page": "27",
+            "DOI": "10.1257/jep.9.4.27",
+            "article-title": "Inside the black box: the credit channel of monetary policy transmission",
+            "volume": "9",
+            "author": "Gertler",
+            "year": "1995",
+            "journal-title": "Journal of Economic Perspectives"
+          },
+          {
+            "issue": "5",
+            "key": "10.1016/j.jeem.2012.02.001_bib37",
+            "doi-asserted-by": "crossref",
+            "first-page": "615",
+            "DOI": "10.1177/0022343302039005007",
+            "article-title": "Armed conflict 1946–2001: a new dataset",
+            "volume": "39",
+            "author": "Gleditsch",
+            "year": "2002",
+            "journal-title": "Journal of Peace Research"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib38",
+            "doi-asserted-by": "crossref",
+            "first-page": "3",
+            "DOI": "10.1007/s11111-009-0088-y",
+            "article-title": "Katrina in historical context: environment and migration in the US",
+            "volume": "31",
+            "author": "Gutmann",
+            "year": "2010",
+            "journal-title": "Population Environment"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib39",
+            "series-title": "Population, Migration, and Urbanization in Africa",
+            "author": "Hance",
+            "year": "1970"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib40",
+            "first-page": "315",
+            "article-title": "The market as a factor in the localization of industry in the United States",
+            "volume": "64",
+            "author": "Harris",
+            "year": "1954",
+            "journal-title": "Annals of the Association of American Geographers"
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib41",
+            "doi-asserted-by": "crossref",
+            "first-page": "465",
+            "DOI": "10.1111/1467-9442.t01-2-00008",
+            "article-title": "Demographic and economic pressure on emigration out of Africa",
+            "volume": "105",
+            "author": "Hatton",
+            "year": "2003",
+            "journal-title": "Scandinavian Journal of Economics"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib42",
+            "article-title": "The empirics of agglomeration and trade",
+            "volume": "vol. IV",
+            "author": "Head",
+            "year": "2004"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib43",
+            "doi-asserted-by": "crossref",
+            "first-page": "1369",
+            "DOI": "10.1016/j.jinteco.2010.01.002",
+            "article-title": "The erosion of colonial trade linkages after independence",
+            "volume": "81",
+            "author": "Head",
+            "year": "2010",
+            "journal-title": "Journal of International Economics"
+          },
+          {
+            "issue": "2–3",
+            "key": "10.1016/j.jeem.2012.02.001_bib44",
+            "doi-asserted-by": "crossref",
+            "first-page": "115",
+            "DOI": "10.1016/j.apgeog.2002.08.001",
+            "article-title": "Modelling inter-provincial migration in Burkina Faso, West Africa: the role of socio-demographic and environmental factors",
+            "volume": "23",
+            "author": "Henry",
+            "year": "2003",
+            "journal-title": "Applied Geography"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib45",
+            "doi-asserted-by": "crossref",
+            "first-page": "438",
+            "DOI": "10.1038/nature10311",
+            "article-title": "Civil conflicts are associated with the global climate",
+            "volume": "476",
+            "author": "Hsiang",
+            "year": "2011",
+            "journal-title": "Nature"
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib46",
+            "doi-asserted-by": "crossref",
+            "first-page": "556",
+            "DOI": "10.2307/2524278",
+            "article-title": "The impact of the 1962 repatriates from algeria on the french labor market",
+            "volume": "45",
+            "author": "Hunt",
+            "year": "1992",
+            "journal-title": "Industrial and Labor Relations Review"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib47",
+            "unstructured": "IPCC, Climate change 2007: impacts, adaptation and vulnerability, in: M.L. Parry, O.F. Canziani, J.P. Palutikof, P.J. van der Linden, C.E. Hanson, (Eds.), Contribution of Working Groups I, II and III to the Fourth Assessment Report of the Intergovernmental Panel on Climate Change, Cambridge University Press, Cambridge, UK, 2007."
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib48",
+            "doi-asserted-by": "crossref",
+            "first-page": "257",
+            "DOI": "10.1177/027046768800800304",
+            "article-title": "Environmental refugees: a yardstick of habitability",
+            "volume": "8",
+            "author": "Jacobson",
+            "year": "1988",
+            "journal-title": "Bulletin of Science, Technology and Society"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib49",
+            "doi-asserted-by": "crossref",
+            "first-page": "190",
+            "DOI": "10.1111/j.1467-8268.2011.00280.x",
+            "article-title": "Post-crisis monetary policy frameworks in sub-Saharan Africa",
+            "volume": "23",
+            "author": "Kasekende",
+            "year": "2011",
+            "journal-title": "African Development Review"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib50",
+            "doi-asserted-by": "crossref",
+            "first-page": "20",
+            "DOI": "10.1111/1467-7717.00042",
+            "article-title": "Environmental causes and impact of refugee movements: a critique of the current debate",
+            "volume": "21",
+            "author": "Kibreab",
+            "year": "1997",
+            "journal-title": "Disasters"
+          },
+          {
+            "issue": "5",
+            "key": "10.1016/j.jeem.2012.02.001_bib51",
+            "doi-asserted-by": "crossref",
+            "first-page": "486",
+            "DOI": "10.4269/ajtmh.2004.70.486",
+            "article-title": "A global index representing the stability of malaria transmission",
+            "volume": "70",
+            "author": "Kiszewski",
+            "year": "2004",
+            "journal-title": "The American Journal of Tropical Medicine and Hygiene"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib52",
+            "doi-asserted-by": "crossref",
+            "first-page": "483",
+            "DOI": "10.1086/261763",
+            "article-title": "Increasing returns and economic geography",
+            "volume": "99",
+            "author": "Krugman",
+            "year": "1991",
+            "journal-title": "Journal of Political Economy"
+          },
+          {
+            "issue": "4",
+            "key": "10.1016/j.jeem.2012.02.001_bib53",
+            "doi-asserted-by": "crossref",
+            "first-page": "548",
+            "DOI": "10.1086/521529",
+            "article-title": "Immigration and prices",
+            "volume": "115",
+            "author": "Lach",
+            "year": "2007",
+            "journal-title": "Journal of Political Economy"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib54",
+            "doi-asserted-by": "crossref",
+            "first-page": "631",
+            "DOI": "10.1111/1468-0084.61.s1.13",
+            "article-title": "A comparative study of unit root tests with panel data and a new simple test",
+            "volume": "61",
+            "author": "Maddala",
+            "year": "1999",
+            "journal-title": "Oxford Bulletin of Economics and Statistics"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib55",
+            "doi-asserted-by": "crossref",
+            "first-page": "569",
+            "DOI": "10.1007/s00148-009-0274-3",
+            "article-title": "When nature rebels: international migration, climate change, and inequality",
+            "volume": "24",
+            "author": "Marchiori",
+            "year": "2011",
+            "journal-title": "Journal of Population Economics"
+          },
+          {
+            "issue": "4",
+            "key": "10.1016/j.jeem.2012.02.001_bib56",
+            "doi-asserted-by": "crossref",
+            "first-page": "1249",
+            "DOI": "10.1007/s00148-009-0251-x",
+            "article-title": "International migration: a panel data analysis of the determinants of bilateral flows",
+            "volume": "23",
+            "author": "Mayda",
+            "year": "2010",
+            "journal-title": "Journal of Population Economics"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib57",
+            "unstructured": "T. Mayer, S. Zignago, Notes on CEPII's distances measures, CEPII distance data, 2006."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib58",
+            "unstructured": "J.-F. Maystadt, P. Verwimp, Winners and Losers Among a Refugee-Hosting Population. CORE Discussion Paper, 2009/34, 2009."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib59",
+            "first-page": "157",
+            "article-title": "Refugees and the environment",
+            "author": "McGregor",
+            "year": "1993",
+            "journal-title": "Geography and Refugees: Patterns and Processes of Change"
+          },
+          {
+            "issue": "4",
+            "key": "10.1016/j.jeem.2012.02.001_bib60",
+            "doi-asserted-by": "crossref",
+            "first-page": "725",
+            "DOI": "10.1086/421174",
+            "article-title": "Economic shocks and civil conflict: an instrumental variable approach",
+            "volume": "112",
+            "author": "Miguel",
+            "year": "2004",
+            "journal-title": "Journal of Political Economy"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib61",
+            "series-title": "Urbanization in Africa",
+            "article-title": "Urbanization during the postcolonial days",
+            "author": "Miller",
+            "year": "1994"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib62",
+            "doi-asserted-by": "crossref",
+            "unstructured": "F. Mishkin, The channels of monetary transmission: lessons for monetary policy, 1996.",
+            "DOI": "10.3386/w5464"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib63",
+            "first-page": "109",
+            "article-title": "Climate data for political areas",
+            "volume": "31",
+            "author": "Mitchell",
+            "year": "2002",
+            "journal-title": "Area"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib64",
+            "doi-asserted-by": "crossref",
+            "first-page": "165",
+            "DOI": "10.1162/rest.89.1.165",
+            "article-title": "Fighting against malaria: prevent wars while waiting for “miraculous” vaccine",
+            "volume": "89",
+            "author": "Montalvo",
+            "year": "2007",
+            "journal-title": "The Review of Economics and Statistics"
+          },
+          {
+            "issue": "5",
+            "key": "10.1016/j.jeem.2012.02.001_bib65",
+            "doi-asserted-by": "crossref",
+            "first-page": "573",
+            "DOI": "10.1111/j.1574-0862.2009.00399.x",
+            "article-title": "Long-term consequences of short-term precipitation shocks: evidence from Brazilian migrant households",
+            "volume": "40",
+            "author": "Mueller",
+            "year": "2009",
+            "journal-title": "Agricultural Economics"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib66",
+            "doi-asserted-by": "crossref",
+            "first-page": "549",
+            "DOI": "10.1162/003355303321675455",
+            "article-title": "Networks in the modern economy: Mexican migrants in the us labor market",
+            "volume": "118",
+            "author": "Munshi",
+            "year": "2003",
+            "journal-title": "Quarterly Journal of Economics"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib67",
+            "doi-asserted-by": "crossref",
+            "first-page": "1435",
+            "DOI": "10.5194/angeo-22-1435-2004",
+            "article-title": "Spatio-temporal patterns of seasonal rainfall in Spain (1912–2000) using cluster and principal component analysis: comparison",
+            "volume": "22",
+            "author": "Muñoz-Diaz",
+            "year": "2004",
+            "journal-title": "Annales Geophysicae"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib68",
+            "unstructured": "N. Myers, Environmentally-induced Displacements: The State of the Art, Technical Report, Environmentally-induced Population Displacements and Environmental Impacts Resulting from Mass Migration, International Symposium, 1996."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib69",
+            "unstructured": "W. Naude, Conflict, Disasters, and No Jobs: Reasons for International Migration from Sub-Saharan Africa, WIDER Research Paper, 2008/85, 2008."
+          },
+          {
+            "issue": "10",
+            "key": "10.1016/j.jeem.2012.02.001_bib70",
+            "doi-asserted-by": "crossref",
+            "first-page": "1365",
+            "DOI": "10.1175/1520-0450(1986)025<1365:TSCOAR>2.0.CO;2",
+            "article-title": "The spatial coherence of African rainfall anomalies: interhemispheric teleconnections",
+            "volume": "25",
+            "author": "Nicholson",
+            "year": "1986",
+            "journal-title": "Journal of Applied Meteorology"
+          },
+          {
+            "issue": "7",
+            "key": "10.1016/j.jeem.2012.02.001_bib71",
+            "doi-asserted-by": "crossref",
+            "first-page": "1463",
+            "DOI": "10.1175/1520-0442(1993)006<1463:AOOARF>2.0.CO;2",
+            "article-title": "An overview of African rainfall fluctuations of the last decade",
+            "volume": "6",
+            "author": "Nicholson",
+            "year": "1992",
+            "journal-title": "Journal of Climate"
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib72",
+            "doi-asserted-by": "crossref",
+            "first-page": "167",
+            "DOI": "10.1016/S0264-2751(03)00010-6",
+            "article-title": "Urbanization and development in sub-Saharan Africa",
+            "volume": "20",
+            "author": "Njoh",
+            "year": "2003",
+            "journal-title": "Cities"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib73",
+            "series-title": "A Question of Balance: Weighing the Options on Global Warming Policies",
+            "author": "Nordhaus",
+            "year": "2008"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib74",
+            "doi-asserted-by": "crossref",
+            "unstructured": "F. Ortega, G. Peri, The Causes and Effects of International Labor Mobility: Evidence from OECD Countries 1980–2005, Human Development Research Paper 2009/06, 2009.",
+            "DOI": "10.3386/w14833"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib75",
+            "doi-asserted-by": "crossref",
+            "unstructured": "F. Ortega, G. Peri, The Aggregate Effects of Trade and Migration: Evidence from OECD Countries, IZA Discussion Paper No. 5604, 2011.",
+            "DOI": "10.2139/ssrn.1806405"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib76",
+            "doi-asserted-by": "crossref",
+            "unstructured": "G. Ottaviano, G. Peri, Rethinking the effects of immigration on wages, Journal of the European Economic Association, 10 (1) (2012).",
+            "DOI": "10.1111/j.1542-4774.2011.01052.x"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib77",
+            "series-title": "Migration and Climate Change",
+            "author": "Piguet",
+            "year": "2011"
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib78",
+            "doi-asserted-by": "crossref",
+            "first-page": "375",
+            "DOI": "10.1016/j.regsciurbeco.2006.11.004",
+            "article-title": "Moving to nice weather",
+            "volume": "37",
+            "author": "Rappaport",
+            "year": "2007",
+            "journal-title": "Regional Science and Urban Economics"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib79",
+            "doi-asserted-by": "crossref",
+            "first-page": "5",
+            "DOI": "10.1023/A:1022870216673",
+            "article-title": "The United States as a coastal nation",
+            "volume": "8",
+            "author": "Rappaport",
+            "year": "2003",
+            "journal-title": "Journal of Economic Growth"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib80",
+            "doi-asserted-by": "crossref",
+            "first-page": "167",
+            "DOI": "10.2307/2979181",
+            "article-title": "The laws of migration",
+            "volume": "48",
+            "author": "Ravenstein",
+            "year": "1885",
+            "journal-title": "Journal of the Statistical Society of London"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib81",
+            "doi-asserted-by": "crossref",
+            "first-page": "53",
+            "DOI": "10.1016/j.jinteco.2003.07.001",
+            "article-title": "Economic geography and international inequality",
+            "volume": "62",
+            "author": "Redding",
+            "year": "2004",
+            "journal-title": "Journal of International Economics"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib82",
+            "unstructured": "B. Roberts, Comparative systems: an overview, in: Conference on African Migration in Comparative Perspective, Johannesburg, South Africa, 2003, pp. 4–7."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib83",
+            "doi-asserted-by": "crossref",
+            "first-page": "345",
+            "DOI": "10.1016/j.jue.2006.07.004",
+            "article-title": "Immigration and housing rents in American cities",
+            "volume": "61",
+            "author": "Saiz",
+            "year": "2007",
+            "journal-title": "Journal of Urban Economics"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib84",
+            "doi-asserted-by": "crossref",
+            "first-page": "97",
+            "DOI": "10.1007/s10584-009-9577-3",
+            "article-title": "Impact of climate-related disasters on human migration in Mexico: a spatial model",
+            "volume": "96",
+            "author": "Saldaña-Zorrilla",
+            "year": "2009",
+            "journal-title": "Climatic Change"
+          },
+          {
+            "issue": "2",
+            "key": "10.1016/j.jeem.2012.02.001_bib85",
+            "article-title": "Environmental degradation and population flows",
+            "volume": "47",
+            "author": "Suhrke",
+            "year": "1994",
+            "journal-title": "Journal of International Affairs"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib86",
+            "series-title": "Handbook of Agricultural Economics",
+            "doi-asserted-by": "crossref",
+            "first-page": "457",
+            "DOI": "10.1016/S1574-0072(01)10012-5",
+            "article-title": "Human capital: migration and rural population change",
+            "author": "Taylor",
+            "year": "2001"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib87",
+            "series-title": "Population and Economic Change in Developing Countries",
+            "first-page": "361",
+            "article-title": "Internal migration in developing countries: a survey",
+            "author": "Todaro",
+            "year": "1980"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib88",
+            "unstructured": "UNHCR, Statistical Online Population Database, 〈www.unhcr.org/statistics/populationdatabase〉, Data extracted: 01/03/2009, United Nations High Commissioner for Refugees (UNHCR), Geneva, 2009."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib89",
+            "unstructured": "United Nations, Fighting Climate Change: Human Solidarity in a Divided World, UN Human Development Report 2007/2008, United Nations Development Programme (UNDP), United Nations, 2008."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib90",
+            "unstructured": "United Nations, http://esa.un.org/unpp/ (accessed 28.11.2010), World Population Prospects: The 2008 Revision, Department of Economic and Social Affairs, United Nations, 2009."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib91",
+            "unstructured": "US Census, International Data Base: Population Estimates and Projections Methodology 〈http://www.census.gov/population/international/data/idb/estandproj.php〉, June 2010, US Census Bureau."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib92",
+            "unstructured": "R. Warren, N. Arnell, R. Nicholls, P. Levy, J. Price, Understanding the Regional Impacts of Climate Change, Technical Report, Tyndall Centre for Climate Change Research Working Paper 90, 2006."
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib93",
+            "unstructured": "World Bank, World Development Report 2010: Development and Climate Change, World Bank, Washington, DC, 2010."
+          },
+          {
+            "issue": "3",
+            "key": "10.1016/j.jeem.2012.02.001_bib94",
+            "doi-asserted-by": "crossref",
+            "first-page": "239",
+            "DOI": "10.1016/0304-3878(77)90030-X",
+            "article-title": "The attraction of cities: a review of the migration literature",
+            "volume": "4",
+            "author": "Yap",
+            "year": "1977",
+            "journal-title": "Journal of Development Economics"
+          },
+          {
+            "issue": "1",
+            "key": "10.1016/j.jeem.2012.02.001_bib95",
+            "doi-asserted-by": "crossref",
+            "first-page": "21",
+            "DOI": "10.1111/1468-2435.00065",
+            "article-title": "Trends of international migration since 1965: what existing data reveal",
+            "volume": "37",
+            "author": "Zlotnik",
+            "year": "1999",
+            "journal-title": "International Migration"
+          },
+          {
+            "key": "10.1016/j.jeem.2012.02.001_bib96",
+            "unstructured": "H. Zlotnik, Migrants' rights, forced migration and migration policy in Africa, in: Migration in Comparative Perspective Conference, Johannesburg, 2003."
+          }
+        ],
+        "container-title": [
+          "Journal of Environmental Economics and Management"
+        ],
+        "original-title": [],
+        "language": "en",
+        "link": [
+          {
+            "URL": "https://api.elsevier.com/content/article/PII:S0095069612000150?httpAccept=text/xml",
+            "content-type": "text/xml",
+            "content-version": "vor",
+            "intended-application": "text-mining"
+          },
+          {
+            "URL": "https://api.elsevier.com/content/article/PII:S0095069612000150?httpAccept=text/plain",
+            "content-type": "text/plain",
+            "content-version": "vor",
+            "intended-application": "text-mining"
+          }
+        ],
+        "deposited": {
+          "date-parts": [
+            [
+              2021,
+              12,
+              28
+            ]
+          ],
+          "date-time": "2021-12-28T18:27:42Z",
+          "timestamp": 1640716062000
+        },
+        "score": 1,
+        "resource": {
+          "primary": {
+            "URL": "https://linkinghub.elsevier.com/retrieve/pii/S0095069612000150"
+          }
+        },
+        "subtitle": [],
+        "short-title": [],
+        "issued": {
+          "date-parts": [
+            [
+              2012,
+              5
+            ]
+          ]
+        },
+        "references-count": 96,
+        "journal-issue": {
+          "issue": "3",
+          "published-print": {
+            "date-parts": [
+              [
+                2012,
+                5
+              ]
+            ]
+          }
+        },
+        "alternative-id": [
+          "S0095069612000150"
+        ],
+        "URL": "https://doi.org/10.1016/j.jeem.2012.02.001",
+        "relation": {},
+        "ISSN": [
+          "0095-0696"
+        ],
+        "issn-type": [
+          {
+            "value": "0095-0696",
+            "type": "print"
+          }
+        ],
+        "subject": [],
+        "published": {
+          "date-parts": [
+            [
+              2012,
+              5
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

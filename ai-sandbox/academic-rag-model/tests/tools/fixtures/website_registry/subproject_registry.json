@@ -1,0 +1,305 @@
+{
+  "$schema": "subproject_registry.schema.json",
+  "version": "1.0.0",
+  "baseline": {
+    "monorepo": "0000000000000000000000000000000000000000",
+    "website": "1111111111111111111111111111111111111111"
+  },
+  "subprojects": {
+    "core_env": {
+      "name": "Orchard",
+      "kind": "configuration",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "orchard",
+      "code_paths": [
+        "ai-sandbox/academic-rag-model/sample/orchard/module.py"
+      ],
+      "readme_path": null,
+      "readme_absence_reason": "No README in fixture",
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/orchard.md",
+          "role": "current",
+          "lifecycle_ids": []
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {},
+      "website": {
+        "policy": "internal",
+        "page": null,
+        "reason": "Fixture has no public page"
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "guided_solutions": {
+      "name": "Basket",
+      "kind": "operational",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "basket",
+      "code_paths": [],
+      "readme_path": null,
+      "readme_absence_reason": "No README in fixture",
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/basket.md",
+          "role": "current",
+          "lifecycle_ids": []
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {},
+      "website": {
+        "policy": "internal",
+        "page": null,
+        "reason": "Fixture has no public page"
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "source_indexer": {
+      "name": "Trellis",
+      "kind": "code",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "trellis",
+      "code_paths": [
+        "ai-sandbox/academic-rag-model/sample/trellis/module.py"
+      ],
+      "readme_path": null,
+      "readme_absence_reason": "No README in fixture",
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/trellis.md",
+          "role": "current",
+          "lifecycle_ids": [
+            "source-indexer-core"
+          ]
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {
+        "source-indexer-core": {
+          "state": "current",
+          "supersedes": [],
+          "specs": [
+            "ai-sandbox/academic-rag-model/docs/specimens/contract.md"
+          ],
+          "implementation_plans": [],
+          "test_paths": [],
+          "absence_reasons": {
+            "specs": null,
+            "implementation_plans": "No plan in fixture",
+            "test_paths": "No tests in fixture"
+          }
+        }
+      },
+      "website": {
+        "policy": "required",
+        "page": "content/projects/trellis/index.md",
+        "reason": null
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "rag": {
+      "name": "Greenhouse",
+      "kind": "code",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "greenhouse",
+      "code_paths": [
+        "ai-sandbox/academic-rag-model/agent/rag/sample_module.py"
+      ],
+      "readme_path": "ai-sandbox/academic-rag-model/agent/rag/README.md",
+      "readme_absence_reason": null,
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/greenhouse.md",
+          "role": "current",
+          "lifecycle_ids": [
+            "rag-agent"
+          ]
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {
+        "rag-agent": {
+          "state": "current",
+          "supersedes": [],
+          "specs": [
+            "ai-sandbox/academic-rag-model/docs/specimens/contract.md"
+          ],
+          "implementation_plans": [
+            "ai-sandbox/academic-rag-model/docs/specimens/greenhouse-plan.md"
+          ],
+          "test_paths": [
+            "ai-sandbox/academic-rag-model/tests/specimens/test_greenhouse.py"
+          ],
+          "absence_reasons": {
+            "specs": null,
+            "implementation_plans": null,
+            "test_paths": null
+          }
+        }
+      },
+      "website": {
+        "policy": "required",
+        "page": "content/projects/greenhouse/index.md",
+        "reason": null
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "tutor_diagnosis": {
+      "name": "Seedling",
+      "kind": "code",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "seedling",
+      "code_paths": [
+        "ai-sandbox/academic-rag-model/sample/seedling/module.py"
+      ],
+      "readme_path": null,
+      "readme_absence_reason": "No README in fixture",
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/seedling.md",
+          "role": "current",
+          "lifecycle_ids": []
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {},
+      "website": {
+        "policy": "required",
+        "page": "content/projects/seedling/index.md",
+        "reason": null
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "concept_graph": {
+      "name": "Canopy",
+      "kind": "code",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "canopy",
+      "code_paths": [
+        "ai-sandbox/academic-rag-model/sample/canopy/module.py"
+      ],
+      "readme_path": null,
+      "readme_absence_reason": "No README in fixture",
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/canopy.md",
+          "role": "current",
+          "lifecycle_ids": []
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {},
+      "website": {
+        "policy": "required",
+        "page": "content/projects/canopy/index.md",
+        "reason": null
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "summary_enhancement": {
+      "name": "Harvest",
+      "kind": "code",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": "harvest",
+      "code_paths": [
+        "ai-sandbox/academic-rag-model/sample/harvest/module.py"
+      ],
+      "readme_path": "ai-sandbox/academic-rag-model/agent/rag/README.md",
+      "readme_absence_reason": null,
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/harvest.md",
+          "role": "current",
+          "lifecycle_ids": [
+            "summary-enhancement-v1",
+            "summary-enhancement-v2"
+          ]
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {
+        "summary-enhancement-v1": {
+          "state": "superseded",
+          "supersedes": [],
+          "specs": [
+            "ai-sandbox/academic-rag-model/docs/specimens/contract.md"
+          ],
+          "implementation_plans": [],
+          "test_paths": [],
+          "absence_reasons": {
+            "specs": null,
+            "implementation_plans": "No plan in fixture",
+            "test_paths": "No tests in fixture"
+          }
+        },
+        "summary-enhancement-v2": {
+          "state": "current",
+          "supersedes": [
+            "summary-enhancement-v1"
+          ],
+          "specs": [
+            "ai-sandbox/academic-rag-model/docs/specimens/contract.md"
+          ],
+          "implementation_plans": [],
+          "test_paths": [],
+          "absence_reasons": {
+            "specs": null,
+            "implementation_plans": "No plan in fixture",
+            "test_paths": "No tests in fixture"
+          }
+        }
+      },
+      "website": {
+        "policy": "required",
+        "page": "content/projects/harvest/index.md",
+        "reason": null
+      },
+      "members": [],
+      "archive_reason": null
+    },
+    "academic_hub_overview": {
+      "name": "Garden",
+      "kind": "overview",
+      "category": "academic-hub",
+      "lifecycle": "active",
+      "package": null,
+      "code_paths": [],
+      "readme_path": null,
+      "readme_absence_reason": "No README in fixture",
+      "status_docs": [
+        {
+          "path": "ai-sandbox/academic-rag-model/docs/status/garden.md",
+          "role": "current",
+          "lifecycle_ids": []
+        }
+      ],
+      "status_absence_reason": null,
+      "lifecycle_records": {},
+      "website": {
+        "policy": "required",
+        "page": "content/projects/garden/index.md",
+        "reason": null
+      },
+      "members": [
+        "rag"
+      ],
+      "archive_reason": null
+    }
+  },
+  "discovery_exclusions": []
+}

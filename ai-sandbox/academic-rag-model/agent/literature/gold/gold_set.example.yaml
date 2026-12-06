@@ -1,0 +1,11 @@
+# Invented two-paper example for the literature evaluation command.
+version: 1
+papers:
+- file_id: "0000000000000001"
+  expect:
+    countries: [CA]
+    study_design: [study_design.randomized_controlled_trial]
+- file_id: "0000000000000002"
+  expect:
+    countries: [NZ]
+    study_design: [study_design.panel]

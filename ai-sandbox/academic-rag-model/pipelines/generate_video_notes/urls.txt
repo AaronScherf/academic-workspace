@@ -1,0 +1,8 @@
+# One YouTube URL per line -- individual videos and playlist links can
+# both go here. Blank lines and lines starting with # are ignored.
+#
+# https://youtube.com/watch?v=...
+# https://youtube.com/playlist?list=...
+
+
+https://www.youtube.com/playlist?list=PLcjqUUQt__ZGLhwUacPm7_RKs2eJNFwco

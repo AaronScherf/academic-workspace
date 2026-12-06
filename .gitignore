@@ -1,0 +1,28 @@
+# Private mounts
+/ai-sandbox/academic-rag-model/docs/
+/ai-sandbox/academic-hub/
+/ai-sandbox/research/
+/ai-sandbox/academic-network/
+/ai-sandbox/personal-website/
+/ai-sandbox/trading/
+
+# Local configuration, worktrees, generated outputs and caches
+/.mcp.json
+**/.viz/
+**/.reports/
+**/.problem_corpus/
+**/.session_log/
+ai-sandbox/.obsidian/workspace*
+ai-sandbox/.obsidian/cache
+.claude/settings.local.json
+.worktrees/
+.superpowers/
+ai-sandbox/.env
+ai-sandbox/.gemini/
+.idea/
+**/.agent-reports/
+vm_sizing_log.jsonl
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

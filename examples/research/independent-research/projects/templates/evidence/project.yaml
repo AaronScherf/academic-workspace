@@ -1,0 +1,31 @@
+schema_version: 0.2.0
+name: Example Evidence Review
+kind: evidence
+purpose: side_project
+confidentiality: public
+# Replace the placeholder audience with the real readers and users; add one entry per audience.
+audiences:
+  - name: primary-readers
+    needs: TODO what this audience needs from the project
+    technical_level: practitioner
+    channel: public
+publication:
+  venues: []
+  preregistration: ''
+# Each final product, its audience, and the command that builds it. `reproduce` builds all of them.
+deliverables:
+  - id: report
+    audience: primary-readers
+    format: pdf
+    build: TODO build command
+# The quick check runs made-up sources through reprokit's evidence checks (validate, claims, extraction records, offline verify-sources, aggregate); it never reads this project's own sources.
+quick_check: uv run reprokit quick-check
+taxonomy:
+  tags: []
+sources: []
+siblings: []
+# Where the source list lives, which sources qualify, and where the search is recorded.
+evidence:
+  manifest: evidence/manifest.yaml
+  inclusion_criteria: []
+  search_protocol: protocol.md

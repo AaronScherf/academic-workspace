@@ -1,0 +1,158 @@
+# Reference checker
+
+## Status
+
+2026-12-01. The checker validates citation title and identifier pairings against scholarly registry records and supports a local review workflow.
+
+Checks that each citation in a Markdown research note points at the work it names. It resolves every DOI with the registry that issued it, compares the registered record with how the note cites it, sorts each citation into a tier, and sends anything a machine cannot settle to a person through a review page. A landing gate stops a branch that changes a research note while that note has known-bad or undecided citations.
+
+It exists because an AI writing agent marked every reference in four literature notes as verified. When the 38 `doi.org` links were checked against Crossref, 13 resolved to the cited paper, 13 resolved to a different paper and 12 did not resolve. The agent's correction pass then reported "zero unverified" while still leaving errors. The checker makes that claim mechanical, and the gate makes it unavoidable.
+
+## What it checks, and what it does not
+
+**Checks:**
+- that each DOI or arXiv ID is registered, with Crossref, DataCite or arXiv;
+- that the registered work is the one cited: authors, year and title, scored against the citation text;
+- for a citation with no title, that its authors and year match; venue, volume and pages can add agreement or expose a conflict;
+- for a cited title that does not match the record, whether that title exists anywhere in Crossref or OpenAlex. If it doesn't, the title was invented.
+
+**Does not check:**
+- that the paper supports the claim it is cited for, or that a description of the paper is accurate (there is no claim check yet). The checker report and `raise` output say so in a `Scope:` line or `scope` field;
+- URLs that are not DOIs, which it counts but does not resolve;
+- DOIs it does not read as citations. In a Markdown note it reads list items, table rows and any paragraph or quote that contains a DOI. It skips code fences, headings, and bare-DOI list items outside the reference section of a note that has one (where quoted corrections sit). `checker` reports each such DOI as "unattached" and exits 2, but `review raise` and the landing gates do not count them;
+
+## Files
+
+All paths are relative to `ai-sandbox/academic-rag-model/`.
+
+| File | Role |
+|---|---|
+| `reference_checker/checker.py` | Parses citations, queries registries, assigns tiers. Usable on its own. |
+| `reference_checker/review.py` | Ledger: raises review items, applies decisions, records defects, runs the gate. |
+| `reference_checker/review_page.html` | Source of the interactive review page (a Claude Artifact). |
+| `tools/land_branch.py` | Calls the gate during `check` and again just before `land`. |
+| `tests/reference_checker/` | Tests on recorded registry answers; none of them use the network. |
+| `.reference_checker_cache/` | Registry response cache (gitignored). |
+| `.reference_checker_review/` | Ledger: `review.json`, `dismissals.json`, `defects.json`, `quoted.json` (gitignored). |
+
+The cache and ledger always live in the main checkout, found through git's common directory, so every worktree shares one set of decisions.
+
+## Website gate
+
+From this project directory, use `python -m tools.land_website check <website-worktree>`.
+After the owner approves its change ID, use `python -m tools.land_website land <website-worktree> --change-id <id>`.
+The check verifies the website repo and clean branch, fetches and requires a fast-forward from `origin/main`, blocks overlaps with unmerged local branches, builds Hugo into a temporary directory, checks changed Markdown under `content/`, and records a change ID. It never merges or pushes. The land command rechecks before fast-forwarding and pushing website `main`.
+
+## Running it
+
+From `ai-sandbox/academic-rag-model/`, with the project venv:
+
+```powershell
+# Check a note or reference list and print a table (read-only; writes only the cache)
+python -m reference_checker.checker "path\to\note.md" --format markdown
+
+# Check notes and update the review ledger; prints open items and defects
+python -m reference_checker.review raise "path\to\note.md" ["path\to\other.md" ...]
+
+# Maintenance sweep of untouched notes using v17 rules
+python -m reference_checker.review raise --sweep "path\to\note.md" ["path\to\other.md" ...]
+
+# Show the ledger
+python -m reference_checker.review list --status open
+
+# Apply decisions exported from the review page
+python -m reference_checker.review apply decisions.json --dry-run
+python -m reference_checker.review apply decisions.json
+
+# Export note-local checker defects as cards for the page's defects collection
+python -m reference_checker.review list --status defects
+```
+
+`reference_checker.checker` options:
+- `--offline` answers from the cache only;
+- `--refresh` ignores the cache;
+- `--pace` sets the minimum seconds between requests (default 0.2; the client backs off and honours `Retry-After` on HTTP 429);
+- `--exit-nonzero-on-findings` makes it usable in scripts.
+
+## Tiers
+
+| Tier | Meaning | Outcome |
+|---|---|---|
+| CONFIRMED | Title scores ≥0.92 and the year is within one, or the title scores ≥0.5 and the year matches exactly | Passes |
+| AUTHOR_YEAR | Sweep mode only: no title; cited surnames and year match the registry, and any venue, volume and pages given agree | Passes in sweeps |
+| DESCRIBED | A descriptive link shares at least two content words with the registered title or venue | Passes |
+| PLAUSIBLE | No title, and one of the AUTHOR_YEAR conditions fails | Review |
+| UNCHECKED | No DOI (plain URL or bare citation); the checker only offers candidates | Counted, not gated |
+| UNRESOLVED | A registry lookup failed | Gate fails closed; retry |
+| REVIEW / AMBIGUOUS | Same authors, but the title or year disagrees and no rule settles it | Review |
+| TITLE_WRONG | Right DOI and authors, but the cited title exists in neither Crossref nor OpenAlex | Defect: fix the title in the note |
+| TITLE_MISSING | Strict mode: a DOI citation has no title in any mention or linked reference entry | Defect: writer names the intended work |
+| NOT_FOUND | The DOI is not registered | Defect |
+| WRONG_WORK | The DOI resolves to a different work | Defect |
+
+**Same-team guard.** For title-less rows, the checker lists nearby same-team works as context. Siblings alone do not hold a row for review, and an incomplete sibling lookup does not block an author/year pass. If a cited venue and year fit a sibling better than the DOI record, the row stays in review.
+
+`raise` and the landing gate use strict mode: every DOI citation in a touched note needs the intended work's title, while descriptive links that match the registered work still pass. `raise --sweep` keeps v17 classification for untouched notes and preserves any existing TITLE_MISSING defects. Search for the work by title and authors before taking its DOI from the registry record; copying a title from a DOI record can make a wrong DOI appear correct.
+
+## Advisories
+
+An advisory is reported and never blocks: it changes no tier, classification, review item or gate result. The checker report lists them under `Advisories (do not block)`, and `raise` returns them in `advisories`.
+
+- **Online year with a print volume:** the cited year is the online publication year, but the same line cites a volume that Crossref dates to a later print year. The line is read whole, because a venue and volume written outside a link are not part of the citation text and are not otherwise compared.
+
+## The review loop
+
+1. `raise` turns every row that needs a person into a ledger item: one per DOI per note, showing all of that DOI's mentions.
+2. An agent seeds the review page's `items` collection from `list --status open`, flattening each item's `subject_ids` and first `candidates` entry into `note`, `doi`, `mentions`, `registry`, `tier` and `reason` as before. It seeds the `defects` collection directly from `list --status defects`. Both collections use each card's `item_id` as its document ID. The page shows citations and available registry evidence. Defect cards offer the quoted decision.
+3. The reviewer picks one of six decisions:
+   - **Same work:** dismissed. It carries over to the same citation text in other notes.
+   - **Wrong work:** recorded as a WRONG_WORK defect for this note.
+   - **Title wrong, DOI right:** recorded as a TITLE_WRONG defect with the registered title.
+   - **Not found:** recorded as a NOT_FOUND defect.
+   - **Can't tell:** deferred, and stays open.
+   - **Quoted on purpose:** dismisses an item or checker defect only for its current citation text in this note. A changed citation text needs a new decision; the same citation in another note remains reviewable. This decision is available only through the page and `apply`.
+4. The agent reads the page's `decisions` collection and runs `apply`.
+
+After each sweep, inspect `raise`'s `review_load` summary: queued items by tier, the acceptance rate of recorded human decisions, and tiers with at least ten decisions that were all accepted. Those tiers are candidates for a future rule change.
+Decisions recorded before v17 lack their originating tier and are excluded from per-tier rates.
+
+Defects clear when the note's citation text changes or a reviewer marks that exact note and citation `quoted`. An unchanged citation otherwise keeps its defect when the note is raised again.
+
+## The landing gate
+
+`python -m tools.land_branch check` runs the gate after the tests, and `land` runs it again just before merging. In scope are the Markdown files under `ai-sandbox/research/` that the branch adds or modifies. The gate stops with `STOP: citation gate: ...` when any of those notes has a defect, an open review item, or a failed registry lookup, and it names each note with its counts. Branches that touch no research note skip it entirely. There is no override flag.
+
+Agents are told to run `raise` before handing off any note that cites literature, and never to write `[source-verified]`-style tags themselves (see `GEMINI.md`, "Citing literature").
+
+## Data sent to outside services
+
+There are no API keys, and no email address or user name is sent. The User-Agent is `ReferenceChecker/1.0 (bibliographic metadata validation)`. Note bodies never leave the machine.
+
+| Service | What is sent |
+|---|---|
+| doi.org RA lookup, Crossref, DataCite | the DOI |
+| Crossref (no-DOI rows) | the extracted title, or at most 200 characters of the citation |
+| Crossref (same-team guard) | up to four registered author surnames and a three-year window |
+| OpenAlex (same-team guard) | the DOI, then OpenAlex author IDs and a year range |
+| Crossref and OpenAlex (title search) | at most 200 characters of the cited title, plus cited surnames to Crossref |
+
+## Known limits
+
+- **One DOI per row.** When a table cell holds several DOIs, each inherits the same citation text, so a dataset DOI can be judged against paper authors. Review such rows by hand.
+- **OpenAlex sometimes splits one person into two author IDs,** which can hide a sibling from the guard. Crossref is a second net, but not a complete one.
+- **A transient title-search failure reopens a decided item.** The row's reason changes to "title search unavailable", which makes the item differ from the one decided. Raise the note again once the registries answer.
+- **Identity is not the same as support.** A CONFIRMED citation may still be cited for a claim the paper does not make: in the first live test (2026-12-02), all 16 DOIs held while 4 paper descriptions were wrong.
+
+## Using it elsewhere
+
+`checker.py` uses only the Python standard library and runs on its own. The ledger (`review.py`) is not standalone: it imports `core.indexer.review_envelope`, which loads `core.indexer.index_card` and, through it, `numpy`, so the project's packages must be installed first. Beyond the standard library it has two in-repo imports: `tools.git_workflow.git_common_dir`, which locates the main checkout, and `core.indexer.review_envelope.ReviewItem`, which supplies the ledger's item format. To use them outside this monorepo, copy the `reference_checker/` folder and its tests, replace `shared_project_root()` with a fixed path, and vendor `ReviewItem` (a small dataclass). The review page needs Claude Artifacts. Without them, `list` and `apply` work on hand-written JSON decisions. The gate is specific to `land_branch`, but `reference_checker.review.gate(paths, client)` returns per-note counts that any CI step can check.
+
+## Requirements
+
+- **Python packages** — Project requirements.
+- **Local software** — A browser for review.
+- **Models** — None.
+- **Accounts and keys** — Public scholarly registry access.
+- **Costs** — None.
+- **Input data** — Markdown containing citations.
+- **Cloud resources** — None.

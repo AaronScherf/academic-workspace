@@ -1,0 +1,55 @@
+[guide]
+id = "sample_guide"
+title = "Planning a small garden"
+course = "garden_design"
+
+[models]
+draft = "sample-draft-model"
+
+[draft]
+prompt = "tutor_v1"
+label_match = "citation-substring"
+top_k = 24
+file_top_k = 12
+
+[[note]]
+heading = "Choosing a location"
+body = "Observe where the sun falls before choosing a layout."
+
+[[topic]]
+title = "Containers"
+instruction = "Describe a portable planting layout."
+
+[[topic.source]]
+kind = "section"
+book = "sample_garden_manual"
+labels = ["1.1"]
+query = "portable planters"
+
+[[topic]]
+title = "Raised beds"
+instruction = "Describe a permanent planting layout."
+
+[[topic.source]]
+kind = "section"
+book = "sample_garden_manual"
+labels = ["2.1", "2.2"]
+query = "raised bed layout"
+exclude_labels = ["2.3"]
+max = 6
+
+[[topic]]
+title = "Cold frames"
+instruction = "Describe a protected planting layout."
+
+[[topic.source]]
+kind = "section"
+book = "sample_seasonal_manual"
+labels = ["4.1", "4.2"]
+query = "cold frame layout"
+
+[[comparison]]
+title = "Compare garden layouts"
+instruction = "Compare the two layouts for a small yard."
+from = ["Containers", "Cold frames"]
+take = 2

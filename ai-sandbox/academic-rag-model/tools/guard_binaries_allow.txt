@@ -1,0 +1,8 @@
+# Paths the binary guard (tools/guard_binaries.py) lets through.
+# One glob per line, then `# reason`. `**` crosses folders, `*` does not.
+# Adding a line is a reviewed change.
+
+ai-sandbox/academic-hub/.index/*.json  # generated index cards; legitimately over 1 MB and rewritten often
+ai-sandbox/academic-hub/academic_resources/microecon/part_1/textbooks/Bonus/processed_outputs/*/*.json  # conversion metadata for the Bonus textbooks, no book text
+ai-sandbox/academic-hub/academic_resources/*/part_*/textbooks/processed_outputs/*/chapter_titles.txt  # chapter title lists used by chapter linking, no book text
+ai-sandbox/academic-hub/academic_resources/env-science/labs/lab_3/lab_3_notebook.ipynb  # owner's own lab notebook; saved outputs put it over 1 MB

@@ -1,0 +1,11 @@
+0.760  [academic-hub:garden_design]  academic_notes/garden_design/lecture_notes/processed_outputs/raised_beds.md  (§Raised Garden Beds, p. 1)
+    # Raised Garden Beds
+
+Start with about 12 inches of soil for most vegetables. Shallow-rooted greens can grow in 8 inches, while deep-rooted crops such as long carrots can benefit from 18 inches of loo
+0.688  [academic-hub:garden_design]  academic_notes/garden_design/lecture_notes/processed_outputs/raised_beds.md  (§Before filling the bed, p. 1)
+    ### Before filling the bed
+* Level the frame so water spreads evenly.
+* Check that excess water can drain.
+* Measure the inside length, width, and planned soil depth.
+
+Use feet for all three measureme

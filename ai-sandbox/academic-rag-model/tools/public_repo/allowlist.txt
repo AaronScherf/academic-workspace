@@ -1,0 +1,22 @@
+# Repository-relative, case-sensitive patterns. A leading ! excludes a path.
+ai-sandbox/academic-rag-model/**
+!ai-sandbox/academic-rag-model/docs/**
+!ai-sandbox/academic-rag-model/archive/**
+!ai-sandbox/academic-rag-model/guide_specs/*/**
+!ai-sandbox/academic-rag-model/agent/literature/gold/gold_set.yaml
+!ai-sandbox/academic-rag-model/tools/backup/**
+!ai-sandbox/academic-rag-model/tests/tools/test_backup_script.py
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+README.md
+LICENSE
+.gitignore
+.gitattributes
+.githooks/**
+docs/AGENT_ROUTING.md
+docs/BUG_HANDOFF.md
+docs/WORKTREE_*.md
+ai-sandbox/.env.example
+.claude/settings.json
+examples/**

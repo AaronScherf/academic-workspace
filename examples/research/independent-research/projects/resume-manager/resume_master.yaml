@@ -1,0 +1,32 @@
+contact:
+  name: Avery Fernwick
+  location: Samplebrook
+  email: avery.fernwick@example.com
+  linkedin_url: https://example.com/averyfernwick/profile
+  github_url: https://example.com/averyfernwick/code
+  website_url: https://example.com/averyfernwick
+work_experience:
+  - id: samplebrook-seed-clock-1
+    org: Samplebrook Seed Clock
+    role: Garden Program Assistant
+    location: Samplebrook
+    start_date: "2024-04"
+    end_date: Present
+    bullets:
+      - Maintained the planting calendar and tracked seed inventory.
+      - Prepared activity sheets for raised-bed workshops.
+education:
+  - id: example-field-college-1
+    institution: Example Field College
+    degree: Diploma in Garden Operations
+    location: Samplebrook
+    start_date: "2022-09"
+    end_date: "2024-03"
+awards: []
+publications: []
+skills:
+  - category: Garden operations
+    items:
+      - Planting schedules
+      - Seed inventory
+      - Workshop preparation

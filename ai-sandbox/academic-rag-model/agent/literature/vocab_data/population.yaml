@@ -1,0 +1,42 @@
+vocabulary: population
+version: 4
+provenance: provisional
+source: Starter list written for this project; replace or reconcile when an authoritative
+  list is adopted.
+terms:
+- id: population.households
+  label: Households
+  definition: Households as the unit studied. Includes studies of individuals, since survey reporting commonly says
+    "household" for either.
+- id: population.children_under_five
+  label: Children under five
+- id: population.women
+  label: Women
+- id: population.smallholder_farmers
+  label: Smallholder farmers
+- id: population.pastoralists
+  label: Pastoralists
+- id: population.refugees_idps
+  label: Refugees and internally displaced people
+- id: population.youth
+  label: Youth
+- id: population.firms
+  label: Firms and enterprises
+- id: population.communities
+  label: Communities or villages
+- id: population.schools_students
+  label: Schools and students
+- id: population.health_facilities
+  label: Health facilities and workers
+- id: population.general_population
+  label: General population
+- id: population.farmers
+  label: Farmers
+  source: local
+  definition: Agricultural producers and farm operators, encompassing commercial and
+    non-smallholder farming enterprises.
+- id: population.children
+  label: Children
+  source: local
+  definition: Individuals under 18 years of age, representing the general child demographic
+    cohort beyond children under five.

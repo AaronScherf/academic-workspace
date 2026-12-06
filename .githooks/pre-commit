@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the binary and privacy guards before creating a commit.
+# Enable once per clone: git config core.hooksPath .githooks
+# --no-verify skips this; `land_branch` re-runs the guard and is the authority.
+root=$(git rev-parse --show-toplevel) || exit 1
+guard_dir="$root/ai-sandbox/academic-rag-model"
+cd "$guard_dir" || {
+    echo "pre-commit: guard folder missing: $guard_dir. Commit refused." >&2
+    echo "Use git commit --no-verify only if this checkout intentionally lacks the project folder." >&2
+    exit 1
+}
+if command -v python >/dev/null 2>&1; then py=python; else py=python3; fi
+"$py" -m tools.guard_binaries --staged || exit $?
+exec "$py" -m tools.guard_privacy --staged

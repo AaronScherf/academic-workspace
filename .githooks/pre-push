@@ -1,0 +1,10 @@
+#!/bin/sh
+# Scan the commits Git is about to push.
+root=$(git rev-parse --show-toplevel) || exit 1
+guard_dir="$root/ai-sandbox/academic-rag-model"
+cd "$guard_dir" 2>/dev/null || {
+    echo "pre-push: guard folder missing. Push refused." >&2
+    exit 1
+}
+if command -v python >/dev/null 2>&1; then py=python; else py=python3; fi
+exec "$py" -m tools.guard_privacy --pre-push

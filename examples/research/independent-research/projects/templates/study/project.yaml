@@ -1,0 +1,26 @@
+schema_version: 0.2.0
+name: Example Study
+kind: study
+purpose: side_project
+confidentiality: public
+# Replace the placeholder audience with the real readers and users; add one entry per audience.
+audiences:
+  - name: primary-readers
+    needs: TODO what this audience needs from the project
+    technical_level: practitioner
+    channel: public
+publication:
+  venues: []
+  preregistration: ''
+# Each final product, its audience, and the command that builds it. `reproduce` builds all of them.
+deliverables:
+  - id: report
+    audience: primary-readers
+    format: pdf
+    build: TODO build command
+# Replace the placeholder script with your project's made-up-data run when you add the real build.
+quick_check: uv run reprokit quick-check
+taxonomy:
+  tags: []
+sources: []
+siblings: []

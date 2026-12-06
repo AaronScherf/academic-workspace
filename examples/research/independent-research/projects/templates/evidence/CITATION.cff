@@ -1,0 +1,7 @@
+cff-version: 1.2.0
+message: If you use this work, please cite it as below.
+title: Example Evidence Review
+authors:
+  - name: Example Author
+version: 0.1.0
+license: MIT

@@ -1,0 +1,5 @@
+-r requirements.txt
+
+piper-tts
+kokoro-onnx
+soundfile

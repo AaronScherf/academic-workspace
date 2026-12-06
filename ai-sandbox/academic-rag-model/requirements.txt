@@ -1,0 +1,58 @@
+# Core Dependencies
+google-genai
+python-dotenv>=1.2
+requests
+httpx
+mammoth
+markdown-it-py
+
+# Video Notes & Audio
+yt-dlp
+faster-whisper
+av
+
+# Visualization
+plotly
+
+# Testing
+pytest
+pytest-patch
+jsonschema>=4.23,<5  # local Draft 2020-12 website registry validation; no remote schema resolution
+
+# Utilities (observed in venv)
+tqdm
+typer
+transformers
+numpy
+onnxruntime==1.20.1  # newer builds crash on CPUs without AVX512 (e.g. Kaby Lake) with a DLL init error
+pypdf
+PyMuPDF==1.28.2  # See README.md#dependency-licences
+pyzotero
+rapidfuzz
+scikit-learn
+
+# Audio Generator
+markdown
+beautifulsoup4
+pydub
+audioop-lts; python_version >= "3.13"  # pydub needs this on Python 3.13+, whose stdlib dropped audioop (PEP 594)
+
+# Excalidraw Notes (chunking Excalidraw canvas exports for transcription).
+# PNG exports open straight through pillow; SVG exports (the plugin's
+# auto-export format switched vault-wide on 2026-09-09) need rasterizing
+# first -- resvg-py ships a self-contained Rust binary wheel, unlike
+# cairosvg/svglib, which need a system Cairo install that has no working
+# wheel path on Windows.
+pillow
+resvg-py
+
+# Resume Manager
+typst
+pyyaml
+pydantic
+networkx
+ruamel.yaml
+lzstring
+# Renders source pages to tell blank ones from failed conversions
+# (pipelines/convert_textbook/page_audit.py); marker-pdf pulls it in on the VM.
+pypdfium2

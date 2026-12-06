@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.reference_checker_cache/
+.reference_checker_reports/
+.reference_checker_review/
+*.pyc
+pipelines/generate_video_notes/.state/
+pipelines/generate_video_notes/.cache/
+audio_generator/.cache/
+audio_generator/models/
+# Local resume validation runs hold personal data.
+.codex-validation-run/
+docs/status/vm_sizing_raw/
