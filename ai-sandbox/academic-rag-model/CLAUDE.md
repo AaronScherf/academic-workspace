@@ -8,7 +8,7 @@ Python 3.13 packages that convert academic PDFs/docs into Markdown, index them, 
 - To look something up in the corpus (when one is present), use `python -m core.indexer.index_search query "..."` rather than grepping `academic-hub/`.
 
 ## Line endings (Windows)
-- The monorepo stores LF (`.gitattributes`: `* text=auto`) but working-tree files are CRLF (`core.autocrlf=true`), so files you read and edit here are CRLF. Scripted edits must detect and preserve a file's existing endings: read with `newline=''`, write with `newline=''`.
+- The workspace repository stores LF (`.gitattributes`: `* text=auto`) but working-tree files are CRLF (`core.autocrlf=true`), so files you read and edit here are CRLF. Scripted edits must detect and preserve a file's existing endings: read with `newline=''`, write with `newline=''`.
 - Python text-mode `open(..., 'w')` writes CRLF on Windows. For lists consumed by shell loops, JSON/IDs and anything compared byte-wise, pass `newline='\n'`, end the file with a newline, and strip `\r` before use.
 - Content hashes are line-ending-insensitive (`compute_content_hash` normalizes CRLF to LF; `content_hash_matches` still accepts older stored hashes), so an LF/CRLF flip no longer stales a card. Normalizing line endings in `academic_notes/` (separate repo, mixed LF/CRLF, tablet sync) is still the owner's call: add a `.gitattributes` there only after a live `python -m tools.rehash_content_hashes` dry run is reviewed.
 

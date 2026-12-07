@@ -3,7 +3,14 @@
 Private data folders may be absent. Follow the private-folder rule in
 [the routing convention](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace) before reading them.
 
-Monorepo. Read [docs/AGENT_ROUTING.md](docs/AGENT_ROUTING.md) for the shared
+**Several repositories since 2026-12-06.** This root is the public `academic-workspace` repository; the docs, hub
+and research folders are private repositories mounted inside it.
+[Repositories in this workspace](docs/AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06) says which
+repository owns a path and how changes land there. Older documents and memories may describe the old single
+repository ("the monorepo", `ai-sandbox-master`); treat such references as possibly outdated and check them against
+that section before following them.
+
+Read [docs/AGENT_ROUTING.md](docs/AGENT_ROUTING.md) for the shared
 division of responsibilities and [docs/WORKTREE_WORKFLOW.md](docs/WORKTREE_WORKFLOW.md)
 before any write. Read the applicable subproject CLAUDE.md and package README
 before running a pipeline or editing content.
@@ -57,7 +64,7 @@ Read its CLAUDE.md and check for GEMINI.md and docs/AGENT_ROUTING.md.
 The new website guidance and report ignore rule are supplied by
 [website PR #3](https://github.com/AaronScherf/AaronScherf.github.io/pull/3).
 If absent, report the missing setup and use a checkout containing that PR
-(or its merged result); do not assume merging the monorepo installs it.
+(or its merged result); do not assume a change in the workspace repository installs it.
 Read the website's local guidance before writing content or bug evidence.
 Write and revise project pages and blog
 posts in the user's voice, grounded in their supplied materials and actual
@@ -76,8 +83,9 @@ report its counts, including items left for the user's review. Never add a
 `[source-verified]`, `[REGISTRY-MATCHED]` or similar tag yourself; only the
 checker and the user's review decide that. Tags describing what you read
 (`[FULL-TEXT-READ]`, `[ABSTRACT-READ]`) are allowed only for papers you
-actually opened in this session. The landing check enforces this for notes
-under `ai-sandbox/research/`; website pages follow the site repo's GEMINI.md.
+actually opened in this session. The research repository's `pre-push` hook
+enforces this for notes under `ai-sandbox/research/`; website pages follow the
+site repo's GEMINI.md.
 
 Before fetching papers from a DOI list that you or another agent wrote, check
 the list with the reference checker first, so that an invented DOI does not
@@ -134,6 +142,10 @@ When instructed to "create a plan" (or "plan", "write a plan"), write the plan f
 Rules, workflows, and standing authorizations documented in CLAUDE.md or AGENTS.md apply to those specific agents. Gemini must not treat another agent's instructions or exemptions (such as direct-to-main editing rules) as authorization for Gemini unless explicitly stated in GEMINI.md or directly authorized by the user.
 
 ## Git
+
+The private docs, hub and research repositories take direct commits on main,
+which agents may push; see the repositories section of docs/AGENT_ROUTING.md.
+The rest of this section is for the public repository and the website.
 
 Read-only inspection can use main. Writing tasks use a dedicated
 gemini/<task> branch and worktree, with the IDE rooted there. Main is for

@@ -1,6 +1,6 @@
 # Agent routing convention
 
-Three agents work across this monorepo: Claude (Claude Code), Gemini
+Three agents work across this workspace: Claude (Claude Code), Gemini
 (Antigravity), and Codex (OpenAI). This file is the single source of truth
 for which agent handles what — `CLAUDE.md`, `GEMINI.md`, and `AGENTS.md`
 each link here instead of repeating this content, so the convention can't
@@ -58,7 +58,7 @@ tradeoffs go to Claude. Editorial decisions alone do not require escalation.
 The website is a separate repository. Its local agent guidance is supplied
 by [website PR #3](https://github.com/AaronScherf/AaronScherf.github.io/pull/3).
 Check that the chosen website checkout contains that guidance before using
-this workflow; the monorepo PR alone does not install files into a child repo.
+this workflow; a change in the workspace repository does not install files into the website repository.
 
 ## Codex — routine, mechanical, well-specified
 
@@ -90,10 +90,50 @@ writes a local report, and prepares a case for Codex or Claude to review
 against the relevant full codebase. Validators passing do not override user
 feedback, and a suspected cause is not an established diagnosis.
 
+## Repositories in this workspace (since 2026-12-06)
+
+**The structure changed on 2026-12-06.** Until then everything lived in one repository,
+`AaronScherf/ai-sandbox-master` (often called "the monorepo"), including the status docs, the hub vault and the
+research notes. That repository is now a private, archived copy on GitHub; do no work in it. The local working folder
+(still named `ai-sandbox-master`) keeps its path but is now a clone of the public `AaronScherf/academic-workspace`,
+with private repositories mounted inside it at their old paths.
+
+Older handoffs, plans, status docs, trackers, READMEs and agent memories may still describe the old setup: one
+repository; `tools.land_branch` landing docs, hub or research changes; research notes gated at landing; PDFs tracked
+in Git; `ai-sandbox-master` as a GitHub repository. **Treat any such reference as possibly outdated.** Before acting
+on it, check it against this section, and follow this section where they differ. If the difference changes what you
+would do and the right route is unclear, ask the owner.
+
+| Repository (GitHub) | Visibility | Local path | How changes land |
+|---|---|---|---|
+| `academic-workspace` | Public | root of `ai-sandbox-master/` | Branch + worktree, `tools.land_branch check`, owner approves the change ID, `land` pushes |
+| `academic-workspace-docs` | Private | `ai-sandbox/academic-rag-model/docs/` | Direct commits on `main`; agents may push |
+| `academic-workspace-hub` | Private | `ai-sandbox/academic-hub/` | Direct commits on `main`; agents may push |
+| `academic_notes` | Private | `ai-sandbox/academic-hub/academic_notes/` | Its own repository (tablet sync); see `ai-sandbox/academic-hub/CLAUDE.md` |
+| `academic-workspace-research` | Private | `ai-sandbox/research/` | Direct commits on `main`; agents may push; its `pre-push` hook runs the citation gate |
+| Project repositories | Mixed | `ai-sandbox/research/independent-research/projects/<name>/` | Each its own repository, ignored by the research repository; follow its own `AGENTS.md`/`protocol.md`, or ask |
+| `AaronScherf.github.io` | Public | `ai-sandbox/personal-website/AaronScherf.github.io/` | Branch + worktree, `tools.land_website check`, owner approves the change ID, `land` pushes |
+| `academic-network`, `trading` | Private, no remote | `ai-sandbox/academic-network/`, `ai-sandbox/trading/` | Own repositories; follow their own instructions |
+
+- The public repository ignores every private path above, so `git status` at the root never shows their changes.
+  Run Git inside the repository that owns a file (`git -C <folder>`); check with
+  `git -C <folder> rev-parse --show-toplevel` before staging.
+- Worktrees of the public repository do not contain the private repositories. Read and write private files in the
+  main checkout, and never copy private content into a public repository, its commit messages or its issues.
+- "Agents may push" covers only the three private `academic-workspace-*` repositories, after a commit that stages
+  explicit paths. It does not cover the public repositories (landing only), project repositories (follow their rules
+  or ask), or skipping hooks: never use `git push --no-verify`.
+- One writer per repository at a time still applies to the direct-commit repositories: check `git status` first and
+  leave other sessions' uncommitted changes alone.
+- Each new clone of the research repository needs `git config core.hooksPath .githooks` to enable its hook.
+- Records (docs repository): `status/tools/2026-12-06-switch-run-record.md`,
+  `status/tools/2026-12-07-publish-and-relink-record.md`.
+
 ## Shared rules, all agents, all repos in this workspace
 
-Follow [the worktree procedure](WORKTREE_WORKFLOW.md) before writing:
-one task, one branch, one worktree, one writer; integration is serialized.
+For the public workspace repository and the website, follow [the worktree procedure](WORKTREE_WORKFLOW.md) before
+writing: one task, one branch, one worktree, one writer; integration is serialized. The private repositories take
+direct commits on `main` instead (see the table above).
 
 - **Private folders.** `ai-sandbox/academic-rag-model/docs/`, `ai-sandbox/academic-hub/`, `ai-sandbox/research/`,
   `ai-sandbox/academic-network/`, `ai-sandbox/trading/`, and any other Git repository under `ai-sandbox/` except the public

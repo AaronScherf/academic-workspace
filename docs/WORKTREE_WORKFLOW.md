@@ -5,6 +5,11 @@ writer per worktree. Reserve the original checkout for a single designated
 integrator (the user, or an explicitly assigned agent). Read-only sessions
 may inspect it. This applies to Codex, Claude, and Gemini.
 
+Scope since the 2026-12-06 split: this procedure covers the public workspace repository and the website repository.
+The private docs, hub and research repositories mounted inside the workspace take direct commits on `main` instead;
+see [Repositories in this workspace](AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06). Worktrees of
+the public repository never contain those private folders.
+
 Worktrees isolate checked-out files, HEAD, and staging areas. Git objects,
 refs, configuration, and remotes remain shared. This prevents accidental
 working-file overwrites when paths are respected; it cannot eliminate merge
@@ -79,8 +84,9 @@ resolve ownership. Do not clean up another session's changes.
 
 ## Docs that may skip a branch
 
-Docs under `ai-sandbox/academic-rag-model/docs/status/` and
-`docs/superpowers/` when present, and package READMEs, may go direct to `main` with explicit
+Everything under `ai-sandbox/academic-rag-model/docs/` (status docs, specs, plans, handoffs, trackers) is its own
+private repository and always takes direct commits there. In this repository, package READMEs
+may go direct to `main` with explicit
 paths, only when no other session has uncommitted changes to that file. Shared
 logs are append-only. Any other path goes through a branch.
 

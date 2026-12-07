@@ -3,7 +3,9 @@
 Private data folders may be absent. Follow the private-folder rule in
 [the routing convention](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace) before reading them.
 
-Monorepo. Almost all work happens in `ai-sandbox/academic-rag-model/` (Python pipelines) or `ai-sandbox/academic-hub/` (the content vault they populate); each has its own CLAUDE.md. `personal-website/` has its own too. Stay inside the subproject I name; don't explore siblings unless the task crosses them.
+**Several repositories since 2026-12-06.** This root is the public `academic-workspace` repository; the docs, hub and research folders are private repositories mounted inside it. [Repositories in this workspace](docs/AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06) says which repository owns a path and how changes land there. Older documents and memories may describe the old single repository ("the monorepo", `ai-sandbox-master`); treat such references as possibly outdated and check them against that section before following them.
+
+Almost all work happens in `ai-sandbox/academic-rag-model/` (Python pipelines) or `ai-sandbox/academic-hub/` (the content vault they populate); each has its own CLAUDE.md. `personal-website/` has its own too. Stay inside the subproject I name; don't explore siblings unless the task crosses them.
 
 ## Token efficiency
 - Read only what the task needs: Grep/Glob first, then targeted line ranges. Don't read a whole file over ~500 lines unless the task genuinely requires all of it.
@@ -14,6 +16,8 @@ Monorepo. Almost all work happens in `ai-sandbox/academic-rag-model/` (Python pi
 - If a task will need very large reads or a long debug loop, say so in one line before starting.
 
 ## Git
+
+This section is for the public repository (and, with `tools.land_website`, the website). The private docs, hub and research repositories take direct commits on `main`, which agents may push; see [Repositories in this workspace](docs/AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06).
 
 Before any write, follow [the worktree procedure](docs/WORKTREE_WORKFLOW.md).
 Use a dedicated `claude/<task>` branch and worktree; launch the session there

@@ -3,6 +3,10 @@
 Part of [the worktree procedure](WORKTREE_WORKFLOW.md); read that first. Use this
 when a task branch is finished.
 
+This covers the public workspace repository; the website lands through `tools.land_website`. The private docs, hub
+and research repositories have no landing step: direct commits on `main`, which agents may push (see
+[Repositories in this workspace](AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06)).
+
 ## Integrate one task at a time
 
 Only the user lands work on `main`. Agents never merge into or push to `main`

@@ -3,7 +3,14 @@
 Private data folders may be absent. Follow the private-folder rule in
 [the routing convention](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace) before reading them.
 
-Monorepo. Work happens in `ai-sandbox/academic-rag-model/` (Python
+**Several repositories since 2026-12-06.** This root is the public `academic-workspace` repository; the docs, hub
+and research folders are private repositories mounted inside it.
+[Repositories in this workspace](docs/AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06) says which
+repository owns a path and how changes land there. Older documents and memories may describe the old single
+repository ("the monorepo", `ai-sandbox-master`); treat such references as possibly outdated and check them against
+that section before following them.
+
+Work happens in `ai-sandbox/academic-rag-model/` (Python
 pipelines) or `ai-sandbox/academic-hub/` (the content vault they populate);
 each has its own `CLAUDE.md` with commands, scope, and gotchas that apply
 regardless of which agent is running — read the relevant one before editing
@@ -130,6 +137,10 @@ When explicitly asked to plan or design a project change:
   correct classification rules before treating aggregate counts as reliable.
 
 ## Git
+
+This section is for the public repository and the website. The private docs, hub and research repositories take
+direct commits on `main`, which agents may push; see
+[Repositories in this workspace](docs/AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06).
 
 Before any write, follow [the worktree procedure](docs/WORKTREE_WORKFLOW.md).
 Use a dedicated `codex/<task>` branch and worktree; launch the session there
