@@ -8,14 +8,23 @@ import pytest
 from core.indexer import index_search
 
 
+@pytest.fixture
+def non_git_hub(tmp_path, monkeypatch):
+    """A hub folder git cannot resolve, even when the temp directory sits inside a repository."""
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    return tmp_path
+
+
 @pytest.mark.parametrize("argv", [
     ["chunk", "--dry-run"],
     ["retag", "--dry-run"],
     ["index-md", "--course", "econ"],
     ["rebuild", "--plan"],
 ])
-def test_read_only_index_modes_warn_instead_of_refusing(tmp_path, monkeypatch, capsys, argv):
-    monkeypatch.setattr(sys, "argv", ["index_search", "--root", str(tmp_path), *argv])
+def test_read_only_index_modes_warn_instead_of_refusing(non_git_hub, monkeypatch, capsys, argv):
+    monkeypatch.setattr(sys, "argv", ["index_search", "--root", str(non_git_hub), *argv])
     monkeypatch.setattr(index_search, "load_dotenv_override", lambda: None)
     monkeypatch.setattr(index_search, "get_gemini_client", lambda *a, **k: object())
     called = []
@@ -30,9 +39,9 @@ def test_read_only_index_modes_warn_instead_of_refusing(tmp_path, monkeypatch, c
     assert "link preflight skipped" in capsys.readouterr().err
 
 
-def test_audio_dry_run_warns_instead_of_refusing(tmp_path, monkeypatch, capsys):
+def test_audio_dry_run_warns_instead_of_refusing(non_git_hub, monkeypatch, capsys):
     from audio_generator import pipeline
-    monkeypatch.setattr(sys, "argv", ["pipeline", "--course", "econ", "--academic-hub-root", str(tmp_path),
+    monkeypatch.setattr(sys, "argv", ["pipeline", "--course", "econ", "--academic-hub-root", str(non_git_hub),
                                       "--dry-run"])
     called = []
     monkeypatch.setattr(pipeline, "discover_source_files", lambda *a, **k: called.append(True) or [])
