@@ -122,9 +122,10 @@ one task, one branch, one worktree, one writer; integration is serialized.
   literature follows the "Citing literature" rules in the root `CLAUDE.md` (the same rules are in
   `AGENTS.md` and `GEMINI.md`): give every citation the work's title, run
   `python -m reference_checker.review raise <note>` before handing off, fix every defect, report the
-  counts, and never write `[source-verified]` or a similar tag by hand. The landing gates enforce
-  this: `tools.land_branch` for Markdown under `ai-sandbox/research/`, `tools.land_website` for the
-  website's `content/`.
+  counts, and never write `[source-verified]` or a similar tag by hand. The gates enforce this:
+  the research repository's `pre-push` hook (`reference_checker.pre_push`) for notes under
+  `ai-sandbox/research/`, which is its own private repository that `tools.land_branch` never sees,
+  and `tools.land_website` for the website's `content/`.
 - Don't copy this file's content into `CLAUDE.md` / `GEMINI.md` /
   `AGENTS.md` — link to it and add only agent-specific notes locally.
 

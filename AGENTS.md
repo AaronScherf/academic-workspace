@@ -148,7 +148,7 @@ Applies to anything Codex writes that cites literature, including test fixtures 
 - Never write a `[source-verified]`-style tag yourself.
 - Never hand-edit `.reference_checker_review/` files. Decisions go through the review page and `python -m reference_checker.review apply`.
 - Tests for the checker use recorded registry answers only.
-- A landing stopped by `STOP: citation gate` is a finding to report, not a check to work around. Report the per-note counts to the user.
+- A landing stopped by `STOP: citation gate` (or a research push stopped by `citation gate: push blocked`) is a finding to report, not a check to work around. Report the per-note counts to the user.
 
 ## Bug report intake
 

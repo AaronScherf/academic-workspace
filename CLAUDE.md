@@ -62,7 +62,7 @@ Applies to anything Claude writes or revises that cites literature: research not
   `ai-sandbox/academic-rag-model/docs/owner-agent-rules.md`, when present) and apply decisions with
   `python -m reference_checker.review apply`.
 - A matched DOI says nothing about whether the paper supports the claim. Read the paper before quoting a finding from it.
-- The landing gates enforce this for Markdown under `ai-sandbox/research/` through `tools.land_branch` and website `content/` through `tools.land_website`.
+- The gates enforce this: research notes (`ai-sandbox/research/`, its own private repository) through that repository's `pre-push` hook (`reference_checker.pre_push`), and website `content/` through `tools.land_website`.
 
 ## Bug report intake
 

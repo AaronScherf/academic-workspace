@@ -31,6 +31,7 @@ All paths are relative to `ai-sandbox/academic-rag-model/`.
 | `reference_checker/review.py` | Ledger: raises review items, applies decisions, records defects, runs the gate. |
 | `reference_checker/review_page.html` | Source of the interactive review page (a Claude Artifact). |
 | `tools/land_branch.py` | Calls the gate during `check` and again just before `land`. |
+| `reference_checker/pre_push.py` | Runs the gate from the research repository's `pre-push` hook. |
 | `tests/reference_checker/` | Tests on recorded registry answers; none of them use the network. |
 | `.reference_checker_cache/` | Registry response cache (gitignored). |
 | `.reference_checker_review/` | Ledger: `review.json`, `dismissals.json`, `defects.json`, `quoted.json` (gitignored). |
@@ -121,6 +122,10 @@ Defects clear when the note's citation text changes or a reviewer marks that exa
 ## The landing gate
 
 `python -m tools.land_branch check` runs the gate after the tests, and `land` runs it again just before merging. In scope are the Markdown files under `ai-sandbox/research/` that the branch adds or modifies. The gate stops with `STOP: citation gate: ...` when any of those notes has a defect, an open review item, or a failed registry lookup, and it names each note with its counts. Branches that touch no research note skip it entirely. There is no override flag.
+
+### Research repository push gate
+
+Since the public/private split, `ai-sandbox/research/` is its own private repository, so `land_branch` never sees its notes. Its `pre-push` hook (tracked in that repository as `.githooks/pre-push`, enabled per clone with `git config core.hooksPath .githooks`) runs `python -m reference_checker.pre_push --repo <research-root>` with the main checkout's `.venv`. It applies the same gate to the Markdown files added or edited by the commits being pushed (commits not yet on any remote; pure renames and files deleted again are skipped). The checker reads notes from disk, so a push is refused while one of those notes has uncommitted edits. Exit 0 passes, 1 blocks (`citation gate: push blocked`, with per-note counts), 2 means the gate could not run and also blocks. `git push --no-verify` skips any hook; agents must not use it.
 
 Agents are told to run `raise` before handing off any note that cites literature, and never to write `[source-verified]`-style tags themselves (see `GEMINI.md`, "Citing literature").
 
