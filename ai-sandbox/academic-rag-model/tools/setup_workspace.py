@@ -50,14 +50,16 @@ def _install_example(source: Path, destination: Path) -> bool:
 
 def setup(repo_root: Path) -> list[str]:
     """Populate missing local workspace files and return a line for each action."""
+    # No --path-format=absolute: it needs Git 2.31, and older Git echoes the unknown
+    # option back as an extra output line. Relative output is relative to repo_root.
     git_dirs = subprocess.run(
-        ["git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
+        ["git", "rev-parse", "--git-dir", "--git-common-dir"],
         cwd=repo_root,
         text=True,
         capture_output=True,
         check=True,
     ).stdout.splitlines()
-    git_dir, common_dir = (Path(path).resolve() for path in git_dirs)
+    git_dir, common_dir = ((repo_root / path).resolve() for path in git_dirs)
     if git_dir != common_dir:
         raise OSError(
             "Setup cannot run in a linked worktree because linked worktrees share Git config. "

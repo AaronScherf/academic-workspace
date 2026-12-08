@@ -114,6 +114,26 @@ def test_never_invokes_git_clone(example_repo, monkeypatch):
 
     assert not (example_repo / "ai-sandbox" / "public-repo").exists()
 
+
+def test_avoids_options_older_git_lacks(example_repo, monkeypatch):
+    # Git before 2.31 has no --path-format and echoes it back as output (found on a
+    # clean machine with Git 2.26).
+    run = setup_workspace.subprocess.run
+    seen = []
+
+    def record(args, **kwargs):
+        seen.append(args)
+        return run(args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(setup_workspace.subprocess, "run", record)
+        setup_workspace.setup(example_repo)
+
+    assert seen and not any(
+        str(arg).startswith("--path-format") for args in seen for arg in args
+    )
+
+
 def test_linked_worktree_is_refused_before_writes(example_repo, tmp_path):
     worktree = tmp_path / "linked"
     git(example_repo, "worktree", "add", "--detach", str(worktree))
