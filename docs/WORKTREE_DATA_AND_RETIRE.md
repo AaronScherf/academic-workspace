@@ -5,8 +5,10 @@ before touching child repos or shared data, and when removing a worktree.
 
 ## Isolate data and runtime side effects
 
-Public workspace worktrees omit the private docs, hub and research repositories
-and their nested repositories, including `academic_notes/` and independent projects.
+Public workspace worktrees omit every repository mounted inside the checkout: the
+private docs, hub and research repositories and their nested repositories
+(including `academic_notes/` and independent projects), the website,
+`academic-network` and `trading`.
 Use `git rev-parse --show-toplevel` to find the repository that owns the path,
 then follow its write route in the [repository map](AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06).
 Never point two writers at the same child checkout.

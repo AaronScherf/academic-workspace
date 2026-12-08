@@ -649,7 +649,7 @@ python -m pipelines.convert_textbook.vm_sizing_log \
     --output docs/status/vm_sizing_log.jsonl
 ```
 
-(`--machine-type` should match whatever Step 1.3 actually created the VM with, if you ever change it from the default `g2-standard-4`.) The raw logs are gitignored (debugging exhaust for this one run); the summary log grows across batches and is committed on `main` in the private docs repository.
+(`--machine-type` should match whatever Step 1.3 actually created the VM with, if you ever change it from the default `g2-standard-4`.) The raw logs are gitignored (debugging exhaust for this one run); the summary log grows across batches and stays local in the private docs checkout, where Git ignores it. Neither repository tracks it, so it is kept only in that checkout and its backups.
 
 ### Step 4: Terminate the Compute Instance
 

@@ -439,9 +439,9 @@ not-yet-finished book still needs.
 
 Best-effort — if any command below fails, skip this and continue to
 Step 4 rather than treating it as blocking. Pulls both raw logs down and
-folds them into `docs/status/vm_sizing_log.jsonl` (gitignored raw logs
-under `docs/status/vm_sizing_raw/`; only the `.jsonl` is meant to be
-committed). Nothing reads this dataset automatically yet — see
+folds them into `docs/status/vm_sizing_log.jsonl` (raw logs under
+`docs/status/vm_sizing_raw/`). Both are gitignored and stay local in the
+private docs checkout; do not commit either. Nothing reads this dataset automatically yet — see
 `docs/superpowers/specs/convert_textbook/2026-09-20-vm-ram-sizing-logging-design.md`.
 
 ```bash
