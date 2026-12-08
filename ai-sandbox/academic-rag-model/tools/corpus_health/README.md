@@ -8,7 +8,7 @@
 configured Markdown, index, and repository-state gaps without calling a model,
 cloud service, or pipeline dry-run, and without mutating corpus files. By
 default it updates a local decision ledger and append-only run log under the
-outer repository's Git common directory. Use `--no-state` for a report-only
+public academic-workspace repository’s Git common directory. Use `--no-state` for a report-only
 pass. `review` opens a short-lived loopback-only review page and records
 accept/decline/defer decisions; acceptance never runs a pipeline. A separate
 `apply --accepted` invocation processes accepted findings.

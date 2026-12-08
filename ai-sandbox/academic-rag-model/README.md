@@ -51,7 +51,7 @@ standalone apps and a `tools/` folder of small bridge scripts.
 ## Website sync audit
 
 The local website sync checker compares the registry, committed Git history,
-website frontmatter and links, and lifecycle references across the monorepo and
+website frontmatter and links, and lifecycle references across the workspace and
 the separate website checkout. It reads both repositories and prints a report;
 it does not change either checkout or assess whether page prose is accurate.
 From this directory, run:
@@ -60,7 +60,7 @@ From this directory, run:
 python -B -m tools.audit_website_sync --website-root 'C:\path\to\website-checkout' --format text
 ```
 
-Pass `--monorepo-root` to select another monorepo worktree and `--registry` to
+Pass `--monorepo-root` to select an academic-workspace checkout and `--registry` to
 select a registry in that checkout. `--format json` and `--format markdown`
 produce machine-readable and review-friendly reports. `--strict` returns 1
 for complete scans with blocking findings; incomplete scans return 2, and
@@ -73,11 +73,11 @@ wrapper before running the module; an explicit repository root alone does not
 put `tools` on Python's import path:
 
 ```powershell
-$syncMonorepo = 'C:\path\to\monorepo-worktree'
+$syncWorkspace = 'C:\path\to\academic-workspace'
 $syncWebsite = 'C:\path\to\website-checkout'
-Push-Location (Join-Path $syncMonorepo 'ai-sandbox/academic-rag-model')
+Push-Location (Join-Path $syncWorkspace 'ai-sandbox/academic-rag-model')
 try {
-    python -B -m tools.audit_website_sync --monorepo-root $syncMonorepo --website-root $syncWebsite --format json
+    python -B -m tools.audit_website_sync --monorepo-root $syncWorkspace --website-root $syncWebsite --format json
     $syncExit = $LASTEXITCODE
 } finally {
     Pop-Location

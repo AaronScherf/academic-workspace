@@ -262,11 +262,11 @@ def select_repositories(monorepo_root: Path, website_root: Path) -> tuple[GitRep
         monorepo = GitRepository(root, kind="monorepo")
     website = GitRepository(website_root, kind="website")
     if not (monorepo.root / PACKAGE_RELATIVE / "tools/website_sync_registry.py").is_file():
-        raise AuditError(f"monorepo root lacks expected academic-rag-model package: {monorepo.root}")
+        raise AuditError(f"workspace root lacks expected academic-rag-model package: {monorepo.root}")
     if not (website.root / "content/projects").is_dir():
         raise AuditError(f"website root lacks content/projects: {website.root}")
     if monorepo.common_dir == website.common_dir:
-        raise AuditError("monorepo and website must have distinct Git common directories")
+        raise AuditError("workspace and website must have distinct Git common directories")
     return monorepo, website
 
 

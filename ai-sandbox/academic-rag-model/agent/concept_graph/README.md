@@ -21,7 +21,7 @@ python -m agent.concept_graph.cli --graph-repo <path> <command> ...
 
 ## The graph repo
 
-Data lives in a separate checkout, never in this monorepo. Microecon's graph repo is public and serves its own page;
+Data lives in a separate checkout, outside the public academic-workspace repository. Microecon's graph repo is public and serves its own page;
 econometrics keeps its graph repo private and publishes only the built page from a public site repo (see
 "Publishing").
 

@@ -4,7 +4,7 @@
 
 2026-12-01. The checker validates citation title and identifier pairings against scholarly registry records and supports a local review workflow.
 
-Checks that each citation in a Markdown research note points at the work it names. It resolves every DOI with the registry that issued it, compares the registered record with how the note cites it, sorts each citation into a tier, and sends anything a machine cannot settle to a person through a review page. A landing gate stops a branch that changes a research note while that note has known-bad or undecided citations.
+Checks that each citation in a Markdown research note points at the work it names. It resolves every DOI with the registry that issued it, compares the registered record with how the note cites it, sorts each citation into a tier, and sends anything a machine cannot settle to a person through a review page. The private research repository’s pre-push citation gate blocks pushes that include changed notes with known-bad or undecided citations.
 
 It exists because an AI writing agent marked every reference in four literature notes as verified. When the 38 `doi.org` links were checked against Crossref, 13 resolved to the cited paper, 13 resolved to a different paper and 12 did not resolve. The agent's correction pass then reported "zero unverified" while still leaving errors. The checker makes that claim mechanical, and the gate makes it unavoidable.
 
@@ -119,9 +119,9 @@ Decisions recorded before v17 lack their originating tier and are excluded from 
 
 Defects clear when the note's citation text changes or a reviewer marks that exact note and citation `quoted`. An unchanged citation otherwise keeps its defect when the note is raised again.
 
-## The landing gate
+## Citation gates
 
-`python -m tools.land_branch check` runs the gate after the tests, and `land` runs it again just before merging. In scope are the Markdown files under `ai-sandbox/research/` that the branch adds or modifies. The gate stops with `STOP: citation gate: ...` when any of those notes has a defect, an open review item, or a failed registry lookup, and it names each note with its counts. Branches that touch no research note skip it entirely. There is no override flag.
+Research notes use the [research repository push gate](#research-repository-push-gate). Website content uses the [website landing gate](#website-gate). The public workspace landing check does not see the separate private research repository.
 
 ### Research repository push gate
 
@@ -150,7 +150,7 @@ There are no API keys, and no email address or user name is sent. The User-Agent
 
 ## Using it elsewhere
 
-`checker.py` uses only the Python standard library and runs on its own. The ledger (`review.py`) is not standalone: it imports `core.indexer.review_envelope`, which loads `core.indexer.index_card` and, through it, `numpy`, so the project's packages must be installed first. Beyond the standard library it has two in-repo imports: `tools.git_workflow.git_common_dir`, which locates the main checkout, and `core.indexer.review_envelope.ReviewItem`, which supplies the ledger's item format. To use them outside this monorepo, copy the `reference_checker/` folder and its tests, replace `shared_project_root()` with a fixed path, and vendor `ReviewItem` (a small dataclass). The review page needs Claude Artifacts. Without them, `list` and `apply` work on hand-written JSON decisions. The gate is specific to `land_branch`, but `reference_checker.review.gate(paths, client)` returns per-note counts that any CI step can check.
+`checker.py` uses only the Python standard library and runs on its own. The ledger (`review.py`) is not standalone: it imports `core.indexer.review_envelope`, which loads `core.indexer.index_card` and, through it, `numpy`, so the project's packages must be installed first. Beyond the standard library it has two in-repo imports: `tools.git_workflow.git_common_dir`, which locates the main checkout, and `core.indexer.review_envelope.ReviewItem`, which supplies the ledger's item format. To use them outside the academic-workspace checkout, copy the `reference_checker/` folder and its tests, replace `shared_project_root()` with a fixed path, and vendor `ReviewItem` (a small dataclass). The review page needs Claude Artifacts. Without them, `list` and `apply` work on hand-written JSON decisions. The research pre-push hook and website landing command use the citation gate. `reference_checker.review.gate(paths, client)` returns per-note counts for other callers.
 
 ## Requirements
 

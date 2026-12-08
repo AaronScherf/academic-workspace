@@ -165,11 +165,11 @@ def repository_url(root: Path) -> str:
     try:
         origin = _git_text(root, "remote", "get-url", "origin")
     except (AuditError, UnicodeError) as exc:
-        raise AuditError(f"Cannot read the monorepo origin at {root}; set a GitHub origin.") from exc
+        raise AuditError(f"Cannot read the workspace origin at {root}; set a GitHub origin.") from exc
     match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)",
                          origin.removesuffix(".git"))
     if not match or match[2] in {".", ".."}:
-        raise AuditError(f"The monorepo origin at {root} must be a GitHub HTTPS or SSH URL.")
+        raise AuditError(f"The workspace origin at {root} must be a GitHub HTTPS or SSH URL.")
     return f"https://github.com/{match[1]}/{match[2]}"
 
 

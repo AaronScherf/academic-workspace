@@ -627,7 +627,10 @@ gcloud storage rm -r "gs://$BUCKET_NAME/processed_outputs/*" "gs://$BUCKET_NAME/
 
 ##### 3.4c: Download RAM-sizing logs and update the local dataset
 
-The conversion logs include peak RAM usage. The optional command below collects those logs for comparison across PDFs.
+The conversion logs include peak RAM usage. Run the optional commands below from
+`ai-sandbox/academic-rag-model/` in the main workspace checkout with the private
+`academic-workspace-docs` repository mounted at `docs/`. They collect those logs
+for comparison across PDFs.
 
 This is best-effort -- if either command below fails (e.g. the VM already looks unhealthy), don't let it block emptying the bucket or deleting the VM; just skip it and move on.
 
@@ -646,7 +649,7 @@ python -m pipelines.convert_textbook.vm_sizing_log \
     --output docs/status/vm_sizing_log.jsonl
 ```
 
-(`--machine-type` should match whatever Step 1.3 actually created the VM with, if you ever change it from the default `g2-standard-4`.) The raw logs are gitignored (debugging exhaust for this one run); the summary log is meant to be committed and grow across every future batch.
+(`--machine-type` should match whatever Step 1.3 actually created the VM with, if you ever change it from the default `g2-standard-4`.) The raw logs are gitignored (debugging exhaust for this one run); the summary log grows across batches and is committed on `main` in the private docs repository.
 
 ### Step 4: Terminate the Compute Instance
 

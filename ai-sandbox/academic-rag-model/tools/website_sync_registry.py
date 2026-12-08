@@ -191,7 +191,7 @@ def load_registry(path: Path, monorepo_root: Path, website_root: Path | None = N
     if path.name != "subproject_registry.json":
         raise RegistryError("registry filename must be subproject_registry.json")
     if not path.resolve().is_relative_to(monorepo_root.resolve()):
-        raise RegistryError("registry must be inside the selected monorepo")
+        raise RegistryError("registry must be inside the selected workspace checkout")
     registry = _read_json(path)
     schema = _read_json(SCHEMA_PATH)
     validate_registry(registry, schema, monorepo_root, website_root)

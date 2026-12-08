@@ -194,7 +194,7 @@ def test_schema_never_resolves_remote_refs(source: tuple[dict, dict], tree: Path
 def test_registry_cannot_be_loaded_from_outside_selected_root(tmp_path: Path, source: tuple[dict, dict], tree: Path) -> None:
     data, _ = source
     (tmp_path / "subproject_registry.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(RegistryError, match="inside the selected monorepo"):
+    with pytest.raises(RegistryError, match="inside the selected workspace checkout"):
         load_registry(tmp_path / "subproject_registry.json", tree)
 
 

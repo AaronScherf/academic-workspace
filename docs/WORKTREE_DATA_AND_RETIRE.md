@@ -5,10 +5,10 @@ before touching child repos or shared data, and when removing a worktree.
 
 ## Isolate data and runtime side effects
 
-Outer-repository worktrees do not populate or isolate the separate
-academic_notes/, portfolio, or independent-project repositories. For work
-in a child repo, identify its root with git rev-parse --show-toplevel and
-create a worktree belonging to that repo with a distinct destination.
+Public workspace worktrees omit the private docs, hub and research repositories
+and their nested repositories, including `academic_notes/` and independent projects.
+Use `git rev-parse --show-toplevel` to find the repository that owns the path,
+then follow its write route in the [repository map](AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06).
 Never point two writers at the same child checkout.
 
 Ignored PDFs, .env, virtual environments, and local models are not copied.
