@@ -158,8 +158,17 @@ direct commits on `main` instead (see the table above).
   Gemini sessions to fill the cards and *not* run `submit`; the integrating agent then submits the runs one after
   another. Runs that depend on each other (for example tag level 2 after level 1) stay sequential; stage every
   independent run in the same turn rather than one per turn.
+- **Course sources are not literature citations.** References to the owner's internal academic materials,
+  including local copies of assigned textbooks, lecture slides, notes, recitations, problem sets and exams,
+  are course-source locators. Verify them against the local material and give the title and the relevant
+  chapter, section or page. They need no registry lookup, no `reference_checker.review raise` run and no
+  owner approval, whether they appear in source lines, study guides or handoff reports. If a draft directly
+  cites an external scholarly work mentioned in a course source, that work follows the "Citing literature"
+  rules below. Example: a guide that cites *Microeconomic Theory* §19.E from the local textbook files
+  proceeds without the checker; a guide that cites an article it found through that chapter verifies the
+  article.
 - **Citing literature.** Any agent writing or revising a research note or website page that cites
-  literature follows the "Citing literature" rules in the root `CLAUDE.md` (the same rules are in
+  external scholarly literature follows the "Citing literature" rules in the root `CLAUDE.md` (the same rules are in
   `AGENTS.md` and `GEMINI.md`): give every citation the work's title, run
   `python -m reference_checker.review raise <note>` before handing off, fix every defect, report the
   counts, and never write `[source-verified]` or a similar tag by hand. The gates enforce this:

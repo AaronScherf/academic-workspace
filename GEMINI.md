@@ -72,7 +72,17 @@ results. Drafting/editing does not itself authorize publication.
 
 ## Citing literature
 
-Identifiers (DOIs, URLs) and bibliographic details come from a registry or a
+Scope first. References to the owner's internal academic materials, including
+local copies of assigned textbooks, lecture slides, notes, recitations, problem
+sets and exams, are course-source locators, not literature citations. Verify
+them against the local material and give the title and the relevant chapter,
+section or page; they need no registry lookup, no `reference_checker.review raise`
+run and no owner approval, in source lines, study guides and handoff reports
+alike. An external scholarly work cited directly, even one found through a
+course source, follows the rules below. See
+[course sources](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace).
+
+For external scholarly works: identifiers (DOIs, URLs) and bibliographic details come from a registry or a
 source file, never from memory. Every citation names the work's title: find the
 work in a registry by title and authors, then take its DOI from that record.
 Never fill in a title by reading a DOI's record. Before handing off any research

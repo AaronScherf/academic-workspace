@@ -57,7 +57,9 @@ architecture, technical design tradeoffs, and code/security review.
 
 ## Citing literature
 
-Applies to anything Claude writes or revises that cites literature: research notes, handoffs, reviews, website pages. Reference: [reference checker README](ai-sandbox/academic-rag-model/reference_checker/README.md).
+Scope first. References to the owner's internal academic materials, including local copies of assigned textbooks, lecture slides, notes, recitations, problem sets and exams, are course-source locators, not literature citations. Verify them against the local material and give the title and the relevant chapter, section or page; they need no registry lookup, no `reference_checker.review raise` run and no owner approval, in source lines, study guides and handoff reports alike. An external scholarly work cited directly, even one found through a course source, follows the rules below. See [course sources](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace).
+
+The rules below apply to anything Claude writes or revises that cites external scholarly works: research notes, handoffs, reviews, website pages. Reference: [reference checker README](ai-sandbox/academic-rag-model/reference_checker/README.md).
 - Take identifiers (DOIs, URLs) and bibliographic details from a registry lookup or a source file, never from memory.
 - Give every citation the work's title. Find the work in a registry by title and authors, then take its DOI from that record; never fill in a title by reading a DOI's record.
 - Before handing off, run `python -m reference_checker.review raise <note>` from `ai-sandbox/academic-rag-model/`. Fix every defect, and report the counts along with any items left for review.
