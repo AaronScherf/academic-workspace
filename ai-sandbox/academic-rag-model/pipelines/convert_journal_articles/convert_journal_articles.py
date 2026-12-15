@@ -152,7 +152,8 @@ def _eligible_pdfs(pdf_paths: list[str], max_pages: int, index_root: str | None 
 
 
 def _process_kwargs() -> dict:
-    return {"known_doc_types": _JOURNAL_DOC_TYPES, "check_math_notation": _CHECK_MATH_NOTATION}
+    return {"known_doc_types": _JOURNAL_DOC_TYPES, "check_math_notation": _CHECK_MATH_NOTATION,
+            "journal_profile": True}
 
 
 def _collect(pdf_paths: list[str], args) -> None:

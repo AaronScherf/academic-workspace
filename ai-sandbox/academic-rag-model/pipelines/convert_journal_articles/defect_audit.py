@@ -14,12 +14,12 @@ from pipelines.transcribe_notes import transcribe_notes as tn
 SIGNALS = ("collapsed_prose", "unexpected_chars", "repeated_char_run", "lost_exponent")
 
 
-def signals_for(text: str) -> set[str]:
+def signals_for(text: str, allow_accented_prose: bool = False) -> set[str]:
     """Which of page_looks_defective's four signals fire on this page (mirrors its checks one for one)."""
     out: set[str] = set()
     if tn._has_collapsed_prose_run(text):
         out.add("collapsed_prose")
-    if sum(1 for c in text if not c.isspace() and not tn.is_expected_char(c)) > tn._MAX_UNEXPECTED_CHARS:
+    if tn._count_unexpected_chars(text, allow_accented_prose) > tn._MAX_UNEXPECTED_CHARS:
         out.add("unexpected_chars")
     if tn._has_suspicious_repeated_char_run(text):
         out.add("repeated_char_run")
@@ -28,17 +28,19 @@ def signals_for(text: str) -> set[str]:
     return out
 
 
-def audit_pdf(pdf_path: str, check_math_notation: bool = True) -> dict:
+def audit_pdf(pdf_path: str, check_math_notation: bool = True, journal_profile: bool = False) -> dict:
     from pypdf import PdfReader
 
     reader = PdfReader(pdf_path)
     total = len(reader.pages)
-    reliable = tn.has_reliable_pagination(reader.metadata)
+    reliable = tn.has_reliable_pagination(reader.metadata) or (
+        journal_profile and tn.has_trusted_journal_pagination(reader.metadata)
+    )
     by_signal: dict[str, int] = {}
     defective = 0
     if reliable:
         for text in tn.extract_all_page_texts(pdf_path, total):
-            fired = signals_for(text)
+            fired = signals_for(text, allow_accented_prose=journal_profile)
             if not check_math_notation:
                 fired.discard("lost_exponent")
             if fired:
@@ -67,12 +69,13 @@ def summarize(rows: list[dict]) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description="Aggregate defect-heuristic rates over a PDF folder (no text output).")
     p.add_argument("--articles-dir", required=True)
-    p.add_argument("--no-math-notation", action="store_true", help="Score as the journal profile would.")
+    p.add_argument("--no-math-notation", action="store_true", help="Skip the lost-exponent signal (journal prose).")
+    p.add_argument("--journal-profile", action="store_true", help="Use the journal pagination gate and accented-prose rule, as convert_journal_articles does.")
     args = p.parse_args()
     rows = []
     for path in discover_pdf_files(args.articles_dir):
         try:
-            rows.append(audit_pdf(path, check_math_notation=not args.no_math_notation))
+            rows.append(audit_pdf(path, check_math_notation=not args.no_math_notation, journal_profile=args.journal_profile))
         except Exception as err:  # unreadable PDF: count it, do not abort the audit
             print(f"skip (unreadable): {type(err).__name__}", file=sys.stderr)
     print(json.dumps(summarize(rows), indent=2))

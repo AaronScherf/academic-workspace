@@ -478,6 +478,56 @@ def has_reliable_pagination(metadata) -> bool:
     return any(marker in combined for marker in _RELIABLE_PAGINATION_MARKERS)
 
 
+# Journal-article profile (process_pdf(journal_profile=True)). has_reliable_pagination() is a positive-evidence
+# gate built for note sources: its job is keeping non-adjacent-paragraph exports (Nebo/MyScript/OneNote) out of
+# local extraction. Commercial journal PDFs carry arbitrary typesetter strings (Elsevier, Acrobat Distiller,
+# Arbortext, PDFlib ...) that no marker list can keep up with, and they are never messy exports, so the journal
+# gate inverts: trust unless the metadata names a messy export or OCR software. Measured 2026-12-15 on 49 real
+# journal PDFs: the note gate passed 6. OCR'd reprints are excluded because their text layer is OCR output
+# the defect heuristics cannot vouch for (ABBYY FineReader, Acrobat Paper Capture, ocrmypdf ...).
+_OCR_SCAN_MARKERS = ("abbyy", "finereader", "paper capture", "ocr", "omnipage", "readiris", "tesseract", "page2pdf")
+
+
+def has_trusted_journal_pagination(metadata) -> bool:
+    """Journal-profile counterpart of has_reliable_pagination(): True unless the metadata shows a messy tablet
+    export or OCR software. Missing metadata is trusted (several real Elsevier PDFs carry none)."""
+    md = metadata or {}
+    combined = f"{str(md.get('/Creator') or '').lower()} {str(md.get('/Producer') or '').lower()}"
+    if any(marker in combined for marker in _MESSY_EXPORT_MARKERS):
+        return False
+    return not any(marker in combined for marker in _OCR_SCAN_MARKERS)
+
+
+# Characters that look like accented letters but are the real, measured signature of math-font corruption:
+# Elsevier-style Symbol-font parentheses extract as eth/thorn ("ðxÞ" for "(x)"), the most frequent
+# unexpected characters in the 2026-12-15 journal measurement (~1,000 occurrences).
+_MATH_FONT_LOOKALIKES = frozenset("ÐðÞþ")
+_BENIGN_JOURNAL_SYMBOLS = frozenset("©§¶")
+
+
+def _is_accented_prose_char(text: str, i: int) -> bool:
+    """A Latin-1/Extended-A accented letter that directly follows an ASCII letter -- the shape of a real name or
+    word ("José", "Zürich"). Standalone or word-initial occurrences (garbage lines, "ðxÞ") do not qualify."""
+    c = text[i]
+    cp = ord(c)
+    if not (0xC0 <= cp <= 0x17F) or cp in (0xD7, 0xF7) or c in _MATH_FONT_LOOKALIKES:
+        return False
+    if not c.isalpha():
+        return False
+    return i > 0 and text[i - 1].isascii() and text[i - 1].isalpha()
+
+
+def _count_unexpected_chars(text: str, allow_accented_prose: bool = False) -> int:
+    count = 0
+    for i, c in enumerate(text):
+        if c.isspace() or is_expected_char(c):
+            continue
+        if allow_accented_prose and (c in _BENIGN_JOURNAL_SYMBOLS or _is_accented_prose_char(text, i)):
+            continue
+        count += 1
+    return count
+
+
 def is_expected_char(c: str) -> bool:
     if ord(c) < 128:
         return True
@@ -515,7 +565,8 @@ def _has_collapsed_prose_run(text: str) -> bool:
     return any(len(w) > _MAX_WORD_LENGTH and w.isascii() and w.isalpha() for w in text.split())
 
 
-def page_looks_defective(text: str, check_math_notation: bool = True) -> bool:
+def page_looks_defective(text: str, check_math_notation: bool = True,
+                         allow_accented_prose: bool = False) -> bool:
     """
     True when this page's local text extraction shows any of the four
     defect signatures confirmed against real documents. The first three
@@ -550,10 +601,14 @@ def page_looks_defective(text: str, check_math_notation: bool = True) -> bool:
        in the first place.
     A blank/near-empty page is not defective -- that's a legitimate
     spacer page, not corrupted content.
+
+    `allow_accented_prose=True` (journal profile): accented letters inside words and (c)/section/pilcrow signs do
+    not count toward signature 2 -- author names and citations are full of them. Private Use Area glyphs and
+    Symbol-font look-alikes (eth/thorn parentheses) still count.
     """
     if _has_collapsed_prose_run(text):
         return True
-    unexpected = sum(1 for c in text if not c.isspace() and not is_expected_char(c))
+    unexpected = _count_unexpected_chars(text, allow_accented_prose)
     if unexpected > _MAX_UNEXPECTED_CHARS:
         return True
     if _has_suspicious_repeated_char_run(text):
@@ -1150,7 +1205,7 @@ def link_duplicate_note(academic_hub_root: str, canonical_course: str, canonical
 def process_pdf(pdf_path: str, client, model_override: str | None, academic_hub_root: str,
                 dry_run: bool = False, known_doc_types=KNOWN_DOC_TYPES, force_vision: bool = False,
                 driver: TranscriptionDriver | None = None, collect_mode: bool = False,
-                check_math_notation: bool = True) -> None:
+                check_math_notation: bool = True, journal_profile: bool = False) -> None:
     from pipelines.transcribe_notes.agent_driver import AgentPending, ApiDriver, NullDriverFired
 
     if driver is None:
@@ -1199,14 +1254,17 @@ def process_pdf(pdf_path: str, client, model_override: str | None, academic_hub_
     # page's text happens to look like. Confirmed necessary against a
     # real file: a Nebo export with several near-blank spacer pages
     # would otherwise look "clean" on a naive per-page check.
-    reliable_pagination = has_reliable_pagination(reader.metadata)
+    reliable_pagination = has_reliable_pagination(reader.metadata) or (
+        journal_profile and has_trusted_journal_pagination(reader.metadata)
+    )
     all_page_texts = None
     defective_page_numbers: list[int] = []
     if reliable_pagination:
         all_page_texts = extract_all_page_texts(pdf_path, total_pages)
         defective_page_numbers = [
             n for n in range(1, total_pages + 1)
-            if page_looks_defective(all_page_texts[n - 1], check_math_notation=check_math_notation)
+            if page_looks_defective(all_page_texts[n - 1], check_math_notation=check_math_notation,
+                                    allow_accented_prose=journal_profile)
         ]
     defect_ratio = (len(defective_page_numbers) / total_pages) if (reliable_pagination and total_pages) else 1.0
 

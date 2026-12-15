@@ -60,7 +60,8 @@ from discovery.discover_journal_articles.discover import (
     _DEFAULT_RELEVANCE_THRESHOLD,
 )
 
-_JOURNAL_KWARGS = {"known_doc_types": _JOURNAL_DOC_TYPES, "check_math_notation": _CHECK_MATH_NOTATION}
+_JOURNAL_KWARGS = {"known_doc_types": _JOURNAL_DOC_TYPES, "check_math_notation": _CHECK_MATH_NOTATION,
+                   "journal_profile": True}
 
 
 def _convert_via_api(pdf_paths: list[str], args) -> int:

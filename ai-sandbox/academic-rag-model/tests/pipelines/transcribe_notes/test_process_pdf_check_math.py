@@ -18,7 +18,7 @@ class TestCheckMathNotationPassthrough(unittest.TestCase):
             reader.metadata = {"/Producer": "Apache FOP"}
             seen = []
 
-            def fake_defective(text, check_math_notation=True):
+            def fake_defective(text, check_math_notation=True, **_):
                 seen.append(check_math_notation)
                 return False
 
