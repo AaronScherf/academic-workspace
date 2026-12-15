@@ -78,7 +78,7 @@ The Docker container this step used to build (`gcp-container`, image `gcp-runner
 
 #### Step 0.1: Open a shell and load the environment
 
-* Open Git Bash or WSL in the `academic-rag-model/` directory (the one containing `core/`, `pipelines/` and `marker_setup.sh`).
+* Open Git Bash or WSL in the `academic-rag-model/` directory (the one containing `core/` and `pipelines/`; `marker_setup.sh` is in `pipelines/convert_textbook/`).
 * Authenticate once with `gcloud auth login` (the old container kept this in a Docker volume; it now lives in your normal gcloud config).
 * Load `PROJECT_ID` and the other values from `../.env`, for example `set -a; source ../.env; set +a`.
 * Set `ACADEMIC_HUB` to the absolute path of the sibling `academic-hub/` folder.

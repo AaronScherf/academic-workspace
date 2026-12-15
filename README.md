@@ -28,6 +28,8 @@ cd ai-sandbox/academic-rag-model
 python -m venv .venv
 ```
 
+If you have several Python versions installed, `python` may not be 3.13. On Windows, create the environment with the launcher instead: `py -3.13 -m venv .venv`.
+
 3. Activate the virtual environment. Run **one** of the following two commands, whichever matches your computer, not both.
 
 On Windows (PowerShell):
@@ -65,7 +67,9 @@ python -m core.indexer.index_search chunk --course garden_design
 python -m core.indexer.index_search query "how deep should a raised bed be" --passages
 ```
 
-Compare your results with the [saved transcription](examples/saved_outputs/working_path/raised_beds.md) and [saved search results](examples/saved_outputs/working_path/search_results.txt).
+Compare your results with the [saved transcription](examples/saved_outputs/working_path/raised_beds.md) and [saved search results](examples/saved_outputs/working_path/search_results.txt). Those files are in the repository's top-level `examples/saved_outputs/working_path/` folder, two levels up from where you are now (`..\..\examples\saved_outputs\working_path\`). The search scores are close to the saved ones but not identical, and the transcription wording varies from run to run.
+
+A message that mentions `AFC` (automatic function calling) comes from Google's Python library. It did not affect the example's results in our trials, and you can ignore it.
 
 ## Troubleshooting
 
@@ -74,6 +78,8 @@ Compare your results with the [saved transcription](examples/saved_outputs/worki
 ```sh
 python -m core.indexer.index_search rebuild --course garden_design
 ```
+
+`rebuild` may report `updated: 1` even when that card failed again with another 503. If `chunk` or the search then finds nothing, wait a few minutes and run `rebuild` once more.
 
 ## Project templates
 
