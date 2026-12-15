@@ -162,6 +162,30 @@ This converter now passes `check_math_notation=False` (a bare `R2` or `H1` in a 
 hypothesis label, not a lost exponent). `defect_audit.py` measures the effect per signal without printing
 page text: `python -m pipelines.convert_journal_articles.defect_audit --articles-dir <dir> --no-math-notation`.
 
+**Journal routing profile (2026-12-15).** Every journal call passes `journal_profile=True` to `process_pdf()`
+(via `_process_kwargs()`; `submit_doc()` must receive the same flag, or the final rerun routes differently from
+the staged cards). Do not route journals through the note defaults. Measured on 49 real journal PDFs, the
+note gate `has_reliable_pagination()` passed 6: it trusts only LaTeX/Word/FOP-style producer strings, but
+journal PDFs carry Elsevier, Acrobat Distiller, Arbortext, PDFlib and similar strings that no list keeps up
+with, and 42 went to full-page vision. In agent mode that sends commercial pages verbatim to the model, which
+trips its copyright recitation filter. The profile changes three things:
+* **Gate:** `has_trusted_journal_pagination()` trusts any PDF unless its `/Creator`/`/Producer` names a messy
+  tablet export (`_MESSY_EXPORT_MARKERS`) or OCR software (`_OCR_SCAN_MARKERS`: ABBYY, Paper Capture, ocrmypdf
+  and so on). OCR'd reprints stay on vision, since their text layer is OCR output the defect check cannot vouch
+  for. Missing metadata is trusted. A new typesetter needs no list edit; a new OCR tool does.
+* **Accented prose:** `page_looks_defective(allow_accented_prose=True)` does not count an accented letter that
+  follows an ASCII letter (`José`, `Zürich`) or `© § ¶`. It still counts Private Use Area glyphs, `ð Ð Þ þ`
+  (Symbol-font parentheses, `ðxÞ` for `(x)`, the most common real corruption signal in this corpus) and
+  standalone accents. Do not widen this to all of Latin-1: that hides real math-font corruption. Unicode
+  spaces are never counted (`isspace()`).
+* **Hybrid threshold:** `_MAX_DEFECT_RATIO_FOR_HYBRID_JOURNAL = 0.15` (notes stay at 0.10), so a paper with a
+  few bad pages gets page-level repair instead of whole-document batching. Owner decision.
+Remaining limit: papers with real math-font corruption on more than 15% of pages still go to whole-document
+batch vision and can still hit the recitation filter (33 of 48 in `voi-trial-design` before the threshold
+change). To check a corpus without printing text: `defect_audit --articles-dir <dir> --no-math-notation
+--journal-profile`. Tests: `tests/pipelines/transcribe_notes/test_journal_profile.py`. Cards staged before a
+routing change must be cleared and re-collected.
+
 Original observation, before that change: `page_looks_defective()`'s
 heuristics (tuned against LaTeX-typeset math lecture notes) flag a real,
 substantial fraction of pages in every one of the 4 real papers tested

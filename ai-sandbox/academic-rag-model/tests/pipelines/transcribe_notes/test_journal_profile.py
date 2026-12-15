@@ -89,3 +89,35 @@ class TestProcessPdfJournalProfile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJournalHybridThreshold(unittest.TestCase):
+    """1 defective page of 7 is 14%: over the notes threshold (10%), within the journal one (15%)."""
+
+    def _batches(self, **kw):
+        bad = "alpha  beta  gamma  delta "
+        texts = [bad] + ["Clean prose about trial design."] * 6
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = os.path.join(tmp, "econ", "paper.pdf")
+            os.makedirs(os.path.dirname(pdf))
+            with open(pdf, "wb") as f:
+                f.write(b"%PDF-1.4 mock")
+            reader = MagicMock()
+            reader.pages = [MagicMock() for _ in texts]
+            reader.metadata = {"/Producer": "Acrobat Distiller 8.1.0"}
+            driver = MagicMock()
+            driver.transcribe_batch.return_value = {1: "fixed"}
+            with patch("pypdf.PdfReader", return_value=reader), \
+                    patch(f"{TN}.extract_all_page_texts", return_value=texts), \
+                    patch(f"{TN}._write_markdown_and_index"):
+                from pipelines.transcribe_notes.transcribe_notes import process_pdf
+                process_pdf(pdf, None, None, tmp, driver=driver, check_math_notation=False, **kw)
+            return [c.args[2] for c in driver.transcribe_batch.call_args_list]
+
+    def test_journal_profile_repairs_only_the_bad_page(self):
+        self.assertEqual(self._batches(journal_profile=True), [[1]])
+
+    def test_journal_threshold_is_above_the_notes_threshold(self):
+        from pipelines.transcribe_notes import transcribe_notes as tn
+        self.assertEqual(tn._MAX_DEFECT_RATIO_FOR_HYBRID, 0.10)
+        self.assertEqual(tn._MAX_DEFECT_RATIO_FOR_HYBRID_JOURNAL, 0.15)

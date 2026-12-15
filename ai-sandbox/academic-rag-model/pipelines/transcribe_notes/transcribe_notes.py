@@ -370,6 +370,10 @@ def reconstruct_line_with_scripts(spans: list[dict]) -> str:
 # genuinely clean documents (old exams, short in-class handout PDFs) stay
 # at 0% and are unaffected.
 _MAX_DEFECT_RATIO_FOR_HYBRID = 0.10
+# Journal profile (owner decision 2026-12-15): journal PDFs carry real math-font corruption on a few pages, and
+# whole-document batching re-sends every clean commercial page to vision, which trips the model's recitation
+# filter. At 0.15, 5 of the 33 over-threshold papers in the voi-trial-design corpus move to page-level repair.
+_MAX_DEFECT_RATIO_FOR_HYBRID_JOURNAL = 0.15
 
 # Cap on how many consecutive defective pages go into one batched repair
 # call -- bounds both the blast radius of one failed/malformed batch and
@@ -1267,6 +1271,7 @@ def process_pdf(pdf_path: str, client, model_override: str | None, academic_hub_
                                     allow_accented_prose=journal_profile)
         ]
     defect_ratio = (len(defective_page_numbers) / total_pages) if (reliable_pagination and total_pages) else 1.0
+    hybrid_threshold = _MAX_DEFECT_RATIO_FOR_HYBRID_JOURNAL if journal_profile else _MAX_DEFECT_RATIO_FOR_HYBRID
 
     # --- Tier 1: fully clean, reliably-paginated -- pure local extraction, 0 API calls. ---
     if not force_vision and reliable_pagination and not defective_page_numbers:
@@ -1290,7 +1295,7 @@ def process_pdf(pdf_path: str, client, model_override: str | None, academic_hub_
         return
 
     # --- Tier 2: reliably-paginated, some pages defective, not too many -- hybrid repair. ---
-    if not force_vision and reliable_pagination and defect_ratio <= _MAX_DEFECT_RATIO_FOR_HYBRID:
+    if not force_vision and reliable_pagination and defect_ratio <= hybrid_threshold:
         assert all_page_texts is not None
         model = model_override or _MODEL_TYPESET
         runs = group_into_runs(defective_page_numbers)
@@ -1385,7 +1390,7 @@ def process_pdf(pdf_path: str, client, model_override: str | None, academic_hub_
         reason = (
             "force-vision flag set"
             if force_vision
-            else f"{len(defective_page_numbers)} ({defect_ratio:.0%}) defective, over the {_MAX_DEFECT_RATIO_FOR_HYBRID:.0%} hybrid-repair threshold"
+            else f"{len(defective_page_numbers)} ({defect_ratio:.0%}) defective, over the {hybrid_threshold:.0%} hybrid-repair threshold"
         )
         print(f"[{base_name}] {total_pages} page(s) -- {reason} -- batching the whole document instead "
               f"({len(batches)} batch(es)).")
