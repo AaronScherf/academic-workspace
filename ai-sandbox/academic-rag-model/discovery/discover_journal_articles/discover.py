@@ -42,7 +42,6 @@ _DEFAULT_BATCH_SIZE = 25
 _DEFAULT_MAX_RESULTS = 100
 _DEFAULT_MAX_EXAMINED = 300
 _DEFAULT_RELEVANCE_THRESHOLD = 0.5
-_DEFAULT_PACE_PER_HOUR = 25.0
 
 
 def _count_retrieved(works, counts: dict):
@@ -69,7 +68,6 @@ def _sync_zotero_if_configured(work, pdf_path, topic_folder: str, args) -> None:
 
 def run(args: argparse.Namespace) -> dict:
     mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
-    ezproxy_cookie = getattr(args, "ezproxy_cookie", None) or os.environ.get("EZPROXY_SESSION_COOKIE")
     core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
 
     manifest_file = manifest_path(args.articles_dir)
@@ -106,7 +104,7 @@ def run(args: argparse.Namespace) -> dict:
         work = scored_work.work
         key = manifest_key(work)
 
-        result = resolve_full_text(work, mailto, ezproxy_cookie, args.pace_per_hour, core_api_key, deadline=deadline)
+        result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
         if result.status == "fetched":
             folder = route_to_folder(args.articles_dir, work)
             pdf_path = folder / pdf_filename(work)
@@ -139,7 +137,6 @@ def retry_needs_manual(args: argparse.Namespace) -> dict:
     key built from an OpenAlex id (rather than a DOI) is resolved via
     GET /works/{id} directly instead of resolve_work_by_doi."""
     mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
-    ezproxy_cookie = getattr(args, "ezproxy_cookie", None) or os.environ.get("EZPROXY_SESSION_COOKIE")
     core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
 
     manifest_file = manifest_path(args.articles_dir)
@@ -157,7 +154,7 @@ def retry_needs_manual(args: argparse.Namespace) -> dict:
             counts["not_found"] += 1
             continue
 
-        result = resolve_full_text(work, mailto, ezproxy_cookie, args.pace_per_hour, core_api_key)
+        result = resolve_full_text(work, mailto, core_api_key)
         if result.status == "fetched":
             folder = route_to_folder(args.articles_dir, work)
             pdf_path = folder / pdf_filename(work)
@@ -188,10 +185,6 @@ def main():
     parser.add_argument("--batch-size", type=int, default=_DEFAULT_BATCH_SIZE)
     parser.add_argument("--max-results", type=int, default=_DEFAULT_MAX_RESULTS)
     parser.add_argument("--max-examined", type=int, default=_DEFAULT_MAX_EXAMINED)
-    parser.add_argument("--pace-per-hour", type=float, default=_DEFAULT_PACE_PER_HOUR,
-                         help="EZProxy download attempts per hour, jittered +/-30%% -- protects your own "
-                              "Columbia account from automated-abuse detection. Does not affect OA/arXiv "
-                              "downloads, which carry none of that risk and are never paced.")
     parser.add_argument(
         "--time-budget-seconds", type=float, default=900.0,
         help="Stop the fetch loop cleanly after this many seconds of wall-clock time, reporting partial "

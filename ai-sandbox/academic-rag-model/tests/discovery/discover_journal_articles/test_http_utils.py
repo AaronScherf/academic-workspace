@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from discovery.discover_journal_articles.http_utils import FetchError, fetch_with_retries, is_pdf_response, paced_sleep
+from discovery.discover_journal_articles.http_utils import FetchError, fetch_with_retries, is_pdf_response
 
 
 class TestFetchWithRetries(unittest.TestCase):
@@ -178,26 +178,6 @@ class TestIsValidPdfBytes(unittest.TestCase):
         kids_ref = re.search(rb"/Kids\s*\[\s*\d+\s+0\s+R", valid)
         broken = valid.replace(kids_ref.group(0), b"/Kids [ 9999 0 R")
         self.assertFalse(is_valid_pdf_bytes(broken))
-
-
-class TestPacedSleep(unittest.TestCase):
-    @patch("discovery.discover_journal_articles.http_utils.time.sleep")
-    @patch("discovery.discover_journal_articles.http_utils.random.uniform")
-    def test_sleeps_jittered_interval(self, mock_uniform, mock_sleep):
-        mock_uniform.return_value = 100.0
-
-        paced_sleep(pace_per_hour=25)
-
-        # min_interval = 3600 / 25 = 144 seconds, jittered +/-30%
-        args, _ = mock_uniform.call_args
-        self.assertAlmostEqual(args[0], 144 * 0.7, places=3)
-        self.assertAlmostEqual(args[1], 144 * 1.3, places=3)
-        mock_sleep.assert_called_once_with(100.0)
-
-    @patch("discovery.discover_journal_articles.http_utils.time.sleep")
-    def test_disabled_when_pace_is_zero(self, mock_sleep):
-        paced_sleep(pace_per_hour=0)
-        mock_sleep.assert_not_called()
 
 
 if __name__ == "__main__":

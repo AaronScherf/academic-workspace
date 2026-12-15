@@ -85,7 +85,6 @@ def test_rename_into_a_mount_is_refused(repo):
     ("S1", "PAID_GEMINI_KEY" + '="inventedToken value"', "PAID_GEMINI_KEY" + '=""'),
     ("S1", "CORE_API_KEY" + "=inventedToken", "CORE_API_KEY" + "=<key>"),
     ("S1", '"ZOTERO_API_KEY"' + ': "inventedToken"', "ZOTERO_API_KEY" + "="),
-    ("S1", "EZPROXY_SESSION_COOKIE" + "=inventedToken", "EZPROXY_SESSION_COOKIE" + "=your_cookie"),
     ("S2", EMAIL, "robot" + "@" + "example.test"),
     ("S2", EMAIL, "123+robot" + "@" + "users.noreply.github.com"),
     ("S2", EMAIL, "noreply" + "@" + "anthropic.com"),

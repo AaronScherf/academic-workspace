@@ -12,8 +12,8 @@ from discovery.discover_journal_articles.manifest import load_manifest, manifest
 
 def _args(tmp, **overrides):
     defaults = dict(
-        doi=[], doi_file=None, folder=None, dry_run=False, pace_per_hour=25.0, time_budget_seconds=None,
-        articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, core_api_key=None,
+        doi=[], doi_file=None, folder=None, dry_run=False, time_budget_seconds=None,
+        articles_dir=tmp, mailto="me@example.com", core_api_key=None,
     )
     defaults.update(overrides)
     return argparse.Namespace(**defaults)

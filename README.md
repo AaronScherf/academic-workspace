@@ -4,29 +4,60 @@ Convert PDFs and documents into Markdown, build a searchable passage index, and 
 
 ## Requirements
 
-Use Git, Python 3.13, and a Gemini API key with access to Gemini 3.1 Flash-Lite and Gemini Embedding 001 for the example. Gemini requests may incur usage charges. The free tier has not been tried. The walkthrough uses the included synthetic garden-design PDF.
+- **Git 2.31 or newer** (check with `git --version`).
+- **Python 3.13** (check with `python --version`).
+- **A Gemini API key** with access to Gemini 3.1 Flash-Lite and Gemini Embedding 001. A free key from [Google AI Studio](https://aistudio.google.com/apikey) works for the example, but free keys can be refused with a "503 high demand" message at busy times (see [Troubleshooting](#troubleshooting)). Gemini requests may incur usage charges on a paid key.
+
+The walkthrough uses the included synthetic garden-design PDF.
 
 ## Setup
 
-From the primary checkout, change to the Python project and create a virtual environment:
+These steps assume you have not used Git before. Run each command in a terminal (PowerShell on Windows).
+
+1. Download ("clone") the repository into an empty folder and move into it:
+
+```sh
+git clone https://github.com/AaronScherf/academic-workspace.git
+cd academic-workspace
+```
+
+2. Move into the Python project and create a virtual environment, a private folder that keeps this project's Python packages separate from the rest of your computer:
 
 ```sh
 cd ai-sandbox/academic-rag-model
 python -m venv .venv
 ```
 
-Activate it with `source .venv/bin/activate` on macOS or Linux, or `.venv\Scripts\Activate.ps1` in PowerShell. Then run:
+3. Activate the virtual environment. Run **one** of the following two commands, whichever matches your computer, not both.
+
+On Windows (PowerShell):
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+On macOS or Linux:
+
+```sh
+source .venv/bin/activate
+```
+
+Your prompt should now start with `(.venv)`. If PowerShell says that running scripts is disabled, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and repeat the activation.
+
+4. Install the packages and set up the workspace:
 
 ```sh
 python -m pip install -r requirements-working-path.txt
 python -m tools.setup_workspace
 ```
 
-Setup copies missing example inputs and creates `ai-sandbox/.env` from its template at the repository root level. Set `GEMINI_API_KEY` in that file before running the example. The default setup configures the Git hooks. Private data folders are ignored, and the pre-commit and pre-push hooks refuse their contents.
+Setup copies the example inputs, creates `ai-sandbox/.env` from its template, and configures the Git hooks (private data folders are ignored, and the pre-commit and pre-push hooks refuse their contents).
+
+5. Add your Gemini key. Open `ai-sandbox/.env` in a text editor (on Windows: `notepad ..\.env`) and paste your key after `GEMINI_API_KEY=`, with no spaces or quotes. That is the only line the example needs. Everything else in the file is optional and commented out; the file says what each optional setting is for.
 
 ## Working example
 
-From `ai-sandbox/academic-rag-model`:
+From `ai-sandbox/academic-rag-model` (where you already are):
 
 ```sh
 python -m pipelines.transcribe_notes.transcribe_notes --notes-subdir academic_resources/garden_design/lecture_notes --driver api --force-vision --model gemini-3.1-flash-lite
@@ -35,6 +66,14 @@ python -m core.indexer.index_search query "how deep should a raised bed be" --pa
 ```
 
 Compare your results with the [saved transcription](examples/saved_outputs/working_path/raised_beds.md) and [saved search results](examples/saved_outputs/working_path/search_results.txt).
+
+## Troubleshooting
+
+- **`503 UNAVAILABLE ... high demand` from Gemini.** Google is temporarily refusing requests, which happens more often on free keys. Wait a few minutes and run the command again. If it happened while transcribing, the file is written but its search index card is missing; create the card, then repeat the `chunk` step:
+
+```sh
+python -m core.indexer.index_search rebuild --course garden_design
+```
 
 ## Project templates
 

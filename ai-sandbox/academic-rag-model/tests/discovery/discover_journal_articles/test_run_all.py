@@ -14,7 +14,7 @@ CJA = "pipelines.convert_journal_articles.convert_journal_articles"
 def _args(**overrides):
     defaults = dict(
         faculty=["Jane Doe"], topic=[], relevance_prompt="climate", relevance_threshold=0.5,
-        batch_size=25, max_results=100, max_examined=300, pace_per_hour=25.0, zotero=False,
+        batch_size=25, max_results=100, max_examined=300, zotero=False,
         time_budget_seconds=None, driver="agent", model=None, max_pages=150, run_id=None,
         dry_run=False,
     )

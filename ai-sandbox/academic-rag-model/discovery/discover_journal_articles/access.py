@@ -3,24 +3,21 @@ access.py
 Full-text resolution per spec S1/S3/S6: Unpaywall -> Semantic Scholar ->
 CORE.ac.uk (all three open-access discovery; Semantic Scholar and
 CORE.ac.uk added 2026-09-02/03 since Unpaywall's own OA-repository
-coverage is incomplete) -> arXiv (preprints) -> Columbia EZProxy
-(gated, manual session cookie). CORE.ac.uk requires a free API key
+coverage is incomplete) -> arXiv (preprints). Papers none of these can
+reach are reported as needs_manual. CORE.ac.uk requires a free API key
 (CORE_API_KEY) registered at core.ac.uk/services/api -- skipped
-silently, same as EZProxy without a cookie, when unset. Columbia's own
+silently when unset. Columbia's own
 Academic Commons repository was considered as a fourth tier alongside
 CORE.ac.uk but deliberately not built: it has no single-DOI lookup API
 (OAI-PMH is harvest-only; its REST API's search shape is undocumented),
 and its content is already harvested into CORE.ac.uk's own index, so a
 dedicated integration would add real engineering cost for likely
-redundant coverage. A response that isn't actually application/pdf (an
-EZProxy login wall on an expired cookie) is never written to disk.
+redundant coverage. A response that isn't actually application/pdf (a
+login or landing page) is never written to disk.
 
-Pacing (paced_sleep) applies to the EZProxy tier only, per real usage
-2026-09-02: its purpose is protecting the user's own Columbia account
-from automated-abuse detection, which simply doesn't apply to OA/arXiv
-downloads -- those hit diverse, unrelated hosts, not Columbia's proxy.
-Pacing every tier uniformly (the original design) made OA-heavy batches
-needlessly slow with no actual safety benefit.
+An institutional-proxy (EZProxy) tier and its download pacing were removed
+2026-12-07: the tier never worked in practice and implied that gated papers
+could be fetched. Gated papers now end as needs_manual.
 """
 from __future__ import annotations
 
@@ -38,18 +35,15 @@ from discovery.discover_journal_articles.http_utils import (
     fetch_with_retries,
     is_pdf_response,
     is_valid_pdf_bytes,
-    paced_sleep,
 )
 
 _UNPAYWALL_BASE = "https://api.unpaywall.org/v2"
 _SEMANTIC_SCHOLAR_BASE = "https://api.semanticscholar.org/graph/v1/paper"
 _CORE_BASE = "https://api.core.ac.uk/v3/search/works"
-_EZPROXY_PREFIX = "https://ezproxy.cul.columbia.edu/login?url="
 
 # Confirmed live 2026-09-03: a real CORE.ac.uk downloadUrl 403'd with
 # requests' own default User-Agent -- a Cloudflare "Just a moment..."
-# bot challenge, the same failure class already documented for EZProxy
-# -- but succeeded with a real browser User-Agent string. Every download
+# bot challenge -- but succeeded with a real browser User-Agent string. Every download
 # (not just CORE's) sends one now, since a default python-requests/x.x
 # UA is exactly the kind of fingerprint this class of block targets.
 _USER_AGENT = (
@@ -101,8 +95,7 @@ def try_semantic_scholar(doi: str | None) -> str | None:
 def try_core(doi: str | None, api_key: str | None) -> str | None:
     """A third, independent free OA-discovery source alongside Unpaywall
     and Semantic Scholar. Requires a free API key (CORE_API_KEY,
-    registered at core.ac.uk/services/api) -- skipped entirely, same as
-    EZProxy without a session cookie, when unset. Returns the first
+    registered at core.ac.uk/services/api) -- skipped entirely when unset. Returns the first
     result's direct downloadUrl, falling back to the first entry in
     sourceFulltextUrls when downloadUrl is absent."""
     if not doi or not api_key:
@@ -126,10 +119,6 @@ def try_arxiv_url(arxiv_id: str | None) -> str | None:
     if not arxiv_id:
         return None
     return f"https://arxiv.org/pdf/{arxiv_id}.pdf"
-
-
-def build_ezproxy_url(target_url: str) -> str:
-    return f"{_EZPROXY_PREFIX}{target_url}"
 
 
 # Both attribute orders occur in the wild (name before content, and the reverse).
@@ -211,11 +200,10 @@ def _fetch_followup_pdf(url: str) -> bytes | None:
     return None
 
 
-def _download(url: str, pace_per_hour: float, cookies: dict | None = None, _follow_landing: bool = True) -> bytes | None:
-    paced_sleep(pace_per_hour)
+def _download(url: str, _follow_landing: bool = True) -> bytes | None:
     try:
         response = fetch_with_retries(
-            "GET", url, cookies=cookies, headers={"User-Agent": _USER_AGENT}, timeout=30,
+            "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30,
         )
     except FetchError:
         # Confirmed live 2026-09-02: a real "open access" URL (aeaweb.org)
@@ -224,10 +212,8 @@ def _download(url: str, pace_per_hour: float, cookies: dict | None = None, _foll
         # simply didn't work for this paper; the caller falls through to
         # the next tier / needs_manual, exactly like a non-PDF response.
         return None
-    if response.status_code == 200 and not is_pdf_response(response) and _follow_landing and not cookies:
-        # A landing page, not a PDF: follow its advertised PDF link once, without credentials. Never done when
-        # cookies are in play (the EZProxy tier): the link is page-controlled and the session cookie must not
-        # travel on a hop or its redirects. Bot-blocking publishers still fail here and fall through to the
+    if response.status_code == 200 and not is_pdf_response(response) and _follow_landing:
+        # A landing page, not a PDF: follow its advertised PDF link once, without credentials. Bot-blocking publishers still fail here and fall through to the
         # next tier / needs_manual exactly as before.
         pdf_url = _citation_pdf_url(response)
         if pdf_url and pdf_url != url:
@@ -260,13 +246,12 @@ def _oa_candidates(work: Work, mailto: str, core_api_key: str | None):
 
 
 def resolve_full_text(
-    work: Work, mailto: str, ezproxy_cookie: str | None, pace_per_hour: float, core_api_key: str | None = None,
-    deadline: float | None = None,
+    work: Work, mailto: str, core_api_key: str | None = None, deadline: float | None = None,
 ) -> AccessResult:
     """deadline, when given, is a time.monotonic() timestamp checked
     before each individual download attempt -- A.5's per-run budget was
     previously only checked between papers in discover.py's own loop, so
-    one paper's full OA+arXiv+EZProxy chain under sustained 429s could
+    one paper's full OA+arXiv chain under sustained 429s could
     still run well past the budget before the next check."""
     def _deadline_exhausted() -> bool:
         return deadline is not None and time.monotonic() >= deadline
@@ -278,20 +263,14 @@ def resolve_full_text(
         seen_urls.add(url)
         if _deadline_exhausted():
             return AccessResult(status="needs_manual")
-        content = _download(url, 0)  # OA hosts carry none of the EZProxy account-safety risk
+        content = _download(url)
         if content:
             return AccessResult(status="fetched", content=content, tier=tier)
 
     arxiv_url = try_arxiv_url(work.arxiv_id)
     if arxiv_url and not _deadline_exhausted():
-        content = _download(arxiv_url, 0)  # arXiv is a real API, not a scraping target
+        content = _download(arxiv_url)
         if content:
             return AccessResult(status="fetched", content=content, tier="arxiv")
-
-    if ezproxy_cookie and work.doi and not _deadline_exhausted():
-        ezproxy_url = build_ezproxy_url(f"https://doi.org/{work.doi}")
-        content = _download(ezproxy_url, pace_per_hour, cookies={"ezproxy": ezproxy_cookie})
-        if content:
-            return AccessResult(status="fetched", content=content, tier="ezproxy")
 
     return AccessResult(status="needs_manual")

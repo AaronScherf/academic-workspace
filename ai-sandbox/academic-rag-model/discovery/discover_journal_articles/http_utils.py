@@ -8,7 +8,6 @@ header.
 """
 from __future__ import annotations
 
-import random
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -86,9 +85,8 @@ def fetch_with_retries(
 
 
 def is_pdf_response(response: requests.Response) -> bool:
-    """True only if Content-Type is application/pdf -- catches an EZProxy
-    login wall (text/html) on an expired cookie before it's ever written
-    to disk, per spec S6."""
+    """True only if Content-Type is application/pdf -- catches a login or
+    landing page (text/html) before it's ever written to disk, per spec S6."""
     return "application/pdf" in response.headers.get("Content-Type", "").lower()
 
 
@@ -108,15 +106,3 @@ def is_valid_pdf_bytes(content: bytes) -> bool:
     except Exception:
         return False
     return page_count > 0
-
-
-def paced_sleep(pace_per_hour: float, jitter: float = 0.3) -> None:
-    """Sleeps min_interval = 3600/pace_per_hour seconds, jittered +/-jitter
-    (default +/-30%) so the request cadence isn't perfectly periodic --
-    itself a detectable pattern. Protects the user's own institutional
-    EZProxy standing from automated-abuse detection (spec S3), not just
-    politeness. pace_per_hour <= 0 disables pacing (local testing only)."""
-    if pace_per_hour <= 0:
-        return
-    min_interval = 3600.0 / pace_per_hour
-    time.sleep(random.uniform(min_interval * (1 - jitter), min_interval * (1 + jitter)))

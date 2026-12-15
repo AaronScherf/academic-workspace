@@ -13,7 +13,7 @@ from discovery.discover_journal_articles.relevance import ScoredWork
 def _args(**overrides):
     defaults = dict(
         faculty=["Jane Doe"], topic=[], relevance_prompt="climate", relevance_threshold=0.5,
-        batch_size=25, max_results=100, max_examined=300, pace_per_hour=25.0, zotero=False,
+        batch_size=25, max_results=100, max_examined=300, zotero=False,
         time_budget_seconds=None,
     )
     defaults.update(overrides)
@@ -40,7 +40,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["fetched"], 1)
             self.assertEqual(counts["needs_manual"], 0)
@@ -66,7 +66,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["needs_manual"], 1)
             self.assertEqual(counts["fetched"], 0)
@@ -88,7 +88,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
-            run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
             manifest = load_manifest(manifest_path(tmp))
@@ -110,7 +110,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
-            run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             worklist = Path(tmp) / "needs_manual_downloads.md"
             self.assertTrue(worklist.exists())
@@ -150,7 +150,7 @@ class TestRun(unittest.TestCase):
             record_outcome(manifest, "10.1/abc", "fetched", folder="climate-change")
             save_manifest(path, manifest)
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["already_seen"], 1)
             self.assertEqual(counts["examined"], 0)
@@ -170,7 +170,7 @@ class TestRun(unittest.TestCase):
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
             run(_args(
-                articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, zotero=True,
+                articles_dir=tmp, mailto="me@example.com", zotero=True,
                 zotero_library_id="12345", zotero_api_key="apikey",
             ))
 
@@ -189,7 +189,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
-            run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, zotero=False))
+            run(_args(articles_dir=tmp, mailto="me@example.com", zotero=False))
 
             mock_sync.assert_not_called()
 
@@ -205,7 +205,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 5)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["examined"], 5)
             self.assertEqual(counts["accepted"], 1)
@@ -241,7 +241,7 @@ class TestRun(unittest.TestCase):
             record_outcome(manifest, "10.1/seen", "fetched", folder="climate-change")
             save_manifest(path, manifest)
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["retrieved"], 2)
             self.assertEqual(counts["already_seen"], 1)
@@ -265,7 +265,7 @@ class TestRun(unittest.TestCase):
             # first per-item check.
             mock_monotonic.side_effect = [0.0, 100.0, 100.0]
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, time_budget_seconds=1.0))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com", time_budget_seconds=1.0))
 
             self.assertEqual(counts["stopped_reason"], "time_budget_exhausted")
             mock_resolve_full_text.assert_not_called()
@@ -282,7 +282,7 @@ class TestRun(unittest.TestCase):
             mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
-            counts = run(_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertIsNone(counts["stopped_reason"])
             mock_resolve_full_text.assert_called_once()
@@ -380,7 +380,7 @@ class TestRetryNeedsManual(unittest.TestCase):
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")
 
             from discovery.discover_journal_articles.discover import retry_needs_manual
-            args = _args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, retry=["10.1/abc"])
+            args = _args(articles_dir=tmp, mailto="me@example.com", retry=["10.1/abc"])
             counts = retry_needs_manual(args)
 
             self.assertEqual(counts["fetched"], 1)
@@ -412,7 +412,7 @@ class TestRetryNeedsManual(unittest.TestCase):
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")
 
             from discovery.discover_journal_articles.discover import retry_needs_manual
-            args = _args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, retry=["10.1/abc"])
+            args = _args(articles_dir=tmp, mailto="me@example.com", retry=["10.1/abc"])
             retry_needs_manual(args)
 
             self.assertNotIn("Paper 1", worklist_path.read_text(encoding="utf-8"))
@@ -431,7 +431,7 @@ class TestRetryNeedsManual(unittest.TestCase):
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
             from discovery.discover_journal_articles.discover import retry_needs_manual
-            args = _args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, retry=["10.1/abc"])
+            args = _args(articles_dir=tmp, mailto="me@example.com", retry=["10.1/abc"])
             counts = retry_needs_manual(args)
 
             self.assertEqual(counts["needs_manual"], 1)
@@ -445,7 +445,7 @@ class TestRetryNeedsManual(unittest.TestCase):
             save_manifest(path, manifest)
 
             from discovery.discover_journal_articles.discover import retry_needs_manual
-            args = _args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, retry=["10.1/not-in-manifest"])
+            args = _args(articles_dir=tmp, mailto="me@example.com", retry=["10.1/not-in-manifest"])
             counts = retry_needs_manual(args)
 
             self.assertEqual(counts["not_found"], 1)
@@ -472,7 +472,7 @@ class TestRetryNeedsManual(unittest.TestCase):
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")
 
             from discovery.discover_journal_articles.discover import retry_needs_manual
-            args = _args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, retry=["https://openalex.org/W123"])
+            args = _args(articles_dir=tmp, mailto="me@example.com", retry=["https://openalex.org/W123"])
             counts = retry_needs_manual(args)
 
             self.assertEqual(counts["fetched"], 1)
@@ -490,7 +490,7 @@ class TestRetryNeedsManual(unittest.TestCase):
             mock_resolve_by_id.return_value = None
 
             from discovery.discover_journal_articles.discover import retry_needs_manual
-            args = _args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None, retry=["https://openalex.org/W999"])
+            args = _args(articles_dir=tmp, mailto="me@example.com", retry=["https://openalex.org/W999"])
             counts = retry_needs_manual(args)
 
             self.assertEqual(counts["not_found"], 1)

@@ -34,7 +34,7 @@ SECRET = re.compile(
     r"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
 )
 ASSIGNMENT = re.compile(
-    r"""\b(?:GEMINI_API_KEY|PAID_GEMINI_KEY|CORE_API_KEY|ZOTERO_API_KEY|EZPROXY_SESSION_COOKIE)"""
+    r"""\b(?:GEMINI_API_KEY|PAID_GEMINI_KEY|CORE_API_KEY|ZOTERO_API_KEY)"""
     r"""(?:['"][ \t]*\]|['"])?[ \t]*(?::|=(?!=))[ \t]*"""
     # Consume the whole unquoted token before checking for a call or subscript.
     r"""(?:"([^"]*)"|'([^']*)'|(<[^>]*>|[A-Za-z0-9_+./=~%!@-]++(?![ \t]*[\[(])))"""

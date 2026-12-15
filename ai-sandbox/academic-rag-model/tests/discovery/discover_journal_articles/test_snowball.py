@@ -205,7 +205,7 @@ class TestProposeCountsWithRealSelectRelevantWorks(unittest.TestCase):
 
 
 def _confirm_args(**overrides):
-    defaults = dict(pace_per_hour=25.0, core_api_key=None)
+    defaults = dict(core_api_key=None)
     defaults.update(overrides)
     return argparse.Namespace(**defaults)
 
@@ -233,7 +233,7 @@ class TestConfirm(unittest.TestCase):
             mock_resolve_by_doi.return_value = _work(1, doi="10.1/citer")
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
-            counts = confirm(_confirm_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = confirm(_confirm_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["confirmed"], 1)
             self.assertEqual(counts["fetched"], 1)
@@ -258,7 +258,7 @@ class TestConfirm(unittest.TestCase):
             save_manifest(path, manifest)
             write_snowball_candidates_worklist(manifest, tmp)  # left unchecked
 
-            counts = confirm(_confirm_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = confirm(_confirm_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["confirmed"], 0)
             mock_resolve_full_text.assert_not_called()
@@ -287,7 +287,7 @@ class TestConfirm(unittest.TestCase):
             mock_resolve_by_doi.return_value = _work(1, doi="10.1/citer")
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
-            counts = confirm(_confirm_args(articles_dir=tmp, mailto="me@example.com", ezproxy_cookie=None))
+            counts = confirm(_confirm_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertEqual(counts["needs_manual"], 1)
             needs_manual_content = (Path(tmp) / "needs_manual_downloads.md").read_text(encoding="utf-8")

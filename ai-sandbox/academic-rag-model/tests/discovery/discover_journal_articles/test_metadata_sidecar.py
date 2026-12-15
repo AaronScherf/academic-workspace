@@ -41,7 +41,7 @@ class TestWriteSidecar(unittest.TestCase):
     def test_null_relevance_score_for_unscored_work(self):
         with tempfile.TemporaryDirectory() as tmp:
             pdf_path = Path(tmp) / "paper.pdf"
-            write_sidecar(pdf_path, _work(), relevance_score=None, source_tier="ezproxy")
+            write_sidecar(pdf_path, _work(), relevance_score=None, source_tier="unpaywall")
             data = json.loads((Path(tmp) / "paper.meta.json").read_text(encoding="utf-8"))
             self.assertIsNone(data["relevance_score"])
 

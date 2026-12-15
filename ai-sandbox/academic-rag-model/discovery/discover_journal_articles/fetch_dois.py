@@ -5,7 +5,7 @@ Route 4: fetch exactly the DOIs you name. python -m discovery.discover_journal_a
 Unlike discover.py (faculty/topic queries behind a relevance gate) and
 snowball.py (citation graph), this takes an explicit list of DOIs, so no
 relevance model is loaded and nothing is filtered out. Each DOI is resolved
-in OpenAlex, fetched through the same open-access -> arXiv -> EZProxy chain
+in OpenAlex, fetched through the same open-access -> arXiv chain
 (access.resolve_full_text), written next to a metadata sidecar, and recorded
 in the same manifest, so a paper that cannot be fetched lands on
 needs_manual_downloads.md exactly like any other route's outcome. Like
@@ -92,7 +92,6 @@ def _target_folder(args: argparse.Namespace, work) -> Path:
 
 def run(args: argparse.Namespace) -> list[dict]:
     mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
-    ezproxy_cookie = getattr(args, "ezproxy_cookie", None) or os.environ.get("EZPROXY_SESSION_COOKIE")
     core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
     dry_run = bool(getattr(args, "dry_run", False))
 
@@ -129,7 +128,7 @@ def run(args: argparse.Namespace) -> list[dict]:
         key = manifest_key(work)
         folder = _target_folder(args, work)
         rec["folder"] = folder.name
-        result = resolve_full_text(work, mailto, ezproxy_cookie, args.pace_per_hour, core_api_key, deadline=deadline)
+        result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
         if result.status == "fetched":
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
@@ -170,8 +169,6 @@ def main():
     parser.add_argument("--folder", help="Save every paper in this folder under the articles dir (default: topic routing).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Resolve each DOI in OpenAlex and report open-access status; download and write nothing.")
-    parser.add_argument("--pace-per-hour", type=float, default=25.0,
-                        help="EZProxy-tier pacing only (see discover.py).")
     parser.add_argument("--time-budget-seconds", type=float, default=None,
                         help="Stop cleanly after this many seconds; remaining DOIs are reported as not attempted.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"

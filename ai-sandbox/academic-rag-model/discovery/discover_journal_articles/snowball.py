@@ -40,7 +40,6 @@ _DEFAULT_BATCH_SIZE = 25
 _DEFAULT_MAX_RESULTS = 50
 _DEFAULT_MAX_EXAMINED = 200
 _DEFAULT_RELEVANCE_THRESHOLD = 0.5
-_DEFAULT_PACE_PER_HOUR = 25.0
 
 
 def iter_seed_openalex_ids(manifest: dict, mailto: str, seed_dois: list[str] | None = None):
@@ -138,7 +137,7 @@ def confirm(args) -> dict:
             counts["confirmed"] -= 1
             continue
 
-        result = resolve_full_text(work, args.mailto, args.ezproxy_cookie, args.pace_per_hour, args.core_api_key)
+        result = resolve_full_text(work, args.mailto, args.core_api_key)
         # Reuse the folder/title/authors/year already recorded at propose
         # time rather than re-deriving from `work` here -- confirmed real
         # 2026-09-02 that re-resolving by DOI can hand back a work with
@@ -198,10 +197,6 @@ def main():
     confirm_parser = subparsers.add_parser(
         "confirm", help="Fetch full text for whatever's checked in snowball_candidates.md.",
     )
-    confirm_parser.add_argument(
-        "--pace-per-hour", type=float, default=_DEFAULT_PACE_PER_HOUR,
-        help="EZProxy-tier pacing, same meaning as discover.py's own flag.",
-    )
     confirm_parser.add_argument("--articles-dir", default=str(default_articles_dir))
 
     args = parser.parse_args()
@@ -211,7 +206,6 @@ def main():
     if not args.mailto:
         print("ERROR: OPENALEX_CONTACT_EMAIL must be set in .env (required by OpenAlex).")
         sys.exit(1)
-    args.ezproxy_cookie = os.environ.get("EZPROXY_SESSION_COOKIE")
     args.core_api_key = os.environ.get("CORE_API_KEY")
 
     if args.command == "propose":

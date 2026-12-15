@@ -26,13 +26,10 @@ pip install requests sentence-transformers pyzotero
 Add to `ai-sandbox/.env` (copy the placeholders from `.env.example`):
 - `OPENALEX_CONTACT_EMAIL` -- required. OpenAlex and Unpaywall both use
   this for their "polite pool" of higher, faster rate limits.
-- `EZPROXY_SESSION_COOKIE` -- optional. Only needed for gated (non-open-
-  access, non-arXiv) papers. See "EZProxy setup" below before relying on
-  this for real use.
 - `CORE_API_KEY` -- optional. A fourth, free open-access-discovery tier
   (tried after Semantic Scholar, before arXiv). Register a free key at
   [core.ac.uk/services/api](https://core.ac.uk/services/api); the tier
-  is silently skipped, same as EZProxy without a cookie, when unset.
+  is silently skipped when unset.
 - `ZOTERO_LIBRARY_ID` / `ZOTERO_API_KEY` -- optional, only needed with `--zotero`.
 
 ## Step 2: Run it
@@ -55,12 +52,6 @@ python -m discovery.discover_journal_articles.discover --topic "climate-forced d
   `--max-examined` (default `300`) control the two-layer volume cap from
   the spec's S1 -- tune the threshold empirically against a few real runs
   before trusting the default.
-- `--pace-per-hour` (default `25`, jittered +/-30%) applies **only to the
-  EZProxy tier** -- confirmed 2026-09-02 that OA/arXiv downloads carry
-  none of the account-safety risk this exists for (they hit diverse,
-  unrelated hosts, not the institutional proxy), so they're never paced. Don't
-  raise this casually; it protects your own institutional EZProxy access
-  from automated-abuse detection.
 - `--zotero` additionally pushes fetched papers into a Zotero collection
   matching the topic folder.
 - Output: PDFs land in `research/journal-articles/<topic>/`, auto-created
@@ -140,7 +131,7 @@ python -m discovery.discover_journal_articles.snowball confirm
 ```
 
 Fetches full text only for checked candidates, through the same
-Unpaywall -> Semantic Scholar -> CORE.ac.uk -> arXiv -> EZProxy chain
+Unpaywall -> Semantic Scholar -> CORE.ac.uk -> arXiv chain
 as any other route. A confirmed candidate that can't be auto-fetched lands in
 `needs_manual_downloads.md` exactly like any other route's outcome --
 nothing downstream treats a snowball-sourced paper any differently once
@@ -151,63 +142,14 @@ leaving it unchecked *is* the reject; there's no separate action
 needed. Change your mind later by checking it before your next
 `confirm`.
 
-## EZProxy setup
+## Gated papers
 
-`EZPROXY_SESSION_COOKIE` is a manually-obtained session cookie, not
-automated login. **Confirmed live:** visiting the bare
-`https://<institution-proxy>` does *not* prompt a login -- it just
-serves a menu of proxied resources, since EZProxy only authenticates when
-asked to proxy a specific target. To actually get a session cookie, visit
-the same URL shape the code itself builds, for one real article you have
-legitimate access to:
-
-```
-https://<institution-proxy>/login?url=https://doi.org/<a-real-gated-doi>
-```
-
-That routes through the institution's SSO (CAS/Shibboleth, with 2FA) and lands
-you on the article via the proxy -- at which point the session cookie is
-set for `<institution-proxy>` in your browser. Copy its value from
-DevTools (Application/Storage -> Cookies -> `<institution-proxy>`).
-It will expire; when gated-paper fetches start failing
-(`needs_manual_download` climbing), re-obtain it the same way. Semi-
-automated browser login is a deliberate non-goal for now (see the design
-spec's S9) -- revisit only if the manual hand-off proves too brittle in
-practice, per the validation below.
-
-Before relying on this for a real discovery run, validate it manually:
-
-```powershell
-python -m discovery.discover_journal_articles.manual_validate_ezproxy `
-  --doi <real-gated-doi-1> --doi <real-gated-doi-2> --doi <real-gated-doi-3> `
-  --pace-per-hour 25
-```
-
-Pick 5-6 real DOIs you know are gated behind your institution's subscriptions.
-This takes roughly `N * (3600/25)` seconds at default pacing (~12 minutes
-for 5 DOIs). Record the outcome below.
-
-## EZProxy validation results
-
-**Tested live 2026-09-01.** The blocker in practice isn't
-cookie freshness -- it's that major publishers (confirmed against both
-Taylor & Francis and Elsevier/ScienceDirect) front their sites with
-Cloudflare bot protection that blocks a scripted request's fingerprint
-directly, before institutional proxy authorization is even the limiting
-factor. Expect `needs_manual_download` often for gated papers; that
-fallback is correct, working behavior, not a bug. OA/arXiv tiers are
-unaffected. Working around Cloudflare's bot detection itself is out of
-scope (see the status doc for why).
-
-**Update, 2026-09-03:** a real instance of this same failure class
-(a CORE.ac.uk `downloadUrl`, not EZProxy) turned out to be fixable with
-just a realistic `User-Agent` header -- `_download()` now always sends
-one, benefiting every tier automatically, EZProxy included. This is a
-real, low-cost improvement, but the original EZProxy test above predates
-the fix and hasn't been re-run, so it's not confirmed whether a UA alone
-would clear EZProxy's specific wall too (the original finding pointed at
-TLS/JS fingerprinting as well, not just the UA string) -- worth
-re-testing if EZProxy volume ever becomes worth revisiting.
+Only open-access and arXiv sources are fetched automatically. A paper behind a
+publisher paywall ends on `needs_manual_downloads.md` for you to download by hand.
+An institutional-proxy (EZProxy) tier was tried in 2026-09 and removed 2026-12-07:
+major publishers (Taylor & Francis, Elsevier/ScienceDirect) block scripted
+requests with Cloudflare bot protection before proxy access matters, so it never
+worked in practice, and working around that protection is out of scope.
 
 ## Route 4: Fetch an explicit DOI list
 
@@ -224,7 +166,7 @@ python -m discovery.discover_journal_articles.fetch_dois --doi-file dois.txt --f
   duplicates are handled, and DOIs containing parentheses or colons are
   kept intact. `--doi` (repeatable) takes DOIs on the command line.
 - No relevance model is loaded and nothing is filtered. Each DOI is
-  resolved in OpenAlex, fetched through the same OA -> arXiv -> EZProxy
+  resolved in OpenAlex, fetched through the same OA -> arXiv
   chain, and recorded in the same manifest, so anything that cannot be
   fetched lands on `needs_manual_downloads.md`. A DOI already `fetched`
   or `downloaded` is skipped without a network lookup; a `needs_manual`

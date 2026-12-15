@@ -57,7 +57,6 @@ from discovery.discover_journal_articles.discover import (
     _DEFAULT_BATCH_SIZE,
     _DEFAULT_MAX_EXAMINED,
     _DEFAULT_MAX_RESULTS,
-    _DEFAULT_PACE_PER_HOUR,
     _DEFAULT_RELEVANCE_THRESHOLD,
 )
 
@@ -152,7 +151,6 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int, default=_DEFAULT_BATCH_SIZE)
     parser.add_argument("--max-results", type=int, default=_DEFAULT_MAX_RESULTS)
     parser.add_argument("--max-examined", type=int, default=_DEFAULT_MAX_EXAMINED)
-    parser.add_argument("--pace-per-hour", type=float, default=_DEFAULT_PACE_PER_HOUR)
     parser.add_argument("--time-budget-seconds", type=float, default=900.0)
     parser.add_argument("--zotero", action="store_true", help="Also sync fetched papers into Zotero.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
