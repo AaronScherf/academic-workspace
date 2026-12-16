@@ -1,6 +1,32 @@
-# Academic RAG workspace
+# Academic workspace
 
-Convert PDFs and documents into Markdown, build a searchable passage index, and use that index for grounded question answering and study tools. See the [package guide](ai-sandbox/academic-rag-model/README.md) for individual workflows.
+Tools for turning course and research material into searchable Markdown, and for studying and researching with it. Most of them are Python command-line programs that use Google's Gemini models, and some also use local models or a cloud GPU.
+
+This repository holds the code, documentation and a small synthetic example. It doesn't include course materials, research notes or a populated library. You add your own files.
+
+## What it can do
+
+**Convert documents to Markdown**
+- Transcribe lecture notes, problem sets, exams and handwritten scans.
+- Convert textbooks (needs a paid Google Cloud GPU), journal-article PDFs and `.docx` essays.
+- Turn YouTube lectures into notes.
+
+**Search and study**
+- Build a tagged, passage-level index across your files and search it.
+- Ask a tutoring agent questions answered from your own material, or run a guided Socratic session on a problem set.
+- Draft study guides, improve summaries, generate practice problems, and build interactive visualisations and concept graphs.
+- Make MP3 narration of notes for listening.
+
+**Research**
+- Find journal articles by author or topic and collect the ones that are openly available.
+- Extract findings from a research corpus for your review.
+- Check that citations name the works they link to.
+
+**Related tools**
+- A resume manager that keeps a structured master resume and tailors it to a role.
+- Scripts that check the library for inconsistencies.
+
+These vary in maturity, and several need extra software or setup. The [package guide](ai-sandbox/academic-rag-model/README.md) lists each one with its requirements. The setup and example below cover one path only: transcribe a PDF, index it and search it.
 
 ## Requirements
 
