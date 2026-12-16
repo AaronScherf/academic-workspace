@@ -143,7 +143,7 @@ There are no API keys, and no email address or user name is sent. The User-Agent
 
 ## Known limits
 
-- **One DOI per row.** When a table cell holds several DOIs, each inherits the same citation text, so a dataset DOI can be judged against paper authors. Review such rows by hand.
+- **One citation per DOI.** Two different DOIs on one source line with the same citation text (a table cell holding two DOIs, say) cannot each be judged against it, so both are held as defects (`TITLE_MISSING`, reason "one citation per DOI: name each work") until each names its own work. DOIs with their own link text are unaffected. Two bare DOIs in one sentence: the first takes the author and year before it, the second has no citation text; both are title-missing in strict mode.
 - **OpenAlex sometimes splits one person into two author IDs,** which can hide a sibling from the guard. Crossref is a second net, but not a complete one.
 - **A transient title-search failure reopens a decided item.** The row's reason changes to "title search unavailable", which makes the item differ from the one decided. Raise the note again once the registries answer.
 - **Identity is not the same as support.** A CONFIRMED citation may still be cited for a claim the paper does not make: in the first live test (2026-12-02), all 16 DOIs held while 4 paper descriptions were wrong.

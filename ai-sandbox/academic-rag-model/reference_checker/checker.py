@@ -1306,6 +1306,21 @@ def strict_tier(mentions: list[dict]) -> tuple[str, str]:
     return tier, worst.get("reason", "")
 
 
+SHARED_CITATION_REASON = "one citation per DOI: name each work"
+
+
+def _hold_shared_citations(results: list[dict]) -> None:
+    """Two different DOIs on one source line that carry the same citation text cannot each be judged against
+    it (a table cell holding two DOIs, say), so every one of them is held until each names its own work."""
+    dois_by_citation: dict[tuple, set[str]] = {}
+    for result in results:
+        if result.get("line") is not None and result.get("identifier"):
+            dois_by_citation.setdefault((result["line"], normalized(result["citation"])), set()).add(result["identifier"].casefold())
+    for result in results:
+        if len(dois_by_citation.get((result.get("line"), normalized(result["citation"])), ())) > 1:
+            result.update(classification="PARTIAL", tier="TITLE_MISSING", reason=SHARED_CITATION_REASON)
+
+
 def check_note(text: str, client: RegistryClient, rows: list[dict] | None = None) -> list[dict]:
     """Check extracted DOI rows after linking inline mentions to bibliography titles."""
     source_rows = extract(text) if rows is None else rows
@@ -1377,6 +1392,7 @@ def check_note(text: str, client: RegistryClient, rows: list[dict] | None = None
         linked["linked_citation"] = linked_citation
         linked["evidence"] = evidence
         results.append(linked)
+    _hold_shared_citations(results)
     lines = text.splitlines()
     for result in results:
         if "line" in result:
