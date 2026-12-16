@@ -115,3 +115,117 @@ class TestRun(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- --check-references -----------------------------------------------------------------------------------------
+
+import pytest
+
+from discovery.discover_journal_articles.fetch_dois import render_report
+from reference_checker import review as ledger
+from tests.discovery.discover_journal_articles.test_reference_gate import DownRegistry, RecordedRegistry
+
+GATE_CLIENT = "discovery.discover_journal_articles.fetch_dois.make_client"
+RIGHT = "Smith (2020). Mobile money and household savings in Kenya."
+
+MIXED_LIST = "\n".join([
+    f"10.1234/a  # {RIGHT}",                                           # label names the registered work
+    f"10.1234/b  # {RIGHT}",                                           # label names a different paper
+    "10.1234/c  # Smith (2019)",                                      # authors and year only
+    "10.1234/zz",                                                     # bare, unregistered
+    "10.1234/a2",                                                     # bare
+]) + "\n"
+
+
+def _doi_file(tmp_path, text):
+    path = tmp_path / "dois.txt"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def _run_with_mocks(tmp_path, text, client=None, **overrides):
+    articles = tmp_path / "articles"
+    articles.mkdir(exist_ok=True)
+    with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
+               side_effect=lambda doi, mailto: _work(doi)) as resolve, \
+         patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text",
+               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")) as access, \
+         patch(GATE_CLIENT, return_value=client or RecordedRegistry()):
+        results = run(_args(str(articles), doi_file=_doi_file(tmp_path, text), folder="Check", **overrides))
+    return results, articles, resolve, access
+
+
+def test_flag_off_results_and_report_are_unchanged(tmp_path):
+    text = "10.1234/a  # Smith (2019)\n10.1234/b\n10.1234/c  # Smith (2020). A full title.\n"
+    results, articles, _, access = _run_with_mocks(tmp_path, text)
+    assert results == [
+        {"doi": "10.1234/a", "label": "Smith (2019)", "outcome": "fetched", "tier": "unpaywall", "folder": "check"},
+        {"doi": "10.1234/b", "label": "", "outcome": "fetched", "tier": "unpaywall", "folder": "check"},
+        {"doi": "10.1234/c", "label": "Smith (2020). A full title.", "outcome": "fetched", "tier": "unpaywall",
+         "folder": "check"},
+    ]
+    assert render_report(results) == (
+        "# DOI fetch report\n\n| DOI | Label | Outcome | Tier | Folder |\n|---|---|---|---|---|\n"
+        "| `10.1234/a` | Smith (2019) | fetched | unpaywall | check |\n"
+        "| `10.1234/b` |  | fetched | unpaywall | check |\n"
+        "| `10.1234/c` | Smith (2020). A full title. | fetched | unpaywall | check |\n\nTotals: fetched 3\n")
+    assert not (articles / ".discovery" / "reference_check.md").exists()
+    assert access.call_count == 3
+
+
+def test_flag_on_fetches_only_confirmed_and_holds_the_rest(tmp_path):
+    results, articles, resolve, access = _run_with_mocks(tmp_path, MIXED_LIST, check_references=True)
+    outcomes = {r["doi"]: (r["outcome"], r["tier"], r.get("checked", False)) for r in results}
+    assert outcomes == {
+        "10.1234/a": ("fetched", "unpaywall", True),
+        "10.1234/b": ("reference_defect", "WRONG_WORK", False),
+        "10.1234/c": ("reference_held", "TITLE_MISSING", False),
+        "10.1234/zz": ("reference_held", None, False),
+        "10.1234/a2": ("reference_held", None, False),
+    }
+    assert access.call_count == 1 and resolve.call_count == 1  # nothing else was looked up or downloaded
+    assert list(load_manifest(manifest_path(articles))) == ["10.1234/a"]
+    by_doi = {r["doi"]: r for r in results}
+    assert by_doi["10.1234/b"]["detail"].endswith("Rainfall shocks and conflict")
+    assert "no title" in by_doi["10.1234/c"]["detail"]
+    assert by_doi["10.1234/zz"]["detail"] == "no citation text: name the work"
+
+
+def test_reference_check_file_lists_every_held_doi_and_raise_reads_it(tmp_path):
+    results, articles, _, _ = _run_with_mocks(tmp_path, MIXED_LIST, check_references=True)
+    path = articles / ".discovery" / "reference_check.md"
+    listed = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
+    assert [line.rsplit("https://doi.org/", 1)[1] for line in listed] == ["10.1234/b", "10.1234/c", "10.1234/zz",
+                                                                          "10.1234/a2"]
+    store = tmp_path / "store"
+    ledger.raise_items([path], RecordedRegistry(), store=store, repo_root=tmp_path, strict=True)
+    flagged = {entry["doi"] for entry in ledger.load_defects(store)} | {item.doi for item in ledger.load_review(store)}
+    assert flagged == {"10.1234/b", "10.1234/c", "10.1234/zz", "10.1234/a2"}
+
+
+def test_dry_run_with_flag_checks_and_writes_nothing(tmp_path):
+    results, articles, _, access = _run_with_mocks(tmp_path, MIXED_LIST, check_references=True, dry_run=True)
+    assert {r["doi"]: r["outcome"] for r in results}["10.1234/b"] == "reference_defect"
+    assert {r["doi"]: r["outcome"] for r in results}["10.1234/a"] == "would_try"
+    assert access.call_count == 0
+    assert list(articles.rglob("*")) == []
+
+
+def test_first_label_of_a_duplicate_doi_is_judged(tmp_path):
+    text = f"10.1234/b  # {RIGHT}\n10.1234/b  # Jones (2018). Rainfall shocks and conflict.\n"
+    results, _, _, access = _run_with_mocks(tmp_path, text, check_references=True)
+    assert [r["outcome"] for r in results] == ["reference_defect"] and access.call_count == 0
+
+
+def test_registry_down_holds_everything(tmp_path):
+    results, articles, _, access = _run_with_mocks(tmp_path, f"10.1234/a  # {RIGHT}\n", client=DownRegistry(),
+                                                   check_references=True)
+    assert [r["outcome"] for r in results] == ["reference_held"] and access.call_count == 0
+    assert not (articles / ".discovery" / "seen.json").exists()
+
+
+def test_report_gains_checked_and_detail_columns_only_with_the_flag(tmp_path):
+    results, _, _, _ = _run_with_mocks(tmp_path, MIXED_LIST, check_references=True)
+    on = render_report(results, check_references=True)
+    assert "| Checked | Detail |" in on and "reference_defect" in on
+    assert "Detail" not in render_report(results)

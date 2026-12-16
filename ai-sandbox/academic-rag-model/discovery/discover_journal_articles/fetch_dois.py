@@ -35,6 +35,7 @@ from discovery.discover_journal_articles.manifest import (
     save_manifest,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.reference_gate import decide, make_client, write_reference_check_file
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder, sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 
@@ -94,6 +95,9 @@ def run(args: argparse.Namespace) -> list[dict]:
     mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
     core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
     dry_run = bool(getattr(args, "dry_run", False))
+    check_references = bool(getattr(args, "check_references", False))
+    client = make_client() if check_references else None
+    held: list[tuple[str, str]] = []
 
     entries, rejected = collect_dois(args.doi, args.doi_file)
     manifest_file = manifest_path(args.articles_dir)
@@ -115,6 +119,15 @@ def run(args: argparse.Namespace) -> list[dict]:
         if deadline is not None and time.monotonic() >= deadline:
             rec["outcome"] = "not_attempted_time_budget"
             continue
+
+        if check_references:
+            decision = decide(label, doi, client)
+            rec["checked"] = decision.fetch
+            if not decision.fetch:
+                rec["outcome"], rec["tier"] = decision.outcome, decision.tier
+                rec["detail"] = _detail(decision)
+                held.append((label, doi))
+                continue
 
         work = resolve_work_by_doi(doi, mailto)
         if work is None:
@@ -144,21 +157,36 @@ def run(args: argparse.Namespace) -> list[dict]:
 
     if not dry_run:
         write_needs_manual_worklist(manifest, args.articles_dir)
+        check_file = write_reference_check_file(args.articles_dir, held) if check_references else None
         report = Path(args.articles_dir) / ".discovery" / "doi_fetch_report.md"
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(render_report(results), encoding="utf-8", newline="\n")
+        report.write_text(render_report(results, check_references, check_file), encoding="utf-8", newline="\n")
     return results
 
 
-def render_report(results: list[dict]) -> str:
-    lines = ["# DOI fetch report", "", "| DOI | Label | Outcome | Tier | Folder |", "|---|---|---|---|---|"]
+def _detail(decision) -> str:
+    if decision.outcome == "reference_defect":
+        return f"{decision.tier}; registry title: {decision.registry_title}"
+    return f"{decision.tier}: {decision.reason}" if decision.tier else decision.reason
+
+
+def render_report(results: list[dict], check_references: bool = False, check_file: Path | None = None) -> str:
+    header = "| DOI | Label | Outcome | Tier | Folder |" + (" Checked | Detail |" if check_references else "")
+    lines = ["# DOI fetch report", "", header, "|---|---|---|---|---|" + ("---|---|" if check_references else "")]
     for r in results:
         label = (r["label"] or "").replace("|", "/")
-        lines.append(f"| `{r['doi']}` | {label} | {r['outcome']} | {r['tier'] or ''} | {r['folder'] or ''} |")
+        row = f"| `{r['doi']}` | {label} | {r['outcome']} | {r['tier'] or ''} | {r['folder'] or ''} |"
+        if check_references:
+            detail = (r.get("detail") or "").replace("|", "/")
+            row += f" {'yes' if r.get('checked') else ''} | {detail} |"
+        lines.append(row)
     counts: dict[str, int] = {}
     for r in results:
         counts[r["outcome"]] = counts.get(r["outcome"], 0) + 1
     lines += ["", "Totals: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())), ""]
+    if check_file is not None:
+        lines += [f"Not fetched: held or defective references are listed in `{check_file}`. To review them run:",
+                  "", f'    python -m reference_checker.review raise "{check_file}"', ""]
     return "\n".join(lines)
 
 
@@ -169,6 +197,11 @@ def main():
     parser.add_argument("--folder", help="Save every paper in this folder under the articles dir (default: topic routing).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Resolve each DOI in OpenAlex and report open-access status; download and write nothing.")
+    parser.add_argument("--check-references", action="store_true",
+                        help="Before downloading, check each DOI's citation (its # label) against the registry that "
+                             "issued it. A DOI is fetched only when its label names a work the registry confirms; "
+                             "bare, title-less, wrong or unconfirmed ones are held and listed in "
+                             ".discovery/reference_check.md.")
     parser.add_argument("--time-budget-seconds", type=float, default=None,
                         help="Stop cleanly after this many seconds; remaining DOIs are reported as not attempted.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
@@ -184,7 +217,8 @@ def main():
         sys.exit(1)
 
     results = run(args)
-    print(render_report(results))
+    check_file = Path(args.articles_dir) / ".discovery" / "reference_check.md"
+    print(render_report(results, args.check_references, check_file if check_file.exists() else None))
     if not args.dry_run:
         print(f"Report written to {Path(args.articles_dir) / '.discovery' / 'doi_fetch_report.md'}")
 
