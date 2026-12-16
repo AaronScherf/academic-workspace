@@ -426,6 +426,23 @@ def test_failed_generation_is_retryable(tmp_path, monkeypatch):
     assert apply_markdown_plan(str(tmp_path), retry, _client())[0]["status"] == "applied"
 
 
+def test_rebuild_counts_failed_markdown_card_and_failed_retry(tmp_path, monkeypatch):
+    _md(tmp_path, "academic_notes/econometrics/problem_sets/pset.md")
+    client = _client()
+    client.models.generate_content.side_effect = RuntimeError("fixture generation failure")
+    monkeypatch.setattr("core.env.gemini_utils.time.sleep", lambda _seconds: None)
+
+    for _ in range(2):
+        stats = rebuild(str(tmp_path), client, course="econometrics")
+        assert stats["failed"] == 1
+        assert stats["generated"] == stats["updated"] == 0
+        assert load_shard(str(tmp_path), "econometrics")[0]["needs_indexing"]
+
+    stats = rebuild(str(tmp_path), _client(), course="econometrics")
+    assert stats["failed"] == 0
+    assert stats["updated"] == 1
+
+
 def test_failed_refresh_keeps_previous_card(tmp_path, monkeypatch):
     rel = "academic_notes/econometrics/problem_sets/pset.md"
     path = _md(tmp_path, rel)
@@ -516,6 +533,16 @@ def test_rebuild_file_creates_card_for_one_cardless_scene_output(tmp_path):
     assert not card.get("needs_indexing")
     # the sibling question sidecar was NOT carded by the rag run
     assert all(c["path"] != questions for c in cards)
+
+
+def test_rebuild_file_reports_cardless_scene_generation_failure(tmp_path, monkeypatch):
+    _scene_path, rag, _questions = _scene(tmp_path)
+    client = _client()
+    client.models.generate_content.side_effect = RuntimeError("fixture generation failure")
+    monkeypatch.setattr("core.env.gemini_utils.time.sleep", lambda _seconds: None)
+
+    assert retry_file(str(tmp_path), "microecon", rag, client)["status"] == "generation_failed"
+    assert load_shard(str(tmp_path), "microecon")[0]["needs_indexing"]
 
 
 def test_rebuild_file_questions_sidecar_is_a_companion_of_its_scene(tmp_path):

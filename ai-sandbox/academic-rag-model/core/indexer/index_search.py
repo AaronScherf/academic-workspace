@@ -565,7 +565,7 @@ def _reconcile_one(academic_hub_root, course_name, folder_category, file_id, rel
         save_shard(academic_hub_root, course_name, remaining)
         recompute_course_entry(academic_hub_root, course_name)
 
-    reconcile_and_write(
+    card = reconcile_and_write(
         academic_hub_root, file_id=file_id, path=rel_path, source_pdf_path=rel_pdf_path,
         course=course_name, folder_category=folder_category, content_sample=content_sample,
         page_count=page_count, client=client, content_hash=content_hash,
@@ -574,7 +574,9 @@ def _reconcile_one(academic_hub_root, course_name, folder_category, file_id, rel
         companion_role=companion_role, relationship_basis=relationship_basis,
         previous_card=existing,
     )
-    if is_first_time:
+    if card.get("needs_indexing"):
+        stats["failed"] += 1
+    elif is_first_time:
         stats["generated"] += 1
     elif existing is not None and existing.get("course") != course_name:
         stats["moved"] += 1
@@ -732,7 +734,7 @@ def _index_scene_output(root: str, row: dict, client) -> dict:
         doc_types = EXCALIDRAW_QUESTION_DOC_TYPES
         extra = {"source_kind": "generated_companion", "companion_of_file_id": scene_id,
                  "companion_role": "questions", "relationship_basis": "excalidraw_question_producer"}
-    stats = {"generated": 0, "updated": 0, "unchanged": 0, "moved": 0}
+    stats = {"generated": 0, "updated": 0, "unchanged": 0, "moved": 0, "failed": 0}
     _reconcile_one(root, row["course"], row["folder_category"], row["file_id"], row["path"],
                    row["scene_path"], text, None, client, False, stats,
                    source_mtime=os.path.getmtime(root_path), content_hash=compute_content_hash(root_path),
@@ -884,7 +886,7 @@ def rebuild(academic_hub_root: str, client, course: str | None = None,
     if rebuild_plan(academic_hub_root, course, force)["estimated_paid_cards"] > max_paid:
         raise ValueError(f"Rebuild preflight exceeds --max-paid {max_paid}")
     stats = {
-        "generated": 0, "updated": 0, "unchanged": 0, "moved": 0,
+        "generated": 0, "updated": 0, "unchanged": 0, "moved": 0, "failed": 0,
         "orphaned": 0, "pruned": 0, "skipped_no_source_pdf": 0, "skipped_empty_md": 0,
         "skipped_duplicate_clone": 0,
         "clone_card_unresolved": 0,
@@ -1131,27 +1133,26 @@ def rebuild(academic_hub_root: str, client, course: str | None = None,
                 )
     markdown_rows = markdown_preview(academic_hub_root, course, force=force)
     deferred = {r["path"] for r in markdown_rows if r["classification"] == "unlinked_auxiliary"}
-    ordered_rows = [r for r in markdown_rows if r["path"] not in deferred]
-    for row in ordered_rows:
+
+    def apply_row(row: dict) -> None:
         if row.get("file_id") and row["index_separately"]:
             seen_file_ids.add(row["file_id"])
         outcome = _apply_markdown_row(academic_hub_root, row, client)
         if outcome["status"] == "applied":
             stats["generated" if row["action"] == "new" else "updated"] += 1
+        elif outcome["status"] in ("needs_indexing", "generation_failed"):
+            stats["failed"] += 1
         elif row["action"] == "unchanged":
             stats["unchanged"] += 1
+
+    for row in markdown_rows:
+        if row["path"] not in deferred:
+            apply_row(row)
     if deferred:
         # Parent notes in processed_outputs/ may have been carded above.
         for row in markdown_preview(academic_hub_root, course, force=force):
-            if row["path"] not in deferred:
-                continue
-            if row.get("file_id") and row["index_separately"]:
-                seen_file_ids.add(row["file_id"])
-            outcome = _apply_markdown_row(academic_hub_root, row, client)
-            if outcome["status"] == "applied":
-                stats["generated" if row["action"] == "new" else "updated"] += 1
-            elif row["action"] == "unchanged":
-                stats["unchanged"] += 1
+            if row["path"] in deferred:
+                apply_row(row)
     _flag_or_prune_orphans(academic_hub_root, seen_file_ids, course, prune, stats)
     _link_subsets_safely(academic_hub_root, course)
     return stats
@@ -1211,12 +1212,11 @@ _IGNORE_HELP = "Run even though unresolved link decisions are open (results may 
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    default_root = os.path.join(os.path.dirname(__file__), "..", "..", "..", "academic-hub")
     parser = argparse.ArgumentParser(description="Search and maintain a source index (academic-hub, research, or any other corpus root).")
     parser.add_argument(
         "--root", action="append", default=None,
         help="Path to a corpus root's own .index/ (repeatable, e.g. --root academic-hub --root "
-             f"research -- query/ask search across every root given). Default if omitted: [{default_root}]. "
+             f"research -- query/ask search across every root given). Default if omitted: [{_DEFAULT_ROOT}]. "
              "rebuild/retag/chunk are per-corpus maintenance operations and require exactly one --root.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1282,7 +1282,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_DEFAULT_ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "..", "academic-hub")
+_DEFAULT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "academic-hub"))
 
 
 def _single_root(args) -> str:
@@ -1409,6 +1409,8 @@ def main() -> None:
         except (CorpusWriteLockError, ValueError) as exc:
             raise SystemExit(str(exc)) from exc
         print(json.dumps(stats, sort_keys=True) if args.json else stats)
+        if not args.json and stats["failed"]:
+            print("Rerun rebuild to retry failed cards.")
     elif args.command == "retag":
         root = _single_root(args)
         if args.dry_run:

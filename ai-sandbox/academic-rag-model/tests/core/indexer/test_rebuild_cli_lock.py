@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 
@@ -15,10 +16,10 @@ def _repo(path):
     return path
 
 
-def _run_main(monkeypatch, root):
+def _run_main(monkeypatch, root, *flags):
     monkeypatch.setattr(sys, "argv", [
         "index_search", "--root", str(root), "rebuild",
-        "--course", "econometrics", "--force", "--prune", "--ignore-unresolved",
+        "--course", "econometrics", "--force", "--prune", "--ignore-unresolved", *flags,
     ])
     monkeypatch.setattr(index_search, "load_dotenv_override", lambda: None)
     monkeypatch.setattr(index_search, "get_gemini_client", lambda: object())
@@ -36,11 +37,25 @@ def test_rebuild_cli_holds_lock_through_writer_call(tmp_path, monkeypatch):
             with corpus_write_lock([root], "competing writer"):
                 pass
         observed.append(True)
-        return {"generated": 0}
+        return {"generated": 0, "failed": 0}
 
     monkeypatch.setattr(index_search, "rebuild", rebuild)
     _run_main(monkeypatch, root)
     assert observed == [True]
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)])
+def test_rebuild_cli_reports_failed_cards(tmp_path, monkeypatch, capsys, flags):
+    root = _repo(tmp_path / "repo")
+    stats = {"updated": 0, "failed": 1}
+    monkeypatch.setattr(index_search, "rebuild", lambda *args, **kwargs: stats)
+    _run_main(monkeypatch, root, *flags)
+    output = capsys.readouterr().out
+    if flags:
+        assert json.loads(output) == stats
+    else:
+        assert "'failed': 1" in output
+        assert "Rerun rebuild to retry failed cards." in output
 
 
 def test_rebuild_cli_refuses_concurrent_writer_before_rebuild(tmp_path, monkeypatch):

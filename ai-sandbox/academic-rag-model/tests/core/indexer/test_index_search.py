@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from core.indexer.chunk_index import save_chunks
@@ -257,11 +258,17 @@ class TestRebuild(unittest.TestCase):
             _make_notes_pdf(tmp, "math-camp", "ta_notes", "flaky")
             bad_client = MagicMock()
             bad_client.models.generate_content.side_effect = RuntimeError("quota exceeded")
-            rebuild(tmp, client=bad_client)
+            for _ in range(2):  # New card and retry of an existing failure.
+                stats = rebuild(tmp, client=bad_client)
+                self.assertEqual(stats["failed"], 1)
+                self.assertEqual(stats["generated"], 0)
+                self.assertEqual(stats["updated"], 0)
+                self.assertEqual(stats["moved"], 0)
             self.assertTrue(load_shard(tmp, "math-camp")[0]["needs_indexing"])
 
             good_client = _fake_client()
             stats = rebuild(tmp, client=good_client)
+            self.assertEqual(stats["failed"], 0)
             self.assertEqual(stats["updated"], 1)
             cards = load_shard(tmp, "math-camp")
             self.assertEqual(len(cards), 1)
@@ -1196,10 +1203,13 @@ class TestSingleRoot(unittest.TestCase):
     def test_defaults_when_no_root_given(self):
         args = build_arg_parser().parse_args(["rebuild"])
         self.assertEqual(_single_root(args), _DEFAULT_ROOT)
+        self.assertTrue(Path(_DEFAULT_ROOT).is_absolute())
+        self.assertNotIn("..", Path(_DEFAULT_ROOT).parts)
 
-    def test_returns_the_one_given_root(self):
-        args = build_arg_parser().parse_args(["--root", "/x", "rebuild"])
-        self.assertEqual(_single_root(args), "/x")
+    def test_returns_the_one_given_root_verbatim(self):
+        root = "relative/../custom"
+        args = build_arg_parser().parse_args(["--root", root, "rebuild"])
+        self.assertEqual(_single_root(args), root)
 
     def test_raises_on_more_than_one_root(self):
         # rebuild/retag/chunk write into exactly one root's own .index/ --
