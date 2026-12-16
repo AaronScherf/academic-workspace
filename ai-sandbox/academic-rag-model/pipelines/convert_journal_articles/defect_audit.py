@@ -47,7 +47,8 @@ def audit_pdf(pdf_path: str, check_math_notation: bool = True, journal_profile: 
                 defective += 1
             for s in fired:
                 by_signal[s] = by_signal.get(s, 0) + 1
-    return {"pages": total, "reliable": reliable, "defective_pages": defective, "by_signal": by_signal}
+    return {"pages": total, "reliable": reliable, "defective_pages": defective, "by_signal": by_signal,
+            "journal_profile": journal_profile}
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -57,7 +58,10 @@ def summarize(rows: list[dict]) -> dict:
     for r in scored:
         for s, n in r["by_signal"].items():
             by_signal[s] = by_signal.get(s, 0) + n
-    over = sum(1 for r in scored if r["pages"] and r["defective_pages"] / r["pages"] > tn._MAX_DEFECT_RATIO_FOR_HYBRID)
+    def threshold(r: dict) -> float:  # the ratio process_pdf would apply to this row's profile
+        return tn._MAX_DEFECT_RATIO_FOR_HYBRID_JOURNAL if r.get("journal_profile") else tn._MAX_DEFECT_RATIO_FOR_HYBRID
+
+    over = sum(1 for r in scored if r["pages"] and r["defective_pages"] / r["pages"] > threshold(r))
     defective = sum(r["defective_pages"] for r in scored)
     return {
         "documents": len(rows), "pages": sum(r["pages"] for r in rows), "defective_pages": defective,

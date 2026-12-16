@@ -49,6 +49,12 @@ class TestSummarize(unittest.TestCase):
         self.assertEqual(s["by_signal"], {"lost_exponent": 2})
         self.assertEqual(s["docs_over_hybrid_threshold"], 1)  # 2/10 = 20% > 10%
 
+    def test_journal_profile_rows_use_the_journal_threshold(self):
+        # 1/8 = 12.5%: over the notes threshold (10%), within the journal one (15%).
+        row = {"pages": 8, "reliable": True, "defective_pages": 1, "by_signal": {}}
+        self.assertEqual(summarize([row])["docs_over_hybrid_threshold"], 1)
+        self.assertEqual(summarize([{**row, "journal_profile": True}])["docs_over_hybrid_threshold"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
