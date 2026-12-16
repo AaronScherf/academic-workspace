@@ -65,7 +65,15 @@ python -m discovery.discover_journal_articles.discover --topic "climate-forced d
   (title linking to its DOI, and exactly which auto-created topic folder
   to save the PDF into once you download it by hand). A paper you drop
   into that folder is picked up automatically the next time
-  `convert_journal_articles.py` runs -- no separate step needed.
+  `convert_journal_articles.py` runs -- no separate step needed. Mark a
+  row `[x]` once you have the paper: the next time the list is rewritten
+  the row is dropped if the paper is confirmed in a converted file (an `[x]`
+  not yet confirmed stays, with a note). Mark a row `[u]` to say you decided
+  not to download it (not relevant): it is dropped for good and recorded in
+  the manifest as `skipped_irrelevant`, so discovery never offers it again.
+- `--check-references` (off by default) checks each work's DOI against the
+  registry that issued it before downloading; see
+  [Reference check](#reference-check) under Route 4.
 - This step never calls into `core/indexer/` or `convert_journal_articles.py`.
   Run that separately (`--dry-run` first, as its own docs already say)
   once you're happy with what landed on disk.
@@ -137,6 +145,10 @@ as any other route. A confirmed candidate that can't be auto-fetched lands in
 nothing downstream treats a snowball-sourced paper any differently once
 you've confirmed it.
 
+`confirm --check-references` runs the [reference check](#reference-check)
+on each ticked candidate before fetching it; a mismatch stays `proposed`
+and is listed in `.discovery/reference_check.md`.
+
 An unchecked candidate is never re-proposed on a later `propose` run --
 leaving it unchecked *is* the reject; there's no separate action
 needed. Change your mind later by checking it before your next
@@ -179,9 +191,36 @@ python -m discovery.discover_journal_articles.fetch_dois --doi-file dois.txt --f
   no manifest entry. `doi_fetch_report.md` (beside `seen.json`) lists
   every DOI's outcome: fetched, already_seen, needs_manual,
   not_in_openalex, not_a_doi, not_attempted_time_budget.
-- Not checked: that a downloaded PDF is really the requested paper. Use
-  `tools.reconcile_needs_manual` (DOI/title match on the converted `.md`)
-  after conversion.
+- Not checked (without the flag below): that a downloaded PDF is really the
+  requested paper. Use `tools.reconcile_needs_manual` (DOI/title match on
+  the converted `.md`) after conversion.
+
+### Reference check
+
+`--check-references` (also on `discover`, `snowball confirm` and `run_all`;
+off by default, and with it off nothing changes) compares each DOI's citation
+with the registry that issued the DOI before anything is downloaded. **With the
+flag on, a DOI is fetched only when its citation names a work the registry
+confirms.** The citation is the DOI's `#` label in `--doi-file` (write
+`Author (Year). Full title.`), or the authors, year and title of the OpenAlex work in
+`discover` and `snowball`. It uses the reference checker's strict rule
+(`reference_checker.checker.strict_tier`) and sends only what the checker's
+README lists.
+
+| Result | What happens | Report outcome |
+|---|---|---|
+| Registry confirms the citation | fetched as usual | the usual outcome, `Checked: yes` |
+| DOI unregistered, or its record is a different work | not fetched, no manifest entry | `reference_defect` |
+| Label without a title (author and year only), no label at all, or a match the checker cannot settle | not fetched, no manifest entry | `reference_held` |
+| OpenAlex work with no DOI (`discover`) | fetched | counted as `no_doi_unchecked` |
+
+To fetch an unlabelled list on purpose, run without the flag. Held and
+defective DOIs are listed in `.discovery/reference_check.md`, one per line,
+and `python -m reference_checker.review raise <that file>` turns them into
+ordinary review items and defects. A held DOI is checked again on the next
+run. With `--dry-run` the check runs and the report prints, but nothing is
+written. This checks identity only (author, year and title), not whether a
+paper supports a claim.
 
 ## Requirements
 
