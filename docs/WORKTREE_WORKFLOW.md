@@ -20,8 +20,8 @@ not an operating-system access restriction.
 
 Assign each task an owner, scope, base commit, and unique branch/path.
 Prefer separate files or packages for concurrent work. Coordinate changes
-to common/, indexer/, dependencies, and schemas; start dependent tasks from
-the prerequisite's committed result. Design ambiguities route to Claude.
+to `core/env/`, `core/indexer/`, dependencies, and schemas. Start dependent
+tasks from the prerequisite's committed result. Design ambiguities route to Claude.
 
 Run this PowerShell example from the original repository root, substituting
 unique task names. Confirm the ignore check succeeds. main is the agreed
