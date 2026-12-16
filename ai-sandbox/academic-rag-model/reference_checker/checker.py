@@ -1008,12 +1008,43 @@ def _cited_surnames(citation: str, *, first_for_et_al: bool = True) -> tuple[lis
     return (names[:1] if et_al and first_for_et_al else names), et_al
 
 
+def surname_of(name: str) -> str:
+    """'Smith, A.' -> 'Smith'; 'Ada Smith' -> 'Smith'."""
+    name = (name or "").strip()
+    if "," in name:
+        return name.split(",")[0].strip()
+    return name.split()[-1] if name.split() else ""
+
+
+def citation_text(names: list[str], year, title: str) -> str:
+    """'Smith et al. (2019). Title.' from author names, a year and a title (surnames only, as the checker reads
+    them). Discovery and the agent lookup both build their citations here."""
+    surnames = [surname for surname in map(surname_of, names) if surname]
+    if len(surnames) >= 3:
+        who = f"{surnames[0]} et al. "
+    elif surnames:
+        who = " and ".join(surnames) + " "
+    else:
+        who = ""
+    return f"{who}({year or 'n.d.'}). {title}."
+
+
+def _hit_surnames(item: dict, source: str) -> list[str]:
+    if source == "Crossref":
+        people = [a.get("family") or a.get("name") or "" for a in item.get("author") or [] if isinstance(a, dict)]
+    else:
+        people = [((a.get("author") or {}).get("display_name") or "") for a in item.get("authorships") or []
+                  if isinstance(a, dict)]
+    return [surname for surname in map(surname_of, people) if surname]
+
+
 def search_cited_title(citation: str, client: RegistryClient,
-                       *, title: str | None = None) -> tuple[dict | None, bool]:
+                       *, title: str | None = None, with_authors: bool = False) -> tuple[dict | None, bool]:
     """Find a cited title in either registry; return (best hit, both searches usable).
 
     A hit is evidence for human review, not proof that the cited DOI is wrong.
     If either lookup fails and neither finds a title, the caller must fail closed.
+    `with_authors` adds the hit's author surnames under `authors`; the default hit shape is unchanged.
     """
     title = citation_fields(citation)["title"] if title is None else title
     surnames, _ = _cited_surnames(citation, first_for_et_al=False)
@@ -1062,7 +1093,8 @@ def search_cited_title(citation: str, client: RegistryClient,
                 found.append((score, {"doi": clean_identifier(str(doi or "")),
                                       "title": candidate_title,
                                       "year": year if source == "Crossref" else item.get("publication_year"),
-                                      "source": source}))
+                                      "source": source,
+                                      **({"authors": _hit_surnames(item, source)} if with_authors else {})}))
         except Exception:  # a missing or malformed answer cannot prove title absence
             complete = False
     return (max(found, key=lambda pair: pair[0])[1] if found else None), complete

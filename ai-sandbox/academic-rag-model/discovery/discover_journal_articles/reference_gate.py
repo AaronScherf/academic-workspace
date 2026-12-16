@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from reference_checker.checker import DEFAULT_CACHE, RegistryClient, check, strict_tier
+from reference_checker.checker import DEFAULT_CACHE, RegistryClient, check, citation_text, strict_tier
 
 NO_CITATION_REASON = "no citation text: name the work"
 NO_TITLE_REASON = "no title: name the work"
@@ -33,15 +33,8 @@ def make_client() -> RegistryClient:
 
 
 def build_citation(work) -> str:
-    """'Smith et al. (2019). Title.' from an OpenAlex work (surnames only, as the checker reads them)."""
-    surnames = [name.split()[-1] for name in work.authors if name.split()]
-    if len(surnames) >= 3:
-        who = f"{surnames[0]} et al. "
-    elif surnames:
-        who = " and ".join(surnames) + " "
-    else:
-        who = ""
-    return f"{who}({work.year or 'n.d.'}). {work.title}."
+    """'Smith et al. (2019). Title.' from an OpenAlex work."""
+    return citation_text(work.authors, work.year, work.title)
 
 
 def decide(citation: str, doi: str, client) -> GateDecision:
