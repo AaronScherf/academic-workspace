@@ -13,7 +13,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-_CHECKBOX_LINE_RE = re.compile(r"^- \[(x| )\] \[.*?\]\((\S+)\)")
+from discovery.discover_journal_articles.manifest import manifest_path, save_manifest
+from discovery.discover_journal_articles.text_match import find_converted_md_files, is_confirmed_downloaded
+
+_CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[.*?\]\((\S+)\)")
 
 
 def _link_for(key: str, entry: dict) -> str:
@@ -38,8 +41,53 @@ def _read_checked_links(path: Path) -> set[str]:
     return checked
 
 
+def _read_marks(path: Path) -> dict[str, str]:
+    """link -> "x" (ticked: downloaded) or "u" (decided not relevant) for every marked row."""
+    marks: dict[str, str] = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = _CHECKBOX_LINE_RE.match(line)
+            if match and match.group(1) in ("x", "u"):
+                marks[match.group(2)] = match.group(1)
+    return marks
+
+
+def _settle_marks(manifest: dict, articles_dir) -> set[str]:
+    """Apply the owner's marks on needs_manual_downloads.md to the manifest, and save it when anything changed.
+
+    `[u]` -> status skipped_irrelevant (kept in the manifest, so discovery never offers it again).
+    `[x]` confirmed in a converted paper -> status downloaded. An unconfirmed `[x]` stays listed; its link is
+    returned so the row can say so."""
+    marks = _read_marks(Path(articles_dir) / "needs_manual_downloads.md")
+    unconfirmed: set[str] = set()
+    changed = False
+    md_files = None
+    for key, entry in manifest.items():
+        if entry.get("status") != "needs_manual" or entry.get("work_type") == "dataset":
+            continue
+        link = _link_for(key, entry)
+        mark = marks.get(link)
+        if mark == "u":
+            entry["status"] = "skipped_irrelevant"
+            changed = True
+        elif mark == "x":
+            if md_files is None:
+                md_files = find_converted_md_files(articles_dir)
+            match = is_confirmed_downloaded(None if key.startswith("http") else key, entry.get("title", ""), md_files)
+            if match:
+                entry["status"] = "downloaded"
+                entry["matched_md_path"] = str(match)
+                changed = True
+            else:
+                unconfirmed.add(link)
+    if changed:
+        save_manifest(manifest_path(articles_dir), manifest)
+    return unconfirmed
+
+
 def _write_checkbox_worklist(
     manifest: dict, articles_dir, filename: str, heading_lines: list[str], status_filter: str,
+    unconfirmed_links: set[str] = frozenset(),
 ) -> Path:
     entries = [
         (key, entry) for key, entry in manifest.items()
@@ -57,6 +105,8 @@ def _write_checkbox_worklist(
         folder = entry.get("folder")
         checkbox = "x" if link in previously_checked else " "
         lines.append(f"- [{checkbox}] [{title}]({link})")
+        if link in unconfirmed_links:
+            lines.append("  - Ticked, but not found in converted papers yet")
         if folder:
             lines.append(f"  - Save to: `research/journal-articles/{folder}/`")
         else:
@@ -82,10 +132,13 @@ def write_needs_manual_worklist(manifest: dict, articles_dir) -> Path:
         "authenticated browser, download the PDF, and save it into the",
         "folder listed underneath -- `convert_journal_articles.py` picks up",
         "anything sitting there automatically. Check a box to track your own",
-        "progress; once conversion confirms a download landed, the reconciler",
-        "removes that entry from this list entirely.",
+        "progress (x = downloaded, u = not relevant, skip it for good); once a",
+        "ticked download is confirmed in a converted paper, or a row is marked",
+        "u, the entry leaves this list on the next regeneration.",
     ]
-    return _write_checkbox_worklist(manifest, articles_dir, "needs_manual_downloads.md", heading, "needs_manual")
+    unconfirmed = _settle_marks(manifest, articles_dir)
+    return _write_checkbox_worklist(manifest, articles_dir, "needs_manual_downloads.md", heading, "needs_manual",
+                                    unconfirmed)
 
 
 def write_snowball_candidates_worklist(manifest: dict, articles_dir) -> Path:

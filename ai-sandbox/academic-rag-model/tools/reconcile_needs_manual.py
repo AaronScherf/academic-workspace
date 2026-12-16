@@ -28,33 +28,12 @@ from pathlib import Path
 from tools import audit_metadata
 from core.env.gemini_utils import load_dotenv_override
 from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
-from discovery.discover_journal_articles.text_match import normalize
+from discovery.discover_journal_articles.text_match import (  # noqa: F401  (re-exported for callers and tests)
+    find_converted_md_files, is_confirmed_downloaded, normalize)
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 
 _FRONTMATTER_RE = re.compile(r"^---\n.*?\n---\n", re.DOTALL)
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-
-
-def find_converted_md_files(articles_dir) -> list[Path]:
-    """processed_outputs/*.md only -- excludes the *_pages_cache.json
-    sidecars process_pdf() writes alongside them."""
-    return sorted(Path(articles_dir).glob("**/processed_outputs/*.md"))
-
-
-def is_confirmed_downloaded(doi: str | None, title: str, md_files: list[Path]) -> Path | None:
-    """Returns the matching .md path if this paper's real content is
-    found among the converted files -- a DOI substring match first
-    (unambiguous when present), a normalized-title substring match as
-    fallback for papers that don't print their DOI in the visible text.
-    None means still needs a manual download."""
-    normalized_title = normalize(title) if title else None
-    for md_path in md_files:
-        content = md_path.read_text(encoding="utf-8", errors="ignore")
-        if doi and doi.lower() in content.lower():
-            return md_path
-        if normalized_title and normalized_title in normalize(content):
-            return md_path
-    return None
 
 
 def extract_preview(md_path: Path, max_chars: int = 200) -> str:

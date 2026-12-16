@@ -279,3 +279,76 @@ class TestWriteMetadataAuditFlagsWorklist(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWorklistMarks(unittest.TestCase):
+    """[x] (downloaded) and [u] (decided not relevant) rows leave the list on regeneration."""
+
+    ENTRY = {"status": "needs_manual", "title": "A Paper", "folder": "mobile-money",
+             "doi_url": "https://doi.org/10.1/abc"}
+
+    def _marked(self, tmp, mark):
+        from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
+        manifest = {"10.1/abc": dict(self.ENTRY), "10.1/other": dict(self.ENTRY, title="Other Paper",
+                                                                        doi_url="https://doi.org/10.1/other")}
+        path = write_needs_manual_worklist(manifest, tmp)
+        save_manifest(manifest_path(tmp), manifest)
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("- [ ] [A Paper]", f"- [{mark}] [A Paper]"), encoding="utf-8")
+        return manifest, path
+
+    def _converted(self, tmp, body):
+        md = Path(tmp) / "mobile-money" / "processed_outputs" / "got.md"
+        md.parent.mkdir(parents=True)
+        md.write_text(body, encoding="utf-8")
+
+    def _reload(self, tmp):
+        from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+        return load_manifest(manifest_path(tmp))
+
+    def test_ticked_confirmed_paper_is_dropped_and_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path = self._marked(tmp, "x")
+            self._converted(tmp, "Real text of the paper. doi: 10.1/abc")
+            write_needs_manual_worklist(manifest, tmp)
+            content = path.read_text(encoding="utf-8")
+            self.assertNotIn("A Paper", content)
+            self.assertIn("Other Paper", content)
+            self.assertEqual(self._reload(tmp)["10.1/abc"]["status"], "downloaded")
+
+    def test_ticked_unconfirmed_paper_stays_with_a_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path = self._marked(tmp, "x")
+            self._converted(tmp, "A different paper entirely.")
+            write_needs_manual_worklist(manifest, tmp)
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("- [x] [A Paper]", content)
+            self.assertIn("Ticked, but not found in converted papers yet", content)
+            self.assertEqual(self._reload(tmp)["10.1/abc"]["status"], "needs_manual")
+
+    def test_u_row_is_dropped_and_marked_skipped_across_regenerations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path = self._marked(tmp, "u")
+            write_needs_manual_worklist(manifest, tmp)
+            self.assertNotIn("A Paper", path.read_text(encoding="utf-8"))
+            self.assertEqual(self._reload(tmp)["10.1/abc"]["status"], "skipped_irrelevant")
+            write_needs_manual_worklist(self._reload(tmp), tmp)
+            self.assertNotIn("A Paper", path.read_text(encoding="utf-8"))
+
+    def test_skipped_paper_is_not_rediscovered(self):
+        from discovery.discover_journal_articles.discovery import Work
+        from discovery.discover_journal_articles.manifest import skip_already_seen
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, _ = self._marked(tmp, "u")
+            write_needs_manual_worklist(manifest, tmp)
+            work = Work(openalex_id="W1", doi="10.1/abc", title="A Paper", authors=[], year=2020, abstract=None)
+            counts = {"already_seen": 0}
+            self.assertEqual(list(skip_already_seen([work], self._reload(tmp), counts)), [])
+            self.assertEqual(counts["already_seen"], 1)
+
+    def test_unmarked_rows_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, path = self._marked(tmp, " ")
+            write_needs_manual_worklist(manifest, tmp)
+            self.assertIn("A Paper", path.read_text(encoding="utf-8"))
+            self.assertEqual(self._reload(tmp)["10.1/abc"]["status"], "needs_manual")
