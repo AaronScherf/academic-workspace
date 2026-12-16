@@ -17,8 +17,8 @@ from pathlib import Path
 
 from core.indexer.review_envelope import ReviewItem, _digest
 from tools.git_workflow import GitError, run_git
-from reference_checker.checker import (DEFAULT_CACHE, SCOPE_NOTE, RegistryClient, TIER_RANK, _cited_title,
-                                     check_note, normalized, shared_project_root)
+from reference_checker.checker import (DEFAULT_CACHE, SCOPE_NOTE, RegistryClient, TIER_RANK, TITLE_MISSING_REASON,
+                                     check_note, normalized, shared_project_root, strict_tier)
 
 
 DEFAULT_STORE = shared_project_root() / ".reference_checker_review"
@@ -27,8 +27,6 @@ FILES = {"review": "review.json", "dismissals": "dismissals.json", "defects": "d
          "false_positives": "false_positives.json", "quoted": "quoted.json"}
 REVIEW_TIERS = {"REVIEW", "AMBIGUOUS", "PLAUSIBLE", "UNCHECKED", "UNRESOLVED"}
 DEFECT_TIERS = {"WRONG_WORK", "NOT_FOUND", "TITLE_WRONG", "TITLE_MISSING"}
-TITLE_MISSING_REASON = ("no title: write the title of the work you mean, found by searching for that work, "
-                        "then take its DOI from that record; do not copy this DOI's registered title")
 
 
 def _incomplete_lookup(row: dict) -> bool:
@@ -233,15 +231,10 @@ def _selected(note_rel_path: str, rows: list[dict], dismissed: set[tuple[str, st
         worst = max(mentions, key=lambda row: (TIER_RANK.get(row.get("tier"), TIER_RANK["UNRESOLVED"]),
                                                bool(row.get("siblings"))))
         tier = worst.get("tier", "UNRESOLVED")
-        can_be_title_missing = (strict
-                                and TIER_RANK.get(tier, TIER_RANK["UNRESOLVED"]) < TIER_RANK["TITLE_MISSING"]
-                                and not any(row.get("tier") == "DESCRIBED" for row in mentions))
-        if can_be_title_missing and not any(
-                row.get("evidence") == "front_matter_title" or
-                _cited_title(text, ((row.get("registry_answer") or {}).get("record") or {}))
-                for row in mentions for text in (row["citation"], row.get("linked_citation")) if text):
-            tier = "TITLE_MISSING"
-            worst = {**worst, "reason": TITLE_MISSING_REASON}
+        if strict:
+            tier, reason = strict_tier(mentions)
+            if tier == "TITLE_MISSING":
+                worst = {**worst, "reason": reason}
         if tier in DEFECT_TIERS:
             defect = {"note": note_rel_path, "doi": doi, "tier": tier,
                       "reason": worst.get("reason", ""), "mentions": cited,

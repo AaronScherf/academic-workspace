@@ -76,6 +76,8 @@ TIER_RANK = {"CONFIRMED": 0, "AUTHOR_YEAR": 1, "DESCRIBED": 1, "PLAUSIBLE": 2, "
              "UNRESOLVED": 4, "REVIEW": 5, "AMBIGUOUS": 5, "TITLE_WRONG": 6, "TITLE_MISSING": 6,
              "NOT_FOUND": 7, "WRONG_WORK": 8}
 SAME_TEAM_VERSION_TITLE_THRESHOLD = 0.8
+TITLE_MISSING_REASON = ("no title: write the title of the work you mean, found by searching for that work, "
+                        "then take its DOI from that record; do not copy this DOI's registered title")
 
 USER_AGENT = "ReferenceChecker/1.0 (bibliographic metadata validation)"
 DOI = re.compile(r"10\.\d{4,9}/[^\s\]\[{}\"']+", re.I)
@@ -1282,6 +1284,26 @@ def _add_year_volume_advisory(result: dict, line: str) -> None:
         return
     if re.search(rf"(?<![\w./-])\*?{re.escape(volume)}\*?\s*[(,:]", URL.sub("", DOI.sub("", line))):
         result["advisories"] = [f"cited {year} is the online year; volume {volume} is dated {printed} in print"]
+
+
+def strict_tier(mentions: list[dict]) -> tuple[str, str]:
+    """The strict tier and reason for every checked mention of one DOI.
+
+    Strict mode needs the title of the intended work: the worst tier stands unless it is below TITLE_MISSING,
+    no mention is DESCRIBED and no mention names a title that agrees with the registry, in which case the
+    answer is TITLE_MISSING. The review ledger and discovery both call this, so there is one title rule.
+    """
+    worst = max(mentions, key=lambda row: (TIER_RANK.get(row.get("tier"), TIER_RANK["UNRESOLVED"]),
+                                           bool(row.get("siblings"))))
+    tier = worst.get("tier", "UNRESOLVED")
+    can_be_title_missing = (TIER_RANK.get(tier, TIER_RANK["UNRESOLVED"]) < TIER_RANK["TITLE_MISSING"]
+                            and not any(row.get("tier") == "DESCRIBED" for row in mentions))
+    if can_be_title_missing and not any(
+            row.get("evidence") == "front_matter_title" or
+            _cited_title(text, ((row.get("registry_answer") or {}).get("record") or {}))
+            for row in mentions for text in (row["citation"], row.get("linked_citation")) if text):
+        return "TITLE_MISSING", TITLE_MISSING_REASON
+    return tier, worst.get("reason", "")
 
 
 def check_note(text: str, client: RegistryClient, rows: list[dict] | None = None) -> list[dict]:
