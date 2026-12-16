@@ -102,6 +102,18 @@ the list with the reference checker first, so that an invented DOI does not
 download the wrong paper into the corpus. See
 [the checker README](ai-sandbox/academic-rag-model/reference_checker/README.md).
 
+## Looking up articles
+
+When you search for research articles to read or cite (a web or database search, or a list from another agent),
+collect them in a JSON list before you use any of them: one object per article with `title`, `authors`, `year`,
+and `doi`, `url` and `where_found` where you have them. Run
+`python -m reference_checker.lookup items.json` from `ai-sandbox/academic-rag-model/` once per search session, not
+once per article. It checks identity only (that a registry holds this work with these authors, year and title),
+not what the paper says. Never drop an item it flags. Describe anything marked FLAGGED, DEFECT or GRAY_CANDIDATE as
+unverified wherever you use it, and never tag it `[source-verified]`. Reports and programme documents are not
+journal articles: GRAY_CANDIDATE items go to the separate reports process. See
+[the checker README](ai-sandbox/academic-rag-model/reference_checker/README.md#batch-lookup-for-agents).
+
 ## Relating papers to the user's work
 
 A CONFIRMED citation shows only that the paper exists. When a note connects a

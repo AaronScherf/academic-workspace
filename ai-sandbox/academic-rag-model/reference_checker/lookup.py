@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from reference_checker.checker import (DEFAULT_CACHE, SCOPE_NOTE, RegistryClient, check, citation_text,
-                                       search_cited_title, strict_tier, surname_of)
+                                       search_cited_title_hits, strict_tier, surname_of)
 
 VERIFIED, VERIFIED_NO_DOI, DEFECT, FLAGGED, GRAY_CANDIDATE = (
     "VERIFIED", "VERIFIED_NO_DOI", "DEFECT", "FLAGGED", "GRAY_CANDIDATE")
@@ -68,17 +68,22 @@ def _lookup_one(index: int, entry: dict, client) -> LookupResult:
         status = DEFECT if tier in _DEFECT_TIERS else FLAGGED
         return LookupResult(index, status, f"{tier}: {reason}", doi, registered)
 
-    hit, complete = search_cited_title(citation, client, title=title, with_authors=True)
-    if hit:
+    hits, complete = search_cited_title_hits(citation, client, title=title, with_authors=True)
+    if hits:
         cited = {surname_of(name).casefold() for name in names if surname_of(name)}
-        found = {surname.casefold() for surname in hit.get("authors") or []}
-        hit_year = _year(hit.get("year"))
-        if year and hit_year and abs(year - hit_year) > _YEAR_TOLERANCE:
-            return LookupResult(index, FLAGGED, f"a record with this title is dated {hit_year}, not {year}", None,
-                                hit["title"])
-        if cited and not (cited & found):
+        same_authors = [hit for hit in hits
+                        if not cited or cited & {surname.casefold() for surname in hit.get("authors") or []}]
+        if not same_authors:
             return LookupResult(index, FLAGGED, "a record with this title exists, but its authors differ from "
-                                "the cited authors", None, hit["title"])
+                                "the cited authors", None, hits[0]["title"])
+        in_year = [hit for hit in same_authors
+                   if not year or not _year(hit.get("year")) or abs(year - _year(hit["year"])) <= _YEAR_TOLERANCE]
+        if not in_year:
+            dates = sorted({str(_year(hit.get("year"))) for hit in same_authors})
+            return LookupResult(index, FLAGGED, f"records with this title are dated {', '.join(dates)}, not {year}",
+                                None, same_authors[0]["title"])
+        # prefer a record that has a DOI and the cited year, then any with a DOI, then the best score
+        hit = min(in_year, key=lambda h: (not h.get("doi"), not (year and _year(h.get("year")) == year)))
         if hit.get("doi"):
             return LookupResult(index, VERIFIED, f"no DOI given; found in {hit['source']} by title and authors",
                                 hit["doi"], hit["title"])

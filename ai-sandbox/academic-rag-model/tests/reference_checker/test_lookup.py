@@ -15,6 +15,10 @@ CREDIT = "Working paper on informal credit"
 CATALOG = [  # records the title searches can find
     {"doi": None, "title": CREDIT, "authors": ["Okafor"], "year": 2018},
     {"doi": "10.1234/found", "title": "Remittances and school enrolment", "authors": ["Nguyen", "Lee"], "year": 2016},
+    # one work, three records: a working paper, a preprint and the published article
+    {"doi": "10.3386/w999", "title": "Wealth shocks and local labour markets", "authors": ["Chodorow-Reich"], "year": 2019},
+    {"doi": "10.2139/ssrn.999", "title": "Wealth shocks and local labour markets", "authors": ["Chodorow-Reich"], "year": 2019},
+    {"doi": "10.1234/published", "title": "Wealth shocks and local labour markets", "authors": ["Chodorow-Reich"], "year": 2021},
 ]
 
 
@@ -169,3 +173,21 @@ def test_exit_code_reflects_findings_only_when_asked(tmp_path, registry):
     assert _run_cli(tmp_path, [item(doi="10.1234/b")]) == 0
     assert _run_cli(tmp_path, [item(doi="10.1234/b")], "--exit-nonzero-on-findings") == 1
     assert _run_cli(tmp_path, [item(doi="10.1234/a")], "--exit-nonzero-on-findings") == 0
+
+
+def test_a_work_with_several_same_title_records_matches_the_one_in_the_cited_year():
+    result = status_of({"title": "Wealth shocks and local labour markets", "authors": ["Gabriel Chodorow-Reich"],
+                        "year": 2021})
+    assert (result.status, result.doi) == ("VERIFIED", "10.1234/published")
+
+
+def test_each_cited_year_finds_its_own_record():
+    result = status_of({"title": "Wealth shocks and local labour markets", "authors": ["Gabriel Chodorow-Reich"],
+                        "year": 2019})
+    assert result.status == "VERIFIED" and result.doi in ("10.3386/w999", "10.2139/ssrn.999")
+
+
+def test_no_record_in_the_cited_year_range_is_flagged_for_the_year():
+    result = status_of({"title": "Wealth shocks and local labour markets", "authors": ["Gabriel Chodorow-Reich"],
+                        "year": 2010})
+    assert result.status == "FLAGGED" and "dated" in result.reason

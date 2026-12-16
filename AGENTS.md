@@ -163,6 +163,18 @@ The rules below apply to anything Codex writes that cites external scholarly wor
 - Tests for the checker use recorded registry answers only.
 - A landing stopped by `STOP: citation gate` (or a research push stopped by `citation gate: push blocked`) is a finding to report, not a check to work around. Report the per-note counts to the user.
 
+## Looking up articles
+
+When you search for research articles to read or cite (a web or database search, or a list from another agent),
+collect them in a JSON list before you use any of them: one object per article with `title`, `authors`, `year`,
+and `doi`, `url` and `where_found` where you have them. Run
+`python -m reference_checker.lookup items.json` from `ai-sandbox/academic-rag-model/` once per search session, not
+once per article. It checks identity only (that a registry holds this work with these authors, year and title),
+not what the paper says. Never drop an item it flags. Describe anything marked FLAGGED, DEFECT or GRAY_CANDIDATE as
+unverified wherever you use it, and never tag it `[source-verified]`. Reports and programme documents are not
+journal articles: GRAY_CANDIDATE items go to the separate reports process. See
+[the checker README](ai-sandbox/academic-rag-model/reference_checker/README.md#batch-lookup-for-agents).
+
 ## Bug report intake
 
 Follow [reviewer responsibilities](docs/BUG_HANDOFF.md#reviewer-responsibilities).

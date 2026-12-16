@@ -32,6 +32,7 @@ All paths are relative to `ai-sandbox/academic-rag-model/`.
 | `reference_checker/review_page.html` | Source of the interactive review page (a Claude Artifact). |
 | `tools/land_branch.py` | Calls the gate during `check` and again just before `land`. |
 | `reference_checker/pre_push.py` | Runs the gate from the research repository's `pre-push` hook. |
+| `reference_checker/lookup.py` | Batch lookup for agents, separate from the ledger and the gate; see [Batch lookup for agents](#batch-lookup-for-agents). |
 | `tests/reference_checker/` | Tests on recorded registry answers; none of them use the network. |
 | `.reference_checker_cache/` | Registry response cache (gitignored). |
 | `.reference_checker_review/` | Ledger: `review.json`, `dismissals.json`, `defects.json`, `quoted.json` (gitignored). |
@@ -128,6 +129,22 @@ Research notes use the [research repository push gate](#research-repository-push
 Since the public/private split, `ai-sandbox/research/` is its own private repository, so `land_branch` never sees its notes. Its `pre-push` hook (tracked in that repository as `.githooks/pre-push`, enabled per clone with `git config core.hooksPath .githooks`) runs `python -m reference_checker.pre_push --repo <research-root>` with the main checkout's `.venv`. It applies the same gate to the Markdown files added or edited by the commits being pushed (commits not yet on any remote; pure renames and files deleted again are skipped). The checker reads notes from disk, so a push is refused while one of those notes has uncommitted edits. Exit 0 passes, 1 blocks (`citation gate: push blocked`, with per-note counts), 2 means the gate could not run and also blocks. `git push --no-verify` skips any hook; agents must not use it.
 
 Agents are told to run `raise` before handing off any note that cites literature, and never to write `[source-verified]`-style tags themselves (see `GEMINI.md`, "Citing literature").
+
+## Batch lookup for agents
+
+`python -m reference_checker.lookup items.json` checks a list of articles before an agent uses them. It is separate from the review ledger and the push gate: `lookup.py` imports only this checker's functions, writes no review items or defects, and keeps its own run log (`lookup_runs.jsonl` in the cache folder), so it can be assessed on its own.
+
+Input is a JSON list (or `{"items": [...]}`). Each item: `title`, `authors` (list of names), `year`, and optionally `venue`, `doi`, `url`, `where_found`, `snippet`. The title is an explicit field, so nothing is guessed from prose. Every item comes back with a status, and none is dropped:
+
+| Status | Meaning |
+|---|---|
+| `VERIFIED` | the DOI matches the cited title, authors and year (strict rule), or a registry record found by title and authors supplied the DOI |
+| `VERIFIED_NO_DOI` | no DOI given or found, but a Crossref or OpenAlex record without a DOI matches title (score at least 0.92), authors and year (within one year) |
+| `DEFECT` | the DOI is unregistered or belongs to a different work |
+| `FLAGGED` | not found, authors or year disagree, title missing, or a registry could not be reached; the reason says which |
+| `GRAY_CANDIDATE` | not in either registry, but `url` and `where_found` show it was retrieved; not verified, for the separate reports process |
+
+Options: `--format json|markdown`, `--offline`, `--refresh`, `--pace`, `--exit-nonzero-on-findings` (exit 1 unless every item is `VERIFIED` or `VERIFIED_NO_DOI`); exit 2 for unreadable input. Data sent: the DOI, or the title and author surnames. `where_found` and `snippet` never leave the machine. Measured 2026-12-15 on a cold cache: 50 items (38 with DOIs, 10 title only, 1 invented, 1 gray candidate) took 56 s with no rate-limit responses; repeats are answered from the cache. One work often has several same-title records (working paper, preprint, published article); the lookup matches any of them whose authors and year agree. Title-only search covers Crossref and OpenAlex; DataCite and arXiv are reached by DOI.
 
 ## Data sent to outside services
 

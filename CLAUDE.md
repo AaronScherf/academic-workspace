@@ -70,6 +70,18 @@ The rules below apply to anything Claude writes or revises that cites external s
 - A matched DOI says nothing about whether the paper supports the claim. Read the paper before quoting a finding from it.
 - The gates enforce this: research notes (`ai-sandbox/research/`, its own private repository) through that repository's `pre-push` hook (`reference_checker.pre_push`), and website `content/` through `tools.land_website`.
 
+## Looking up articles
+
+When you search for research articles to read or cite (a web or database search, or a list from another agent),
+collect them in a JSON list before you use any of them: one object per article with `title`, `authors`, `year`,
+and `doi`, `url` and `where_found` where you have them. Run
+`python -m reference_checker.lookup items.json` from `ai-sandbox/academic-rag-model/` once per search session, not
+once per article. It checks identity only (that a registry holds this work with these authors, year and title),
+not what the paper says. Never drop an item it flags. Describe anything marked FLAGGED, DEFECT or GRAY_CANDIDATE as
+unverified wherever you use it, and never tag it `[source-verified]`. Reports and programme documents are not
+journal articles: GRAY_CANDIDATE items go to the separate reports process. See
+[the checker README](ai-sandbox/academic-rag-model/reference_checker/README.md#batch-lookup-for-agents).
+
 ## Bug report intake
 
 Follow [reviewer responsibilities](docs/BUG_HANDOFF.md#reviewer-responsibilities).

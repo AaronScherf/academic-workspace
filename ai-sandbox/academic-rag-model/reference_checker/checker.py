@@ -1038,9 +1038,11 @@ def _hit_surnames(item: dict, source: str) -> list[str]:
     return [surname for surname in map(surname_of, people) if surname]
 
 
-def search_cited_title(citation: str, client: RegistryClient,
-                       *, title: str | None = None, with_authors: bool = False) -> tuple[dict | None, bool]:
-    """Find a cited title in either registry; return (best hit, both searches usable).
+def search_cited_title_hits(citation: str, client: RegistryClient, *, title: str | None = None,
+                            with_authors: bool = False) -> tuple[list[dict], bool]:
+    """Every registry record whose title matches the cited title (score at least 0.92), best score first,
+    and whether both searches were usable. One work can have several records (a working paper, a preprint and
+    the published article).
 
     A hit is evidence for human review, not proof that the cited DOI is wrong.
     If either lookup fails and neither finds a title, the caller must fail closed.
@@ -1049,7 +1051,7 @@ def search_cited_title(citation: str, client: RegistryClient,
     title = citation_fields(citation)["title"] if title is None else title
     surnames, _ = _cited_surnames(citation, first_for_et_al=False)
     if not title:
-        return None, False
+        return [], False
     query_title = title[:200]
     requests = [
         ("Crossref", "https://api.crossref.org/works?" + urllib.parse.urlencode({
@@ -1097,7 +1099,19 @@ def search_cited_title(citation: str, client: RegistryClient,
                                       **({"authors": _hit_surnames(item, source)} if with_authors else {})}))
         except Exception:  # a missing or malformed answer cannot prove title absence
             complete = False
-    return (max(found, key=lambda pair: pair[0])[1] if found else None), complete
+    return [hit for _, hit in sorted(found, key=lambda pair: -pair[0])], complete
+
+
+def search_cited_title(citation: str, client: RegistryClient,
+                       *, title: str | None = None, with_authors: bool = False) -> tuple[dict | None, bool]:
+    """Find a cited title in either registry; return (best hit, both searches usable).
+
+    A hit is evidence for human review, not proof that the cited DOI is wrong.
+    If either lookup fails and neither finds a title, the caller must fail closed.
+    `with_authors` adds the hit's author surnames under `authors`; the default hit shape is unchanged.
+    """
+    hits, complete = search_cited_title_hits(citation, client, title=title, with_authors=with_authors)
+    return (hits[0] if hits else None), complete
 
 
 def _apply_title_search(result: dict, citation: str, record: dict, client: RegistryClient) -> None:
