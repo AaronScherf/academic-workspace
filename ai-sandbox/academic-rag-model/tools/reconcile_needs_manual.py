@@ -28,6 +28,7 @@ from pathlib import Path
 from tools import audit_metadata
 from core.env.gemini_utils import load_dotenv_override
 from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
+from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.text_match import (  # noqa: F401  (re-exported for callers and tests)
     find_converted_md_files, is_confirmed_downloaded, normalize)
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
@@ -95,7 +96,8 @@ def main():
         print("\nAudit step skipped: set OPENALEX_CONTACT_EMAIL to enable it.")
         return
 
-    audit_result = audit_metadata.audit(args.articles_dir, args.index_root, mailto, recheck_all=False)
+    audit_result = audit_metadata.audit(args.articles_dir, args.index_root, mailto, recheck_all=False,
+                                        client=make_client())
     print(f"\nAudited {audit_result['audited']} paper(s): "
           f"{audit_result['folder_corrections']} folder correction(s), "
           f"{audit_result['tag_syncs']} tag sync(s), {audit_result['flagged']} flagged, "

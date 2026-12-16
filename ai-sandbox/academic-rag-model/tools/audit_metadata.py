@@ -16,13 +16,16 @@ day); or standalone for a forced full re-audit:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
+from reference_checker.checker import DOI as _DOI_RE, check, clean_identifier, strict_tier
 from discovery.discover_journal_articles.discovery import resolve_work_by_doi
+from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
 from discovery.discover_journal_articles.text_match import normalize
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
@@ -97,6 +100,48 @@ def check_authors(entry: dict, text: str) -> dict | None:
         if surname and normalize(surname) in normalized_text:
             return None
     return {"type": "author_mismatch", "detail": f"none of {authors} found in text"}
+
+
+_MD_DOI_WINDOW = 3000
+
+
+def registry_identity_flag(doi: str, authors: list[str], year, title: str, client) -> str | None:
+    """None when the registry that issued `doi` confirms this title and these authors; otherwise a flag line.
+    The citation is built from the paper's own stored metadata, so this tests whether the DOI belongs to the
+    paper it was filed under -- identity only, never claim support."""
+    if not title:
+        return None
+    surnames = [name.split()[-1] for name in authors if name.split()]
+    who = (f"{surnames[0]} et al. " if len(surnames) >= 3 else " and ".join(surnames) + " ") if surnames else ""
+    citation = f"{who}({year or 'n.d.'}). {title}."
+    row = check({"citation": citation, "identifier": doi, "kind": "doi"}, client)
+    tier, reason = strict_tier([row])
+    if tier in ("CONFIRMED", "DESCRIBED"):
+        return None
+    registered = ((row.get("registry_answer") or {}).get("record") or {}).get("title") or ""
+    return f"registry check {tier}: {reason}" + (f' (registered title: "{registered}")' if registered else "")
+
+
+def md_doi_flag(manifest_doi: str, md_text: str) -> str | None:
+    """Advisory: the converted text prints DOI(s) near its start and none is the manifest's DOI."""
+    found = {clean_identifier(m.group()).lower() for m in _DOI_RE.finditer(md_text[:_MD_DOI_WINDOW])}
+    if found and manifest_doi.lower() not in found:
+        return f"converted text prints {', '.join(sorted(found))} but the manifest DOI is {manifest_doi} (advisory)"
+    return None
+
+
+def _stored_metadata(entry: dict, pdf_path) -> tuple[str, list[str], object]:
+    """Title, authors and year from the manifest entry, falling back to the paper's .meta.json sidecar."""
+    title, authors, year = entry.get("title"), entry.get("authors"), entry.get("year")
+    if not (title and authors) and pdf_path is not None:
+        sidecar = Path(pdf_path).with_suffix(".meta.json")
+        if sidecar.exists():
+            try:
+                data = json.loads(sidecar.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+            title, authors, year = title or data.get("title"), authors or data.get("authors"), year or data.get("year")
+    return title or "", authors or [], year
 
 
 def check_folder(key: str, entry: dict, mailto: str) -> dict:
@@ -188,7 +233,9 @@ def apply_tag_sync(md_path: Path, tags: list[str]) -> None:
     md_path.write_text(new_frontmatter + content[match.end():], encoding="utf-8")
 
 
-def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False) -> dict:
+def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, client=None) -> dict:
+    """`client` (a reference_checker RegistryClient) switches on the registry identity check; without it no
+    registry is contacted."""
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
     targets = select_audit_targets(manifest, recheck_all)
@@ -234,6 +281,15 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False) -> d
 
         text = md_path.read_text(encoding="utf-8", errors="ignore")
         flags = [f for f in (check_title(entry, text), check_authors(entry, text)) if f]
+        if not key.startswith("http"):
+            if client is not None:
+                title, authors, year = _stored_metadata(entry, pdf_path)
+                detail = registry_identity_flag(key, authors, year, title, client)
+                if detail:
+                    flags.append({"type": "registry_identity", "detail": detail})
+            detail = md_doi_flag(key, text)
+            if detail:
+                flags.append({"type": "md_doi_mismatch", "detail": detail})
 
         entry["audited_at"] = datetime.now(timezone.utc).isoformat()
         if flags:
@@ -264,7 +320,7 @@ def main():
         print("ERROR: OPENALEX_CONTACT_EMAIL must be set in .env (required by OpenAlex).")
         return
 
-    result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all)
+    result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all, client=make_client())
     print(f"\nAudited {result['audited']} paper(s): "
           f"{result['folder_corrections']} folder correction(s), "
           f"{result['tag_syncs']} tag sync(s), {result['flagged']} flagged, "

@@ -359,3 +359,74 @@ class TestAudit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- registry identity of papers already on disk -------------------------------------------------------------------
+
+from tools.audit_metadata import md_doi_flag, registry_identity_flag
+from tests.discovery.discover_journal_articles.test_reference_gate import DownRegistry, RecordedRegistry
+
+KENYA = "Mobile money and household savings in Kenya"
+
+
+class TestRegistryIdentityFlag(unittest.TestCase):
+    def test_none_when_the_registry_confirms_title_and_authors(self):
+        self.assertIsNone(registry_identity_flag("10.1234/a", ["Ada Smith"], 2020, KENYA, RecordedRegistry()))
+
+    def test_flag_names_the_tier_when_the_doi_belongs_to_another_paper(self):
+        flag = registry_identity_flag("10.1234/b", ["Ada Smith"], 2020, KENYA, RecordedRegistry())
+        self.assertIn("WRONG_WORK", flag)
+        self.assertIn("Rainfall shocks and conflict", flag)
+
+    def test_flag_when_the_registry_cannot_be_reached(self):
+        flag = registry_identity_flag("10.1234/a", ["Ada Smith"], 2020, KENYA, DownRegistry())
+        self.assertIn("UNRESOLVED", flag)
+
+    def test_none_when_no_title_is_stored(self):
+        self.assertIsNone(registry_identity_flag("10.1234/a", ["Ada Smith"], 2020, "", DownRegistry()))
+
+
+class TestMdDoiFlag(unittest.TestCase):
+    def test_flag_when_the_text_prints_a_different_doi(self):
+        self.assertIn("10.9999/other", md_doi_flag("10.1234/a", "Title\n\nDOI: 10.9999/other\n"))
+
+    def test_none_when_the_manifest_doi_is_printed_in_any_case(self):
+        self.assertIsNone(md_doi_flag("10.1234/ABC", "see https://doi.org/10.1234/abc."))
+
+    def test_none_when_the_text_prints_no_doi(self):
+        self.assertIsNone(md_doi_flag("10.1234/a", "A paper with no printed identifier."))
+
+    def test_only_the_start_of_the_text_is_read(self):
+        self.assertIsNone(md_doi_flag("10.1234/a", "x" * 4000 + " 10.9999/cited-later"))
+
+
+class TestAuditRegistryCheck(unittest.TestCase):
+    def _setup(self, tmp, doi, metadata):
+        stem = doi.replace("/", "-").replace(".", "-")
+        _write_pdf_and_md(tmp / "business", stem, f"---\ntags: []\n---\n\n{KENYA}. By Ada Smith. DOI: {doi}.")
+        manifest = load_manifest(manifest_path(tmp))
+        record_outcome(manifest, doi, "fetched", folder="business", metadata=metadata)
+        save_manifest(manifest_path(tmp), manifest)
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_a_wrong_doi_is_flagged_when_a_client_is_given(self, mock_resolve):
+        from discovery.discover_journal_articles.discovery import Work
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self._setup(tmp, "10.1234/b", {"title": KENYA, "authors": ["Ada Smith"], "year": 2020})
+            mock_resolve.return_value = Work(openalex_id="W1", doi="10.1234/b", title=KENYA, authors=[], year=2020,
+                                             abstract=None, concepts=["Business"])
+            result = audit(tmp, str(tmp), "me@example.com", client=RecordedRegistry())
+            flags = load_manifest(manifest_path(tmp))["10.1234/b"]["audit_flags"]
+            self.assertEqual(result["flagged"], 1)
+            self.assertEqual([f["type"] for f in flags], ["registry_identity"])
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_no_registry_lookup_without_a_client(self, mock_resolve):
+        from discovery.discover_journal_articles.discovery import Work
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self._setup(tmp, "10.1234/b", {"title": KENYA, "authors": ["Ada Smith"], "year": 2020})
+            mock_resolve.return_value = Work(openalex_id="W1", doi="10.1234/b", title=KENYA, authors=[], year=2020,
+                                             abstract=None, concepts=["Business"])
+            self.assertEqual(audit(tmp, str(tmp), "me@example.com")["flagged"], 0)

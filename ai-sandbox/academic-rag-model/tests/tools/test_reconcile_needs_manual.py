@@ -160,7 +160,11 @@ class TestMainChainsAudit(unittest.TestCase):
                 }
                 import tools.reconcile_needs_manual as reconcile_needs_manual
                 reconcile_needs_manual.main()
-                mock_audit.assert_called_once_with(tmp, tmp, "me@example.com", recheck_all=False)
+                mock_audit.assert_called_once()
+                self.assertEqual(mock_audit.call_args.args, (tmp, tmp, "me@example.com"))
+                self.assertFalse(mock_audit.call_args.kwargs["recheck_all"])
+                # the chained audit now also runs the registry identity check
+                self.assertIsNotNone(mock_audit.call_args.kwargs["client"])
 
     def test_main_skips_audit_and_still_succeeds_without_mailto(self):
         with tempfile.TemporaryDirectory() as tmp:
