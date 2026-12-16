@@ -172,3 +172,21 @@ class TestMainCLI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCheckReferencesFlag(unittest.TestCase):
+    def _run(self, extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"OPENALEX_CONTACT_EMAIL": "me@example.com"}
+            counts = {"fetched": 0, "needs_manual": 0, "already_seen": 0, "fetched_paths": []}
+            with patch(f"{M}.load_dotenv_override"), patch.dict(os.environ, env), \
+                    patch(f"{M}.discover_run", return_value=counts) as disc:
+                _run_argv(["--faculty", "Jane Doe", "--relevance-prompt", "climate",
+                           "--articles-dir", tmp, "--index-root", tmp, *extra])
+            return disc.call_args.args[0]
+
+    def test_flag_is_passed_through_to_discovery(self):
+        self.assertTrue(self._run(["--check-references"]).check_references)
+
+    def test_flag_defaults_off(self):
+        self.assertFalse(self._run([]).check_references)

@@ -296,3 +296,50 @@ class TestConfirm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- --check-references -----------------------------------------------------------------------------------------
+
+from tests.discovery.discover_journal_articles.test_reference_gate import RecordedRegistry
+
+
+def _ticked_proposal(tmp, doi):
+    from discovery.discover_journal_articles.manifest import manifest_path, load_manifest, save_manifest, record_outcome
+    from discovery.discover_journal_articles.worklist import write_snowball_candidates_worklist
+    path = manifest_path(tmp)
+    manifest = load_manifest(path)
+    record_outcome(manifest, doi, "proposed", folder="business", metadata={
+        "title": "A Candidate", "doi_url": f"https://doi.org/{doi}", "relevance_score": 0.7})
+    save_manifest(path, manifest)
+    worklist = write_snowball_candidates_worklist(manifest, tmp)
+    worklist.write_text(worklist.read_text(encoding="utf-8").replace("- [ ] [A Candidate]", "- [x] [A Candidate]"),
+                        encoding="utf-8")
+    return path
+
+
+@patch("discovery.discover_journal_articles.snowball.make_client", return_value=RecordedRegistry())
+@patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
+@patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+def test_confirm_checks_the_doi_before_fetching(mock_access, mock_by_doi, _client, tmp_path):
+    from discovery.discover_journal_articles.manifest import load_manifest
+    path = _ticked_proposal(str(tmp_path), "10.1234/b")
+    work = _work(1, doi="10.1234/b")
+    work.title, work.authors, work.year = "Mobile money and household savings in Kenya", ["Ada Smith"], 2020
+    mock_by_doi.return_value = work
+    counts = confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
+    assert counts["fetched"] == 0 and counts["reference_defect"] == 1 and mock_access.call_count == 0
+    assert load_manifest(path)["10.1234/b"]["status"] == "proposed"  # still proposed: checked again next time
+    assert "https://doi.org/10.1234/b" in (tmp_path / ".discovery" / "reference_check.md").read_text(encoding="utf-8")
+
+
+@patch("discovery.discover_journal_articles.snowball.make_client", return_value=RecordedRegistry())
+@patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
+@patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+def test_confirm_fetches_a_confirmed_candidate(mock_access, mock_by_doi, _client, tmp_path):
+    _ticked_proposal(str(tmp_path), "10.1234/a")
+    work = _work(1, doi="10.1234/a")
+    work.title, work.authors, work.year = "Mobile money and household savings in Kenya", ["Ada Smith"], 2020
+    mock_by_doi.return_value = work
+    mock_access.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
+    counts = confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
+    assert counts["fetched"] == 1 and counts["reference_held"] == 0 and counts["reference_defect"] == 0

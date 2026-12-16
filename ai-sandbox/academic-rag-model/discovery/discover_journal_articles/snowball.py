@@ -28,6 +28,9 @@ from discovery.discover_journal_articles.manifest import (
     skip_already_seen,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.reference_gate import (
+    build_citation, decide, make_client, write_reference_check_file,
+)
 from discovery.discover_journal_articles.relevance import load_relevance_model, select_relevant_works
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
 from discovery.discover_journal_articles.worklist import (
@@ -123,6 +126,11 @@ def confirm(args) -> dict:
     checked_links = _read_checked_links(Path(args.articles_dir) / "snowball_candidates.md")
 
     counts = {"confirmed": 0, "fetched": 0, "needs_manual": 0}
+    check_references = bool(getattr(args, "check_references", False))
+    client = make_client() if check_references else None
+    held: list[tuple[str, str]] = []
+    if check_references:
+        counts.update({"reference_held": 0, "reference_defect": 0})
     for key, entry in list(manifest.items()):
         if entry.get("status") != "proposed":
             continue
@@ -136,6 +144,15 @@ def confirm(args) -> dict:
             print(f"WARNING: could not re-resolve {key!r}; leaving as proposed.")
             counts["confirmed"] -= 1
             continue
+
+        if check_references:
+            citation = build_citation(work)
+            decision = decide(citation, key, client)
+            if not decision.fetch:
+                # Stays "proposed" (no manifest change), so the next confirm checks it again.
+                counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
+                held.append((citation, key))
+                continue
 
         result = resolve_full_text(work, args.mailto, args.core_api_key)
         # Reuse the folder/title/authors/year already recorded at propose
@@ -165,6 +182,8 @@ def confirm(args) -> dict:
     save_manifest(manifest_file, manifest)
     write_snowball_candidates_worklist(manifest, args.articles_dir)
     write_needs_manual_worklist(manifest, args.articles_dir)
+    if check_references:
+        write_reference_check_file(args.articles_dir, held)
     return counts
 
 
@@ -198,6 +217,10 @@ def main():
         "confirm", help="Fetch full text for whatever's checked in snowball_candidates.md.",
     )
     confirm_parser.add_argument("--articles-dir", default=str(default_articles_dir))
+    confirm_parser.add_argument("--check-references", action="store_true",
+                                help="Before downloading, check each ticked candidate's DOI against the registry that "
+                                     "issued it; a mismatch is held (left proposed) and listed in "
+                                     ".discovery/reference_check.md.")
 
     args = parser.parse_args()
 

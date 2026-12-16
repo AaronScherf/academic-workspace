@@ -121,6 +121,9 @@ def run_pipeline(args: argparse.Namespace) -> dict:
 def _print_report(counts: dict, args: argparse.Namespace) -> None:
     print(f"\nFetched: {counts['fetched']}")
     print(f"Needs manual download: {counts['needs_manual']}")
+    if "reference_held" in counts:
+        print(f"Reference check: {counts['reference_defect']} defective and {counts['reference_held']} held "
+              f"(not fetched); held DOIs: {Path(args.articles_dir) / '.discovery' / 'reference_check.md'}")
     if counts["needs_manual"] or counts.get("already_seen"):
         print(f"Manual-download worklist: {Path(args.articles_dir) / 'needs_manual_downloads.md'}")
     if counts["converted"]:
@@ -154,6 +157,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-examined", type=int, default=_DEFAULT_MAX_EXAMINED)
     parser.add_argument("--time-budget-seconds", type=float, default=900.0)
     parser.add_argument("--zotero", action="store_true", help="Also sync fetched papers into Zotero.")
+    parser.add_argument("--check-references", action="store_true",
+                        help="Passed to discovery: check each work's DOI against its registry before downloading.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
     parser.add_argument("--articles-dir", default=str(default_articles_dir))
     default_index_root = Path(__file__).resolve().parent.parent.parent.parent / "research"

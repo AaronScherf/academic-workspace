@@ -33,6 +33,9 @@ from discovery.discover_journal_articles.manifest import (
     skip_already_seen,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.reference_gate import (
+    build_citation, decide, make_client, write_reference_check_file,
+)
 from discovery.discover_journal_articles.relevance import load_relevance_model, select_relevant_works
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
@@ -86,6 +89,12 @@ def run(args: argparse.Namespace) -> dict:
     time_budget_seconds = getattr(args, "time_budget_seconds", None)
     deadline = time.monotonic() + time_budget_seconds if time_budget_seconds else None
 
+    check_references = bool(getattr(args, "check_references", False))
+    client = make_client() if check_references else None
+    held: list[tuple[str, str]] = []
+    if check_references:
+        counts.update({"reference_held": 0, "reference_defect": 0, "no_doi_unchecked": 0})
+
     model = load_relevance_model()
     works = resolve_works(args.faculty, args.topic, mailto, args.batch_size)
     unseen_works = skip_already_seen(_count_retrieved(works, counts), manifest, counts)
@@ -103,6 +112,17 @@ def run(args: argparse.Namespace) -> dict:
 
         work = scored_work.work
         key = manifest_key(work)
+
+        if check_references:
+            if work.doi is None:
+                counts["no_doi_unchecked"] += 1
+            else:
+                citation = build_citation(work)
+                decision = decide(citation, work.doi, client)
+                if not decision.fetch:
+                    counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
+                    held.append((citation, work.doi))
+                    continue
 
         result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
         if result.status == "fetched":
@@ -127,6 +147,8 @@ def run(args: argparse.Namespace) -> dict:
 
     save_manifest(manifest_file, manifest)
     write_needs_manual_worklist(manifest, args.articles_dir)
+    if check_references:
+        write_reference_check_file(args.articles_dir, held)
     return counts
 
 
@@ -197,6 +219,9 @@ def main():
              "Skips discovery/scoring entirely and touches no other manifest entry.",
     )
     parser.add_argument("--zotero", action="store_true", help="Also sync fetched papers into Zotero.")
+    parser.add_argument("--check-references", action="store_true",
+                        help="Before downloading, check each work's DOI against the registry that issued it; a "
+                             "work whose registered title or authors disagree is held, not fetched.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
     parser.add_argument("--articles-dir", default=str(default_articles_dir))
     args = parser.parse_args()
@@ -236,6 +261,11 @@ def main():
     print(f"Accepted (passed relevance threshold): {counts['accepted']}")
     print(f"Fetched: {counts['fetched']}")
     print(f"Needs manual download: {counts['needs_manual']}")
+    if "reference_held" in counts:
+        print(f"Reference check: {counts['reference_defect']} defective and {counts['reference_held']} held "
+              f"(not fetched), {counts['no_doi_unchecked']} with no DOI fetched unchecked.")
+        if counts["reference_defect"] or counts["reference_held"]:
+            print(f"Held DOIs: {Path(args.articles_dir) / '.discovery' / 'reference_check.md'}")
     if counts["stopped_reason"]:
         print(f"\nWARNING: run stopped early ({counts['stopped_reason']}); the counts above are partial.")
     if counts["needs_manual"] or counts["already_seen"]:

@@ -498,3 +498,64 @@ class TestRetryNeedsManual(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- --check-references -----------------------------------------------------------------------------------------
+
+import pytest
+
+from tests.discovery.discover_journal_articles.test_reference_gate import RecordedRegistry
+
+D = "discovery.discover_journal_articles.discover"
+RIGHT_TITLE = "Mobile money and household savings in Kenya"
+
+
+def _real_work(idx, doi, title=RIGHT_TITLE, authors=("Ada Smith",), year=2020):
+    return Work(openalex_id=f"W{idx}", doi=doi, title=title, authors=list(authors), year=year,
+                abstract="x", concepts=["Economics"])
+
+
+def _run_checked(tmp_path, works, **overrides):
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=w, score=0.9) for w in works], len(works))), \
+         patch(f"{D}.resolve_full_text",
+               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")) as access, \
+         patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", **overrides))
+    return counts, access
+
+
+def test_check_references_fetches_a_work_its_registry_confirms(tmp_path):
+    counts, access = _run_checked(tmp_path, [_real_work(1, "10.1234/a")], check_references=True)
+    assert counts["fetched"] == 1 and counts["reference_held"] == 0 and counts["reference_defect"] == 0
+    assert access.call_count == 1
+    assert not (tmp_path / ".discovery" / "reference_check.md").exists()
+
+
+def test_check_references_blocks_a_work_whose_doi_belongs_to_another_paper(tmp_path):
+    # OpenAlex says this work is the Kenya paper, but 10.1234/b is registered to a different title.
+    counts, access = _run_checked(tmp_path, [_real_work(1, "10.1234/b")], check_references=True)
+    assert counts["fetched"] == 0 and counts["reference_defect"] == 1 and access.call_count == 0
+    assert not (tmp_path / ".discovery" / "seen.json").exists() or "10.1234/b" not in (
+        tmp_path / ".discovery" / "seen.json").read_text(encoding="utf-8")
+    listed = (tmp_path / ".discovery" / "reference_check.md").read_text(encoding="utf-8")
+    assert "https://doi.org/10.1234/b" in listed
+
+
+def test_check_references_fetches_a_work_with_no_doi_and_counts_it(tmp_path):
+    counts, access = _run_checked(tmp_path, [_real_work(1, None)], check_references=True)
+    assert counts["fetched"] == 1 and counts["no_doi_unchecked"] == 1 and access.call_count == 1
+
+
+def test_flag_off_adds_no_reference_counts_and_never_builds_a_client(tmp_path):
+    with patch(f"{D}.make_client") as make:
+        with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+             patch(f"{D}.resolve_works", return_value=iter([])), \
+             patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_real_work(1, "10.1234/b"), score=0.9)], 1)), \
+             patch(f"{D}.resolve_full_text",
+                   return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")):
+            counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    assert counts["fetched"] == 1
+    assert not any(key.startswith("reference_") or key == "no_doi_unchecked" for key in counts)
+    make.assert_not_called()
