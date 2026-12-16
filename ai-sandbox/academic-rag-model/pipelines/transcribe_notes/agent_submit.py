@@ -119,11 +119,37 @@ def _written_in_this_run(md_path: str, doc_dir: str) -> bool:
     return os.path.getmtime(md_path) >= started
 
 
+LOCAL_FALLBACK = "local-fallback"  # provenance value for a page whose local text was kept after the model refused it
+
+
+def _keep_local_text_for_bounced(entries, pdf_path: str, cache: dict, provenance: dict) -> bool:
+    """Operator opt-in (journal profile only): a bounced `batch` card -- typically one the model refused to
+    reproduce because it resembles copyrighted text -- keeps the PDF's own extracted text for its pages instead of
+    holding the document open forever. Only trusted journal PDFs qualify (messy exports and OCR'd scans have an
+    unreliable text layer), and tier3 cards never do: tier3 exists precisely because local text can't be used.
+    The pages are recorded as local-fallback provenance so the transcript's frontmatter lists them."""
+    from pypdf import PdfReader
+
+    from pipelines.transcribe_notes.transcribe_notes import has_trusted_journal_pagination
+
+    bounced = [e for e in entries if e.status == "bounced" and e.tier == "batch"]
+    if not bounced or not has_trusted_journal_pagination(PdfReader(pdf_path).metadata):
+        return False
+    for entry in bounced:
+        for page in entry.pages:
+            cache[str(page)] = extract_page_text(pdf_path, page - 1).strip()
+            provenance[str(page)] = LOCAL_FALLBACK
+        entry.status = "submitted"
+        entry.bounce_reason = "local text kept (--keep-local-text-for-bounced); not model-repaired"
+    return True
+
+
 def submit_doc(
     hub_root: str, academic_hub_root: str, run_id: str, doc_slug: str,
     pdf_path: str, client, model_override: str | None, agent_name: str = "antigravity",
     force_vision: bool = False, allow_api_fallback: bool = False,
     known_doc_types=None, check_math_notation: bool = True, journal_profile: bool = False,
+    keep_local_for_bounced: bool = False,
 ) -> str:
     # known_doc_types / check_math_notation must match what collect used, or the rerun below routes the
     # document differently from the way its cards were staged. None keeps process_pdf's own default.
@@ -168,6 +194,9 @@ def submit_doc(
             cached_pages = True
         entry.status = "submitted"
         entry.bounce_reason = None
+
+    if keep_local_for_bounced and journal_profile:
+        cached_pages |= _keep_local_text_for_bounced(entries, pdf_path, cache, driver_provenance)
 
     if cached_pages:
         # collect_mode leaves processed_outputs absent; create it only when

@@ -114,7 +114,9 @@ def _bootstrap_text(run_id: str) -> str:
 5. Once you've filled one or more cards, run:
    python -m pipelines.convert_journal_articles.convert_journal_articles --submit {run_id}
 6. If a card comes back marked "bounced: <reason>" in worklist.md, redo
-   only that card in place and re-run step 5.
+   only that card in place and re-run step 5. If the model's content filter blocks a card
+   (copyright recitation), do not retry it verbatim: leave it bounced and report it. The owner may then run
+   --submit with --keep-local-text-for-bounced to keep those pages' local text.
 7. Stop once worklist.md shows nothing "pending"/"filled" left for this run.
 
 Papers that are clean machine text have no cards at all: --submit converts them locally.
@@ -203,7 +205,8 @@ def _submit(pdf_paths: list[str], args) -> None:
             try:
                 status = submit_doc(
                     args.index_root, args.index_root, args.submit, slug, pdf_path, client, args.model,
-                    allow_api_fallback=args.allow_api_fallback, **_process_kwargs(),
+                    allow_api_fallback=args.allow_api_fallback,
+                    keep_local_for_bounced=args.keep_local_text_for_bounced, **_process_kwargs(),
                 )
             except Exception as err:  # one malformed document must not abort the rest
                 print(f"[{slug}] error: {err}")
@@ -275,6 +278,13 @@ def main():
         "--allow-api-fallback", action="store_true",
         help="With --submit: finish any still-pending/bounced cards via the metered API instead "
              "of leaving them pending. Explicit opt-in only -- never automatic.",
+    )
+    parser.add_argument(
+        "--keep-local-text-for-bounced", action="store_true",
+        help="With --submit: a bounced batch card (for example one the model refused as copyrighted text) keeps "
+             "the PDF's own extracted text for its pages, recorded as local_text_pages in the transcript's "
+             "frontmatter. Trusted journal PDFs only; never applies to tier-3 cards. Explicit opt-in only; no "
+             "API calls.",
     )
     parser.add_argument("--bootstrap", default=None, metavar="RUN_ID", help="Print the agent's operating contract for this run.")
     parser.add_argument(

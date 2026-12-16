@@ -100,12 +100,20 @@ def _load_driver_provenance(cache_path: str) -> dict[str, str]:
 
 def _driver_frontmatter_fields(cache_path: str, page_numbers: list[int]) -> dict:
     provenance = _load_driver_provenance(cache_path)
-    agent_pages = sorted(int(p) for p in provenance if int(p) in page_numbers)
+    local_pages = sorted(int(p) for p, v in provenance.items() if v == "local-fallback" and int(p) in page_numbers)
+    agent_provenance = {p: v for p, v in provenance.items() if v != "local-fallback"}
+    agent_pages = sorted(int(p) for p in agent_provenance if int(p) in page_numbers)
+    model_pages = [n for n in page_numbers if n not in local_pages]
     if not agent_pages:
-        return {"driver": "api"}
-    if len(agent_pages) == len(page_numbers):
-        return {"driver": "agent", "agent_name": next(iter(provenance.values()))}
-    return {"driver": "mixed", "agent_name": next(iter(provenance.values())), "agent_pages": agent_pages}
+        fields = {"driver": "local" if local_pages else "api"}
+    elif len(agent_pages) == len(model_pages):
+        fields = {"driver": "agent", "agent_name": next(iter(agent_provenance.values()))}
+    else:
+        fields = {"driver": "mixed", "agent_name": next(iter(agent_provenance.values())), "agent_pages": agent_pages}
+    if local_pages:
+        # Pages the model refused (e.g. recitation filter) that kept the PDF's own extracted text.
+        fields["local_text_pages"] = local_pages
+    return fields
 
 # Checked FIRST, unconditionally: known messy-export sources, regardless
 # of any other marker also present. Confirmed necessary against a real

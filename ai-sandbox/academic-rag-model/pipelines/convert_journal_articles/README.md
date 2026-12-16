@@ -186,6 +186,16 @@ change). To check a corpus without printing text: `defect_audit --articles-dir <
 --journal-profile`. Tests: `tests/pipelines/transcribe_notes/test_journal_profile.py`. Cards staged before a
 routing change must be cleared and re-collected.
 
+**Recitation-blocked cards (2026-12-16).** Gemini's content filter refuses to reproduce some commercial-publisher
+pages ("RECITATION: material that resembles existing copyrighted works"); retrying verbatim does not help, and a
+bounced card otherwise holds the paper open forever (5 of 49 papers in `voi-trial-design`). Leave those cards
+bounced, then run `--submit <run> --keep-local-text-for-bounced`. For each bounced `batch` card of a trusted journal
+PDF, the pages keep the PDF's own extracted text (no API calls) and the transcript's frontmatter lists them as
+`local_text_pages` (with `driver: local` or `mixed`). Prose and results read fine; math-font glyphs on those pages
+(`ðxÞ` for `(x)`) are not repaired, so do not quote formulas from them. It never applies to tier-3 cards or to OCR'd
+or messy-export PDFs, and it is an operator choice, not automatic. A bounce for another reason (missing pages) is
+treated the same under the flag, so check the worklist before using it.
+
 Original observation, before that change: `page_looks_defective()`'s
 heuristics (tuned against LaTeX-typeset math lecture notes) flag a real,
 substantial fraction of pages in every one of the 4 real papers tested
