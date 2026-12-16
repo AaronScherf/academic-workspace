@@ -105,7 +105,7 @@ A message that mentions `AFC` (automatic function calling) comes from Google's P
 python -m core.indexer.index_search rebuild --course garden_design
 ```
 
-`rebuild` may report `updated: 1` even when that card failed again with another 503. If `chunk` or the search then finds nothing, wait a few minutes and run `rebuild` once more.
+If the `rebuild` summary shows `'failed': 1`, the card could not be created; wait a few minutes and run `rebuild` again.
 
 ## Project templates
 
