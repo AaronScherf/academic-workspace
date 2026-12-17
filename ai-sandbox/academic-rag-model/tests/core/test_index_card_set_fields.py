@@ -38,7 +38,7 @@ class TestSetCardFields(unittest.TestCase):
             self.assertEqual(find_card_by_file_id(root, "f1")[1]["path"], "a.md")
 
     def test_identity_field_set_is_the_documented_one(self):
-        self.assertEqual(IDENTITY_FIELDS, {"openalex_id", "doi", "openalex_topics", "publication_year"})
+        self.assertEqual(IDENTITY_FIELDS, {"openalex_id", "doi", "openalex_topics", "publication_year", "publication_kind"})
 
 
 if __name__ == "__main__":
