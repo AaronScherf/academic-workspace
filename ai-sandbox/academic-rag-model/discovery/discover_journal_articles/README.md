@@ -95,6 +95,21 @@ marked `status="downloaded"` in the manifest and drop out of
 `needs_manual_downloads.md` automatically, so the list always reflects
 what you actually still need.
 
+**Identity for manual downloads (2026-12-16).** Reconciliation also links each converted paper to its list entry.
+Before this, it only marked the entry "downloaded", so a manually downloaded paper had no `<paper>.meta.json`
+sidecar and its index card never got a DOI, year or authors (38 of 49 papers in `voi-trial-design`). Now, for each
+converted paper with no sidecar, `manual_identity.stamp_manual_downloads` writes one from the list entry
+(`source_tier: manual_download`; an existing sidecar is never overwritten), and this command stamps the card from it
+under the corpus write lock. The link is stricter than the "downloaded" check: the entry's DOI or title must appear in
+the paper's first 6,000 characters (a paper that only cites another does not match) and exactly one entry may match.
+Ambiguous and unmatched papers are counted, never guessed. The same sidecar step runs whenever the worklist is
+regenerated (discover, fetch_dois, snowball), without touching the index. To backfill a folder without the audit:
+
+```powershell
+python -m discovery.discover_journal_articles.manual_identity --articles-dir <journal-articles> --plan
+python -m discovery.discover_journal_articles.manual_identity --articles-dir <journal-articles> --index-root <research>
+```
+
 Right after reconciling, this also runs a metadata/folder audit
 automatically (`audit_metadata.py`, requires `OPENALEX_CONTACT_EMAIL` --
 skipped with a warning if that's not set) -- re-checking every newly

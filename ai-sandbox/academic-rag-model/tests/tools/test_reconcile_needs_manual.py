@@ -154,6 +154,8 @@ class TestMainChainsAudit(unittest.TestCase):
                                              "--index-root", tmp]), \
                  patch.dict(os.environ, {"OPENALEX_CONTACT_EMAIL": "me@example.com"}), \
                  patch("tools.reconcile_needs_manual.load_dotenv_override"), \
+                 patch("tools.reconcile_needs_manual.stamp_manual_downloads", return_value={}), \
+                 patch("core.env.corpus_write_lock.corpus_write_lock"), \
                  patch("tools.reconcile_needs_manual.audit_metadata.audit") as mock_audit:
                 mock_audit.return_value = {
                     "audited": 0, "folder_corrections": 0, "tag_syncs": 0, "flagged": 0, "skipped": 0,
@@ -169,9 +171,12 @@ class TestMainChainsAudit(unittest.TestCase):
     def test_main_skips_audit_and_still_succeeds_without_mailto(self):
         with tempfile.TemporaryDirectory() as tmp:
             env_without_mailto = {k: v for k, v in os.environ.items() if k != "OPENALEX_CONTACT_EMAIL"}
-            with patch.object(sys, "argv", ["reconcile_needs_manual", "--articles-dir", tmp]), \
+            with patch.object(sys, "argv", ["reconcile_needs_manual", "--articles-dir", tmp,
+                                             "--index-root", tmp]), \
                  patch.dict(os.environ, env_without_mailto, clear=True), \
                  patch("tools.reconcile_needs_manual.load_dotenv_override"), \
+                 patch("tools.reconcile_needs_manual.stamp_manual_downloads", return_value={}), \
+                 patch("core.env.corpus_write_lock.corpus_write_lock"), \
                  patch("tools.reconcile_needs_manual.audit_metadata.audit") as mock_audit:
                 import tools.reconcile_needs_manual as reconcile_needs_manual
                 reconcile_needs_manual.main()

@@ -31,6 +31,7 @@ from discovery.discover_journal_articles.manifest import load_manifest, manifest
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.text_match import (  # noqa: F401  (re-exported for callers and tests)
     find_converted_md_files, is_confirmed_downloaded, normalize)
+from discovery.discover_journal_articles.manual_identity import stamp_manual_downloads
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 
 _FRONTMATTER_RE = re.compile(r"^---\n.*?\n---\n", re.DOTALL)
@@ -69,7 +70,10 @@ def reconcile(articles_dir) -> dict:
 
     save_manifest(manifest_file, manifest)
     write_needs_manual_worklist(manifest, articles_dir)
-    return {"confirmed": confirmed, "still_pending": still_pending, "md_files_scanned": len(md_files)}
+    # Link each manual download to its list entry: sidecar next to the PDF (no index writes here; main() stamps cards).
+    identity = stamp_manual_downloads(articles_dir, manifest)
+    return {"confirmed": confirmed, "still_pending": still_pending, "md_files_scanned": len(md_files),
+            "identity": identity}
 
 
 def main():
@@ -81,6 +85,13 @@ def main():
     args = parser.parse_args()
 
     result = reconcile(args.articles_dir)
+    identity = result["identity"]
+    if Path(args.index_root).is_dir():  # stamp each paper's index card too, under the corpus write lock
+        from core.env.corpus_write_lock import corpus_write_lock
+
+        with corpus_write_lock([args.index_root], "manual download identity"):
+            identity = stamp_manual_downloads(args.articles_dir, load_manifest(manifest_path(args.articles_dir)),
+                                              index_root=args.index_root)
 
     print(f"Scanned {result['md_files_scanned']} converted .md file(s).\n")
     print(f"Confirmed downloaded ({len(result['confirmed'])}):")
@@ -89,6 +100,7 @@ def main():
     print(f"\nStill needs manual download ({len(result['still_pending'])}):")
     for key, title in result["still_pending"]:
         print(f"  - {title or key}")
+    print(f"\nManual-download identity: {identity}")
 
     load_dotenv_override()
     mailto = os.environ.get("OPENALEX_CONTACT_EMAIL")

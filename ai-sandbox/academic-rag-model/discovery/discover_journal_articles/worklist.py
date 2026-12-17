@@ -137,6 +137,12 @@ def write_needs_manual_worklist(manifest: dict, articles_dir) -> Path:
         "u, the entry leaves this list on the next regeneration.",
     ]
     unconfirmed = _settle_marks(manifest, articles_dir)
+    try:  # sidecars only (no index writes); best effort, never blocks the worklist
+        from discovery.discover_journal_articles.manual_identity import stamp_manual_downloads
+
+        stamp_manual_downloads(articles_dir, manifest)
+    except Exception as err:
+        print(f"WARNING: manual-download identity step failed ({err}); the worklist is unaffected.")
     return _write_checkbox_worklist(manifest, articles_dir, "needs_manual_downloads.md", heading, "needs_manual",
                                     unconfirmed)
 
