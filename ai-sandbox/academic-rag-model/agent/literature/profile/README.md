@@ -16,8 +16,10 @@ python -m agent.literature.profile.cli classify collect --variant a             
 python -m agent.literature.profile.cli classify submit <run>
 python -m agent.literature.profile.cli classify collect --variant b             # second agent, different prompt
 python -m agent.literature.profile.cli classify submit <run>
-python -m agent.literature.profile.cli tag collect --kind intervention --level 1   # repeat for levels 2, 3
+python -m agent.literature.profile.cli tag collect --kind intervention --level 1   # repeat for levels 2, 3, 4 (the 3ie trees have four levels)
 python -m agent.literature.profile.cli tag submit <run>                            # and for --kind outcome
+# Levels 1-2 can show our own definitions where 3ie gives none: add --definitions <file.yaml>
+#   (definitions: {intervention: {term_id: text}, outcome: {...}}); levels 1-2 also use the permissive gate wording.
 python -m agent.literature.profile.cli summary [--profile agent/literature/profile/profiles/3ie_strict.yaml] [--json]
 python -m agent.literature.profile.cli queue
 python -m agent.literature.profile.cli refresh-discipline                          # recompute primary/secondary/fit, no run

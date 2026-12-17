@@ -6,9 +6,12 @@ shared task-card loop: `collect` writes private cards under `<index-root>/.agent
 Nothing here moves a file unless `folders apply` is given explicit approvals."""
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
+
+import yaml
 
 from agent.literature.profile import adjudicate, classify, evaluate, folders, metadata, reader, review, summary, tagging
 from agent.literature.profile.profiles import DEFAULT_DIR, load_profile
@@ -40,6 +43,17 @@ def _vocabs(args) -> dict:
     if missing:
         raise SystemExit(f"no {', '.join(missing)} vocabulary in {path}; pass --vocab-dir")
     return {k: loaded[k] for k in KINDS}
+
+
+def _synth_definitions(path) -> tuple[dict, str]:
+    """Our own level 1-2 summaries: {kind: {term_id: text}} plus a name and hash for provenance."""
+    raw = Path(path).read_bytes()
+    data = yaml.safe_load(raw.decode("utf-8")) or {}
+    defs = data.get("definitions") or {}
+    bad = [k for k in defs if k not in KINDS]
+    if bad:
+        raise SystemExit(f"{path}: definitions must be keyed by {', '.join(KINDS)}, not {bad}")
+    return defs, f"{Path(path).name}@{hashlib.sha256(raw).hexdigest()[:12]}"
 
 
 def _collect(args, command: str, stage_name: str, tasks: list, skipped: dict) -> int:
@@ -112,7 +126,8 @@ def _prior(cards: list[dict], kind: str, level: int) -> dict[str, list[str]]:
 
 def cmd_collect_tag(args) -> int:
     cards = _cards(args)
-    target = tagging.Target(args.index_root, _vocabs(args))
+    defs, source = _synth_definitions(args.definitions) if args.definitions else (None, "")
+    target = tagging.Target(args.index_root, _vocabs(args), defs, source)
     tasks, skipped = tagging.make_round_tasks(target, cards, args.kind, args.level, _prior(cards, args.kind, args.level),
                                               redo=args.redo)
     return _collect(args, "tag", tagging.STAGE, tasks, skipped)
@@ -376,6 +391,8 @@ def build_parser() -> argparse.ArgumentParser:
     tc = ts.add_parser("collect")
     tc.add_argument("--kind", choices=list(KINDS), required=True)
     tc.add_argument("--level", type=int, choices=[1, 2, 3, 4], required=True)
+    tc.add_argument("--definitions", default=None,
+                    help="YAML of our own level 1-2 definitions (definitions: {kind: {term_id: text}}); never replaces a 3ie one.")
     _add_run_options(tc)
     _add_submit_commands(ts)
 

@@ -19,7 +19,8 @@ from core.indexer.index_card import find_card_by_file_id
 from core.indexer.research_profile import RESEARCH_REPORT_TYPES, derive_applicability, set_research_profile
 
 STAGE = "tag"
-PROMPT_VERSION = "tag-v3"
+PROMPT_VERSION = "tag-v3"  # levels 3 and 4: the strict test
+GATE_PROMPT_VERSION = "tag-v4"  # levels 1 and 2: the permissive gate wording
 KINDS = ("intervention", "outcome")
 
 INSTRUCTIONS = """\
@@ -36,11 +37,29 @@ tags:
     locator: <page number the quote is on>
 An empty list (`tags: []`) is a valid answer."""
 
+GATE_INSTRUCTIONS = """\
+This round only decides where the next round looks; it does not decide what the paper evaluates. Choose every term
+whose area could plausibly contain a {kind} the paper evaluates, models or reports, and leave a term out only when you
+are confident nothing under it applies. A later round checks the specific terms strictly. The quote must still show that
+the paper deals with that area."""
+
+
+def prompt_version(level: int) -> str:
+    return GATE_PROMPT_VERSION if level <= 2 else PROMPT_VERSION
+
+
+def instructions_for(kind: str, level: int) -> str:
+    text = INSTRUCTIONS.format(kind=kind)
+    return text + "\n" + GATE_INSTRUCTIONS.format(kind=kind) if level <= 2 else text
+
 
 @dataclass
 class Target:
     index_root: str
     vocabs: dict  # {"intervention": Vocabulary, "outcome": Vocabulary}
+    # Our own summaries for terms 3ie gives no definition (levels 1 and 2). Never replaces a 3ie definition.
+    synth_definitions: dict | None = None
+    synth_source: str = ""  # name and hash of the file they came from, kept in provenance
 
 
 def depth(vocab: Vocabulary, term_id: str) -> int:
@@ -53,8 +72,9 @@ def _offered(vocab: Vocabulary, level: int, chosen: list[str]) -> list[str]:
     return [t.id for t in vocab.terms.values() if t.parent in chosen and depth(vocab, t.id) == level]
 
 
-def _listing(vocab: Vocabulary, ids: list[str]) -> str:
-    return "\n".join(f"- {i}: {vocab.terms[i].label}. {vocab.terms[i].definition}".rstrip() for i in ids)
+def _listing(vocab: Vocabulary, ids: list[str], synth: dict | None = None) -> str:
+    synth = synth or {}
+    return "\n".join(f"- {i}: {vocab.terms[i].label}. {vocab.terms[i].definition or synth.get(i, '')}".rstrip() for i in ids)
 
 
 def make_round_tasks(target: Target, cards: list[dict], kind: str, level: int, prior: dict[str, list[str]],
@@ -71,7 +91,7 @@ def make_round_tasks(target: Target, cards: list[dict], kind: str, level: int, p
             skipped[fid] = f"not a research document (report_type={report_type!r})"
             continue
         done = profile.get("provenance", {}).get(f"tag_{kind}_L{level}", {})
-        if done.get("prompt_version") == PROMPT_VERSION and not redo:
+        if done.get("prompt_version") == prompt_version(level) and not redo:
             skipped[fid] = "already tagged at this level with this prompt version"
             continue
         chosen = prior.get(fid, [])
@@ -95,13 +115,14 @@ def make_round_tasks(target: Target, cards: list[dict], kind: str, level: int, p
             skipped[fid] = f"too_long: {size} characters, over the {MAX_CARD_CHARS} limit for one card"
             continue
         context = "\n".join([f"Paper: {card.get('title') or fid}", f"file_id: {fid}",
-                             f"Choose {kind} terms from this list (level {level}):", _listing(vocab, offered)])
+                             f"Choose {kind} terms from this list (level {level}):", _listing(vocab, offered, (target.synth_definitions or {}).get(kind))])
+        extra = {"definitions": target.synth_source} if target.synth_source and level <= 2 else {}
         passages = [Passage(id=f"P{n}", source=card.get("title") or fid, ref=f"page {n}", text=text)
                     for n, text in sorted(pages.items())]
         tasks.append(Task(id=f"tag-{kind}-L{level}-{fid}", stage=STAGE,
                           subject={"file_id": fid, "kind": kind, "level": level, "offered": offered,
-                                   "prompt_version": PROMPT_VERSION},
-                          instructions=INSTRUCTIONS.format(kind=kind), context=context, passages=passages))
+                                   "prompt_version": prompt_version(level), **extra},
+                          instructions=instructions_for(kind, level), context=context, passages=passages))
     return tasks, skipped
 
 
@@ -143,7 +164,8 @@ def apply_result(target: Target, entry: dict, result: dict, provenance: dict) ->
     lists = {"intervention": profile.get("intervention_tags", []), "outcome": profile.get("outcome_tags", [])}
     lists[kind] = tags
     prov = dict(profile.get("provenance") or {})
-    prov[f"tag_{kind}_L{level}"] = {"prompt_version": PROMPT_VERSION, **provenance}
+    prov[f"tag_{kind}_L{level}"] = {"prompt_version": s.get("prompt_version", PROMPT_VERSION), **provenance,
+                                    **({"definitions": s["definitions"]} if s.get("definitions") else {})}
     set_research_profile(target.index_root, fid, {
         f"{kind}_tags": tags, "provenance": prov,
         "applicability": derive_applicability(lists["intervention"], lists["outcome"], assessed=True)})

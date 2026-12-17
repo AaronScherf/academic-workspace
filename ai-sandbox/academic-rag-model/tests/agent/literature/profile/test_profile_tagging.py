@@ -1,3 +1,4 @@
+import dataclasses
 import tempfile
 from pathlib import Path
 
@@ -222,3 +223,37 @@ def test_level4_card_lists_only_children_of_level3_choices():
         target = tagging.Target(index_root=str(root), vocabs={"intervention": vocab, "outcome": vocab})
         entry = _entry(target, _card(root), "intervention", 4, {"f1": [ids["c"]]})
         assert sorted(entry["subject"]["offered"]) == sorted([ids["d1"], ids["d2"]])
+
+
+def test_gate_wording_only_on_levels_1_and_2_and_versioned():
+    tmp, root, target, iids, _ = _setup()
+    with tmp:
+        e1 = tagging.make_round_tasks(target, [_card(root)], "intervention", 1, {})[0][0]
+        e2 = tagging.make_round_tasks(target, [_card(root)], "intervention", 2, {"f1": [iids["s1"]]})[0][0]
+        e3 = tagging.make_round_tasks(target, [_card(root)], "intervention", 3, {"f1": [iids["b1"]]})[0][0]
+        assert "leave a term out only when you" in e1.instructions and "leave a term out only when you" in e2.instructions
+        assert "leave a term out only when you" not in e3.instructions
+        assert (e1.subject["prompt_version"], e3.subject["prompt_version"]) == ("tag-v4", "tag-v3")
+
+
+def test_synthesized_definition_fills_a_blank_but_never_replaces_a_3ie_one():
+    tmp, root, target, iids, _ = _setup()
+    with tmp:
+        target.synth_definitions = {"intervention": {iids["s1"]: "OUR SUMMARY", iids["s2"]: "OTHER SUMMARY"}}
+        target.synth_source = "defs.yaml@abc"
+        task = tagging.make_round_tasks(target, [_card(root)], "intervention", 1, {})[0][0]
+        assert "first sector" in task.context and "OUR SUMMARY" not in task.context  # 3ie text wins
+        assert task.subject["definitions"] == "defs.yaml@abc"
+        iv = target.vocabs["intervention"]
+        iv.terms[iids["s1"]] = dataclasses.replace(iv.terms[iids["s1"]], definition="")
+        task = tagging.make_round_tasks(target, [_card(root)], "intervention", 1, {})[0][0]
+        assert "OUR SUMMARY" in task.context
+
+
+def test_applied_card_records_the_prompt_version_it_was_collected_with():
+    tmp, root, target, iids, _ = _setup()
+    with tmp:
+        entry = _entry(target, _card(root), "intervention", 4 - 3, None)
+        entry["subject"]["prompt_version"] = "tag-v3"
+        assert tagging.apply_result(target, entry, {"tags": []}, {}) is None
+        assert _card(root)["research_profile"]["provenance"]["tag_intervention_L1"]["prompt_version"] == "tag-v3"
