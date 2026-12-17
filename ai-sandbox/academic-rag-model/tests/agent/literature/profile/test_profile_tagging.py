@@ -205,3 +205,20 @@ def test_an_owner_decision_on_report_type_makes_a_note_taggable():
         review.record_decision(str(root), "f1", "report_type", "journal_article", "owner")
         tasks, skipped = tagging.make_round_tasks(target, [_card(root)], "intervention", 1, {})
         assert len(tasks) == 1 and not skipped
+
+
+def test_level4_card_lists_only_children_of_level3_choices():
+    tmp, root, _, _, _ = _setup()
+    with tmp:
+        ids = {k: f"intervention.{k}" for k in ("s", "b", "c", "d1", "d2", "c2", "d3")}
+        terms = {ids["s"]: Term(ids["s"], "S", definition="s"),
+                 ids["b"]: Term(ids["b"], "B", parent=ids["s"], definition="b"),
+                 ids["c"]: Term(ids["c"], "C", parent=ids["b"], definition="c"),
+                 ids["d1"]: Term(ids["d1"], "D1", parent=ids["c"], definition="d1"),
+                 ids["d2"]: Term(ids["d2"], "D2", parent=ids["c"], definition="d2"),
+                 ids["c2"]: Term(ids["c2"], "C2", parent=ids["b"], definition="c2"),
+                 ids["d3"]: Term(ids["d3"], "D3", parent=ids["c2"], definition="d3")}
+        vocab = Vocabulary("intervention", 1, "3ie", "test", terms)
+        target = tagging.Target(index_root=str(root), vocabs={"intervention": vocab, "outcome": vocab})
+        entry = _entry(target, _card(root), "intervention", 4, {"f1": [ids["c"]]})
+        assert sorted(entry["subject"]["offered"]) == sorted([ids["d1"], ids["d2"]])

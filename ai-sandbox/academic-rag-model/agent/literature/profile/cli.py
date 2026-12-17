@@ -375,7 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
     ts = t.add_subparsers(dest="action", required=True)
     tc = ts.add_parser("collect")
     tc.add_argument("--kind", choices=list(KINDS), required=True)
-    tc.add_argument("--level", type=int, choices=[1, 2, 3], required=True)
+    tc.add_argument("--level", type=int, choices=[1, 2, 3, 4], required=True)
     _add_run_options(tc)
     _add_submit_commands(ts)
 

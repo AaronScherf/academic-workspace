@@ -1,7 +1,8 @@
 """3ie intervention / outcome tagging by staged descent of the unmodified taxonomy (spec A, step 3).
 
 Round 1 offers the sectors, round 2 the children of the sectors chosen in round 1, round 3 the children of the
-branches chosen in round 2. Every tag needs a verbatim quote that the page text confirms. A leaf implies its
+branches chosen in round 2, and so on down the tree (the 3ie trees have four levels, so a full descent is four rounds;
+the CLI accepts levels 1 to 4). Every tag needs a verbatim quote that the page text confirms. A leaf implies its
 ancestors at read time; a branch-only tag never counts toward a leaf.
 """
 
