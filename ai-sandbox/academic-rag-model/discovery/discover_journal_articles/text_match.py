@@ -9,13 +9,16 @@ reconcile_needs_manual.py's own main() now calls into audit_metadata.py
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
 def normalize(text: str) -> str:
-    return _NON_ALNUM_RE.sub("", text.lower())
+    """Lower-case letters and digits only. NFKC first, so a ligature in converted text ("con\ufb02ict") still
+    matches the plain word."""
+    return _NON_ALNUM_RE.sub("", unicodedata.normalize("NFKC", text).lower())
 
 
 def find_converted_md_files(articles_dir) -> list[Path]:

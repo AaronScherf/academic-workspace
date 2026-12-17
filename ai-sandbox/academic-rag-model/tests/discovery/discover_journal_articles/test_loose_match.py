@@ -50,6 +50,32 @@ class TestIdentify(unittest.TestCase):
         self.assertIsNone(work)
         self.assertIsNotNone(proposal)
 
+    def test_a_ligature_in_the_converted_text_does_not_block_a_match(self):
+        title = "Conditional cash transfers, civil conflict and insurgent influence: Experimental evidence"
+        text = "---\n---\n\n# Conditional cash transfers, civil con\ufb02ict and insurgent in\ufb02uence: Experimental evidence\n\nBenjamin Crost, J. Felter."
+        work, _, _ = loose_match.identify(text, "m@x", lambda d, m: None, lambda t, m: _work(title=title, authors=("Benjamin Crost",)))
+        self.assertIsNotNone(work)
+
+    def test_an_unrelated_title_search_hit_is_not_even_proposed(self):
+        junk = _work(title="Multimaterial fabrication of microrobots at the limit of manufacturing twins", authors=("Q",))
+        work, proposal, why = loose_match.identify("---\n---\n\nA scanned page with no printed identifier at all.",
+                                                   "m@x", lambda d, m: None, lambda t, m: junk)
+        self.assertEqual((work, proposal), (None, None))
+        self.assertIn("nothing that resembles", why)
+
+    def test_a_running_header_is_skipped_and_a_later_title_line_is_tried(self):
+        text = f"---\n---\n\n<!-- page 1 -->\n\n\ufffd . Journal of Health Economics 18 1999 341\ufffd364\n\n# {TITLE}\n\nAda Smith."
+        asked = []
+        def by_title(t, m):
+            asked.append(t)
+            return _work() if t == TITLE else None
+        work, _, _ = loose_match.identify(text, "m@x", lambda d, m: None, by_title)
+        self.assertIsNotNone(work)
+        self.assertEqual(asked, [TITLE])
+
+    def test_a_long_proposal_title_is_cut_for_the_ledger(self):
+        self.assertEqual(len(loose_match.proposal_summary(_work(title="x" * 500))["title"]), 200)
+
     def test_nothing_found_gives_a_reason_and_no_proposal(self):
         work, proposal, why = loose_match.identify("---\n---\n\nshort", "m@x", lambda d, m: None, lambda t, m: None)
         self.assertEqual((work, proposal), (None, None))

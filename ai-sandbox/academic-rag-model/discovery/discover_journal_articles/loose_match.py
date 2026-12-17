@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
@@ -52,8 +53,13 @@ def open_items(articles_dir) -> dict[str, dict]:
     return {rel: e for rel, e in load_ledger(articles_dir).items() if not e.get("choice")}
 
 
+def _fold(text: str) -> str:
+    """NFKC, so a ligature in the converted text ("con\ufb02ict") compares equal to the registry's "conflict"."""
+    return unicodedata.normalize("NFKC", text)
+
+
 def head_text(md_text: str) -> str:
-    return _FRONTMATTER_RE.sub("", md_text.replace("\r\n", "\n"), count=1)[:HEAD_CHARS]
+    return _fold(_FRONTMATTER_RE.sub("", md_text.replace("\r\n", "\n"), count=1))[:HEAD_CHARS]
 
 
 def printed_dois(head: str) -> list[str]:
@@ -66,22 +72,41 @@ def printed_dois(head: str) -> list[str]:
     return found
 
 
-def title_guess(head: str) -> str | None:
-    """The first Markdown heading, else the first non-empty line, of the opening (the converter puts the title there)."""
+def title_guesses(head: str, limit: int = 3) -> list[str]:
+    """Up to `limit` candidate title lines from the opening, in order: long enough, at least four words, no
+    unreadable characters, mostly letters (a running header such as "J. Health Econ. 18 1999 341-364" is not one)."""
+    out: list[str] = []
     for line in head.splitlines():
         line = line.strip().lstrip("#").strip()
-        if len(line) >= _MIN_TITLE_CHARS and len(line) <= 300:
-            return line
-    return None
+        letters = sum(c.isalpha() for c in line)
+        if (_MIN_TITLE_CHARS <= len(line) <= 300 and len(line.split()) >= 4 and "\ufffd" not in line
+                and letters >= 0.6 * len(line) and not line.lower().startswith(("page ", "<!--", "abstract"))):
+            out.append(line)
+            if len(out) == limit:
+                break
+    return out
+
+
+def title_guess(head: str) -> str | None:
+    guesses = title_guesses(head, 1)
+    return guesses[0] if guesses else None
 
 
 def verifies(work: Work, head: str) -> bool:
     """The registry's title is in the paper's opening and, when it lists authors, one surname is too."""
-    normalized_head = normalize(head)
-    if not work.title or len(work.title) < _MIN_TITLE_CHARS or normalize(work.title) not in normalized_head:
+    normalized_head = normalize(_fold(head))
+    title = _fold(work.title or "")
+    if len(title) < _MIN_TITLE_CHARS or normalize(title) not in normalized_head:
         return False
-    surnames = [a.split()[-1] for a in work.authors if a and a.split()]
+    surnames = [_fold(a).split()[-1] for a in work.authors if a and a.split()]
     return not surnames or any(normalize(s) in normalized_head for s in surnames)
+
+
+def _similar(a: str, b: str) -> bool:
+    """At least half the words of the shorter title appear in the other (a proposal must look like the paper)."""
+    words = lambda t: set(re.findall(r"[a-z0-9]{3,}", _fold(t).lower()))
+    wa, wb = words(a), words(b)
+    return bool(wa and wb) and len(wa & wb) / min(len(wa), len(wb)) >= 0.5
 
 
 def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title,
@@ -97,13 +122,15 @@ def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve
         if verifies(work, head):
             return work, None, f"DOI {doi} printed in the text; registry title and an author are in the opening"
         proposal, reason = proposal or work, f"DOI {doi} is printed, but the registry record does not match the opening"
-    title = title_guess(head)
-    if title:
+    for title in title_guesses(head):
         work = resolve_title(title, mailto)
         if work is not None:
             if verifies(work, head):
                 return work, None, "title search; registry title and an author are in the opening"
-            proposal, reason = proposal or work, "title search found a different or unconfirmed paper"
+            if _similar(title, work.title or ""):
+                proposal, reason = proposal or work, "title search found a similar but unconfirmed paper"
+            elif proposal is None:
+                reason = f'title search for "{title[:80]}" found nothing that resembles this paper'
         elif proposal is None:
             reason = f'no OpenAlex record for the title "{title[:80]}"'
     return None, proposal, reason
@@ -112,7 +139,7 @@ def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve
 def proposal_summary(work: Work | None) -> dict | None:
     if work is None:
         return None
-    return {"title": work.title, "year": work.year, "doi": work.doi, "openalex_id": work.openalex_id,
+    return {"title": (work.title or "")[:200], "year": work.year, "doi": work.doi, "openalex_id": work.openalex_id,
             "authors": work.authors[:4]}
 
 
