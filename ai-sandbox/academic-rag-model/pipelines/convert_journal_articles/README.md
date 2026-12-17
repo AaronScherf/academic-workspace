@@ -196,6 +196,14 @@ PDF, the pages keep the PDF's own extracted text (no API calls) and the transcri
 or messy-export PDFs, and it is an operator choice, not automatic. A bounce for another reason (missing pages) is
 treated the same under the flag, so check the worklist before using it.
 
+**Index cards stuck at `needs_indexing` (2026-12-16).** When card generation fails (for example the Gemini call is
+blocked from a sandbox), the transcript is still written and its card stays a stub. `--submit` skips papers that
+already have a transcript and `index_search rebuild --file` only accepts the `academic_notes/<course>/` layout, so
+neither retries these. `python -m pipelines.convert_journal_articles.reindex --index-root <research> --plan` lists
+them with no API calls; without `--plan` (and with `--use-paid-key`) it makes one generation call per card under the
+corpus write lock, replacing only the stub (DOI and other identity fields stay), saving after each card, and
+leaving a failed card's stub in place. `--max-paid` (default 25) refuses a larger run before any call.
+
 Original observation, before that change: `page_looks_defective()`'s
 heuristics (tuned against LaTeX-typeset math lecture notes) flag a real,
 substantial fraction of pages in every one of the 4 real papers tested
