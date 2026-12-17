@@ -334,7 +334,7 @@ class TestAudit(unittest.TestCase):
             self.assertEqual(result["audited"], 0)
 
     @patch("tools.audit_metadata.resolve_work_by_doi")
-    def test_folder_mismatch_moves_files_and_counts_correction(self, mock_resolve):
+    def test_topic_policy_moves_files_and_counts_correction(self, mock_resolve):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             stem = "10-1-abc"
@@ -349,12 +349,86 @@ class TestAudit(unittest.TestCase):
                                               title="A Real Paper", authors=[], year=2024, abstract=None,
                                               concepts=["Sociology"])
 
-            result = audit(tmp, str(tmp), "me@example.com", recheck_all=False)
+            result = audit(tmp, str(tmp), "me@example.com", recheck_all=False, folder_policy="topic")
 
             self.assertEqual(result["folder_corrections"], 1)
             self.assertTrue((tmp / "sociology" / f"{stem}.pdf").exists())
             updated = load_manifest(manifest_file)
             self.assertEqual(updated["10.1/abc"]["folder"], "sociology")
+
+
+class TestMixedFolderPolicy(unittest.TestCase):
+    """The corpus mixes topic folders and project folders; the audit must not force papers into either."""
+
+    def _paper(self, tmp, folder, doi="10.1/abc", **meta):
+        stem = doi.replace("/", "-").replace(".", "-")
+        _write_pdf_and_md(tmp / folder, stem, "---\ntags: []\n---\n\nA Real Paper. DOI: " + doi + ".")
+        manifest = load_manifest(manifest_path(tmp))
+        record_outcome(manifest, doi, "fetched", folder=folder, metadata={"title": "A Real Paper", **meta})
+        save_manifest(manifest_path(tmp), manifest)
+        return stem
+
+    def _resolve(self, mock_resolve, concept="Sociology"):
+        from discovery.discover_journal_articles.discovery import Work
+        mock_resolve.return_value = Work(openalex_id="https://openalex.org/W1", doi="10.1/abc", title="A Real Paper",
+                                         authors=[], year=2024, abstract=None, concepts=[concept])
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_default_audit_suggests_but_moves_nothing(self, mock_resolve):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stem = self._paper(tmp, "grasp")
+            self._resolve(mock_resolve)
+            result = audit(tmp, str(tmp), "me@example.com")
+            self.assertEqual(result["folder_corrections"], 0)
+            self.assertEqual(result["folder_suggestions"], 1)
+            self.assertTrue((tmp / "grasp" / f"{stem}.pdf").exists())
+            entry = load_manifest(manifest_path(tmp))["10.1/abc"]
+            self.assertEqual(entry["folder"], "grasp")
+            self.assertEqual(entry["folder_suggestion"], "sociology")
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_project_folder_paper_stays_even_under_the_topic_policy(self, mock_resolve):
+        for how in ("list", "entry"):
+            with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                stem = self._paper(tmp, "abca-benefit-cost", **({"folder_kind": "project"} if how == "entry" else {}))
+                if how == "list":
+                    (tmp / ".discovery").mkdir(exist_ok=True)
+                    (tmp / ".discovery" / "project_folders.json").write_text('["abca-benefit-cost"]', encoding="utf-8")
+                self._resolve(mock_resolve)
+                result = audit(tmp, str(tmp), "me@example.com", folder_policy="topic")
+                self.assertEqual((result["folder_corrections"], result["folder_suggestions"]), (0, 0))
+                self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
+                self.assertNotIn("folder_suggestion", load_manifest(manifest_path(tmp))["10.1/abc"])
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_move_paper_moves_one_paper_into_a_chosen_folder(self, mock_resolve):
+        from tools.audit_metadata import move_paper
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stem = self._paper(tmp, "economics")
+            move_paper(tmp, str(tmp), "10.1/abc", "ABCA Benefit Cost")
+            self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
+            self.assertFalse((tmp / "economics" / f"{stem}.pdf").exists())
+            self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["folder"], "abca-benefit-cost")
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_a_stale_manifest_folder_does_not_hide_a_project_folder(self, mock_resolve):
+        # A hand-downloaded paper: the manifest still says the topic folder, the file sits in the project folder.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stem = "10-1-abc"
+            _write_pdf_and_md(tmp / "abca-benefit-cost", stem, "---\ntags: []\n---\n\nA Real Paper. DOI: 10.1/abc.")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "10.1/abc", "downloaded", folder="economics", metadata={
+                "title": "A Real Paper", "matched_md_path": str(tmp / "abca-benefit-cost" / "processed_outputs" / f"{stem}.md")})
+            save_manifest(manifest_path(tmp), manifest)
+            (tmp / ".discovery" / "project_folders.json").write_text('["abca-benefit-cost"]', encoding="utf-8")
+            self._resolve(mock_resolve)
+            result = audit(tmp, str(tmp), "me@example.com", folder_policy="topic")
+            self.assertEqual((result["folder_corrections"], result["folder_suggestions"]), (0, 0))
+            self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
 
 
 if __name__ == "__main__":

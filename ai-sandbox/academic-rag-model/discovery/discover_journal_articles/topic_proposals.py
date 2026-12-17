@@ -16,6 +16,7 @@ from pathlib import Path
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.discovery import Topic
 from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
+from discovery.discover_journal_articles.manifest import is_pinned, load_project_folders
 from discovery.discover_journal_articles.topic_routing import propose_folder, sanitize_topic_name
 
 _ACTIVE_STATUSES = frozenset({"fetched", "downloaded"})
@@ -47,6 +48,7 @@ def build_proposals_ledger(manifest: dict, articles_dir, counts: dict | None = N
     skipped_no_topics (sidecar has no stored Topics yet) -- so --build
     can report "N skipped (reason)" instead of a bare entry count."""
     articles_dir = Path(articles_dir)
+    project_folders = load_project_folders(articles_dir)
     entries = []
     for key, manifest_entry in manifest.items():
         if manifest_entry.get("status") not in _ACTIVE_STATUSES:
@@ -57,6 +59,10 @@ def build_proposals_ledger(manifest: dict, articles_dir, counts: dict | None = N
         if not folder:
             if counts is not None:
                 counts["skipped_no_folder"] += 1
+            continue
+        if is_pinned(manifest_entry, folder, project_folders):  # a project folder is the owner's choice
+            if counts is not None:
+                counts["skipped_pinned"] = counts.get("skipped_pinned", 0) + 1
             continue
         sidecar = _sidecar_path_for(articles_dir / folder, key)
         if not sidecar.exists():

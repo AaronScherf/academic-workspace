@@ -8,8 +8,10 @@ run is only ever fetched once.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.discovery import Work
@@ -35,8 +37,87 @@ def manifest_key(work: Work) -> str:
     return work.doi or work.openalex_id
 
 
+_TRACKING_PARAM_RE = re.compile(r"^(utm_.*|ref|fbclid|gclid)$", re.IGNORECASE)
+_DOI_KEY_RE = re.compile(r"^10\.\S+/")
+_NON_JOURNAL_KINDS = frozenset({"report", "evaluation", "web_page"})
+
+
+def is_doi_key(key: str) -> bool:
+    return bool(_DOI_KEY_RE.match(key))
+
+
+def canonical_url(url: str) -> str:
+    """One spelling per document URL, so the same report reached two ways dedups: https, lower-case host without
+    `www.`, no fragment, no tracking parameters, no trailing slash."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.lower()
+    host = host[4:] if host.startswith("www.") else host
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not _TRACKING_PARAM_RE.match(k)])
+    path = parts.path.rstrip("/")
+    return urlunsplit(("https", host, path, query, ""))
+
+
+def entry_kind(key: str, entry: dict) -> str:
+    """The entry's kind, derived for entries recorded before `kind` existed: a DOI or OpenAlex key is a journal
+    article unless OpenAlex typed it otherwise; any other key is a web page."""
+    if entry.get("kind"):
+        return entry["kind"]
+    if is_doi_key(key) or key.startswith("https://openalex.org/"):
+        return "working_paper" if entry.get("work_type") in ("preprint", "report") else "journal_article"
+    return "web_page"
+
+
+def is_journal_like(key: str, entry: dict) -> bool:
+    """False for reports, evaluations and web pages: registry identity checks do not apply to them."""
+    return entry_kind(key, entry) not in _NON_JOURNAL_KINDS
+
+
+def _doc_id_pair(issuer: str | None, doc_id: str | None) -> tuple[str, str] | None:
+    if issuer and doc_id:
+        return issuer.strip().lower(), doc_id.strip().lower()
+    return None
+
+
+def find_existing(manifest: dict, key: str, issuer: str | None = None, doc_id: str | None = None) -> str | None:
+    """The manifest key already holding this document, or None. Matches the key itself, any entry's `aliases`, or
+    the (issuer, issuer_doc_id) pair, so one report reached by two URLs is one entry."""
+    if key in manifest:
+        return key
+    wanted = _doc_id_pair(issuer, doc_id)
+    for existing_key, entry in manifest.items():
+        if key in (entry.get("aliases") or []):
+            return existing_key
+        if wanted and _doc_id_pair(entry.get("issuer"), entry.get("issuer_doc_id")) == wanted:
+            return existing_key
+    return None
+
+
+def add_alias(manifest: dict, existing_key: str, alias: str) -> None:
+    entry = manifest[existing_key]
+    aliases = entry.setdefault("aliases", [])
+    if alias != existing_key and alias not in aliases:
+        aliases.append(alias)
+
+
+def project_folders_path(articles_dir) -> Path:
+    return Path(articles_dir) / ".discovery" / "project_folders.json"
+
+
+def load_project_folders(articles_dir) -> set[str]:
+    """Folder names the owner keeps as project folders (a JSON list). Audits never move a paper out of one."""
+    path = project_folders_path(articles_dir)
+    if not path.exists():
+        return set()
+    with open(path, "r", encoding="utf-8") as f:
+        return set(json.load(f))
+
+
+def is_pinned(entry: dict, current_folder: str | None, project_folders: set[str]) -> bool:
+    return entry.get("folder_kind") == "project" or (current_folder or entry.get("folder")) in project_folders
+
+
 def is_seen(manifest: dict, key: str) -> bool:
-    return key in manifest
+    return find_existing(manifest, key) is not None
 
 
 def record_outcome(

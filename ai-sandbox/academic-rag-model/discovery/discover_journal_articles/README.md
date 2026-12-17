@@ -243,6 +243,28 @@ run. With `--dry-run` the check runs and the report prints, but nothing is
 written. This checks identity only (author, year and title), not whether a
 paper supports a claim.
 
+## Route 5: Documents without a DOI (reports, evaluations, web pages)
+
+    python -m discovery.discover_journal_articles.add_sources --list items.json --folder abca-benefit-cost --project
+
+A list reader, not a crawler: it searches and downloads nothing. Each item (`title` and `url` required; optional
+`kind`, `issuer`, `issuer_doc_id`, `doi`, `authors`, `year`, `folder`, `access_note`) becomes a `needs_manual` entry
+on `needs_manual_downloads.md`, labelled `No DOI - <kind> - <issuer> <document number>`. Its key is the DOI if it has
+one, else the canonical URL; a document already known by key, `aliases` or (issuer, document number) is not
+duplicated, the new URL is added as an alias. `[x]` / `[u]` marks work as for any row, and an `[x]` is confirmed when
+the converted text prints the document number. Reports are never run through the registry identity check and are never
+verified journal articles. OpenAlex works with no DOI were already listed; they now carry the same label.
+
+## Folders: topic and project folders mix
+
+Papers may sit in topic folders (`economics/`) or project folders (`abca-benefit-cost/`). The audit never forces
+either. By default it only records `folder_suggestion` on a manifest entry when a paper's folder differs from its top
+OpenAlex topic. To reorganize, ask for it: `python -m tools.audit_metadata --reorganize topic` moves unpinned papers to
+their topic folder; `--move KEY FOLDER` moves one paper anywhere. A paper is pinned (never suggested, never moved by
+`--reorganize`, left out of topic-folder proposals) when its folder is listed in `.discovery/project_folders.json`
+(a JSON list of folder names) or its entry has `folder_kind: "project"`. `fetch_dois --folder X --project` and
+`add_sources --project` set that.
+
 ## Requirements
 
 - **Python packages** — Project requirements.

@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from discovery.discover_journal_articles.manifest import manifest_path, save_manifest
+from discovery.discover_journal_articles.manifest import entry_kind, is_doi_key, manifest_path, save_manifest
 from discovery.discover_journal_articles.text_match import find_converted_md_files, is_confirmed_downloaded
 
 _CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[.*?\]\((\S+)\)")
@@ -25,6 +25,23 @@ def _link_for(key: str, entry: dict) -> str:
     if key.startswith("http"):
         return key
     return f"https://doi.org/{key}"
+
+
+def _identity_lines(key: str, entry: dict) -> list[str]:
+    """Which kind of source a row is. A row with no DOI, or that is not a journal article, says so, with its issuer
+    and document number when known, so a mixed list shows what each link is."""
+    kind = entry_kind(key, entry)
+    no_doi = not is_doi_key(key)
+    if not no_doi and kind == "journal_article":
+        return []
+    parts = (["No DOI"] if no_doi else []) + [kind.replace("_", " ")]
+    issuer = " ".join(p for p in (entry.get("issuer"), entry.get("issuer_doc_id")) if p)
+    if issuer:
+        parts.append(issuer)
+    lines = ["  - " + " \u00b7 ".join(parts)]
+    if entry.get("access_note"):
+        lines.append(f"  - Access: {entry['access_note']}")
+    return lines
 
 
 def _read_checked_links(path: Path) -> set[str]:
@@ -73,7 +90,8 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
         elif mark == "x":
             if md_files is None:
                 md_files = find_converted_md_files(articles_dir)
-            match = is_confirmed_downloaded(None if key.startswith("http") else key, entry.get("title", ""), md_files)
+            match = is_confirmed_downloaded(None if key.startswith("http") else key, entry.get("title", ""), md_files,
+                                            (entry.get("issuer_doc_id") or "",))
             if match:
                 entry["status"] = "downloaded"
                 entry["matched_md_path"] = str(match)
@@ -105,6 +123,7 @@ def _write_checkbox_worklist(
         folder = entry.get("folder")
         checkbox = "x" if link in previously_checked else " "
         lines.append(f"- [{checkbox}] [{title}]({link})")
+        lines.extend(_identity_lines(key, entry))
         if link in unconfirmed_links:
             lines.append("  - Ticked, but not found in converted papers yet")
         if folder:

@@ -8,6 +8,14 @@ flagged in docs/status/2026-09-01-journal-discovery-status.md point 6:
 revisited, and reconcile_needs_manual.py's folder/content preview was
 read-only. Design: docs/superpowers/specs/2026-09-02-metadata-folder-audit-design.md.
 
+Folder policy. The corpus mixes topic folders (economics/) and project folders (abca-benefit-cost/), and neither
+is "correct", so by default the audit never moves a paper. A mismatch between a paper's folder and its top OpenAlex
+topic is recorded as `folder_suggestion` on its manifest entry and counted. Moving is opt-in:
+    python -m tools.audit_metadata --reorganize topic     # move unpinned papers to their topic folder
+    python -m tools.audit_metadata --move KEY FOLDER      # move one paper anywhere (e.g. into a project folder)
+Papers in a folder listed in .discovery/project_folders.json, or with `folder_kind: "project"`, are pinned: never
+suggested or moved by --reorganize.
+
 Two ways to run this: automatically, chained onto the end of
 reconcile_needs_manual.py's own run (the normal way this runs day to
 day); or standalone for a forced full re-audit:
@@ -26,7 +34,9 @@ from core.env.gemini_utils import load_dotenv_override
 from reference_checker.checker import DOI as _DOI_RE, check, clean_identifier, strict_tier
 from discovery.discover_journal_articles.discovery import resolve_work_by_doi
 from discovery.discover_journal_articles.reference_gate import make_client
-from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
+from discovery.discover_journal_articles.manifest import (
+    is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, save_manifest,
+)
 from discovery.discover_journal_articles.text_match import normalize
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_metadata_audit_flags_worklist
@@ -233,14 +243,34 @@ def apply_tag_sync(md_path: Path, tags: list[str]) -> None:
     md_path.write_text(new_frontmatter + content[match.end():], encoding="utf-8")
 
 
-def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, client=None) -> dict:
+def move_paper(articles_dir, index_root, key: str, new_folder: str) -> tuple[Path, Path]:
+    """Moves one converted paper (PDF, sidecar, output, card) to `new_folder` and records it in the manifest.
+    The explicit way to reorganize by project or by topic; nothing else moves a paper by default."""
+    manifest_file = manifest_path(articles_dir)
+    manifest = load_manifest(manifest_file)
+    entry = manifest[key]
+    pdf_path, md_path = resolve_paper_paths(articles_dir, key, entry)
+    if pdf_path is None or md_path is None or not md_path.exists():
+        raise FileNotFoundError(f"{key}: converted .md not found, nothing to move")
+    new_folder = sanitize_topic_name(new_folder)
+    moved = apply_folder_correction(articles_dir, index_root, entry, pdf_path, md_path, new_folder)
+    entry.pop("folder_suggestion", None)
+    save_manifest(manifest_file, manifest)
+    return moved
+
+
+def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, client=None,
+          folder_policy: str = "report") -> dict:
     """`client` (a reference_checker RegistryClient) switches on the registry identity check; without it no
-    registry is contacted."""
+    registry is contacted. `folder_policy`: "report" (default) records a topic-folder mismatch as
+    `folder_suggestion` and moves nothing; "topic" moves unpinned papers to their topic folder."""
+    project_folders = load_project_folders(articles_dir)
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
     targets = select_audit_targets(manifest, recheck_all)
 
-    counts = {"audited": 0, "folder_corrections": 0, "tag_syncs": 0, "flagged": 0, "skipped": 0}
+    counts = {"audited": 0, "folder_corrections": 0, "folder_suggestions": 0, "tag_syncs": 0, "flagged": 0,
+              "skipped": 0}
 
     for key, entry in targets:
         pdf_path, md_path = resolve_paper_paths(articles_dir, key, entry)
@@ -251,16 +281,27 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
             continue
 
         try:
-            folder_result = check_folder(key, entry, mailto)
+            # The folder the files are really in (a hand-downloaded paper's manifest folder can be stale).
+            on_disk_folder = pdf_path.parent.name
+            if is_pinned(entry, on_disk_folder, project_folders):
+                entry.pop("folder_suggestion", None)
+                folder_result = {"error": None, "mismatch": False}
+            else:
+                folder_result = check_folder(key, {**entry, "folder": on_disk_folder}, mailto)
             if folder_result["error"]:
                 print(f"  [warn] {label}: folder check skipped ({folder_result['error']})")
-            elif folder_result["mismatch"]:
-                old_folder = entry.get("folder")
+            elif folder_result["mismatch"] and folder_policy == "topic":
                 pdf_path, md_path = apply_folder_correction(
                     articles_dir, index_root, entry, pdf_path, md_path, folder_result["new_folder"],
                 )
-                print(f"  [folder] {label}: {old_folder} -> {folder_result['new_folder']}")
+                entry.pop("folder_suggestion", None)
+                print(f"  [folder] {label}: {on_disk_folder} -> {folder_result['new_folder']}")
                 counts["folder_corrections"] += 1
+            elif folder_result["mismatch"]:
+                entry["folder_suggestion"] = folder_result["new_folder"]
+                counts["folder_suggestions"] += 1
+            else:
+                entry.pop("folder_suggestion", None)
         except Exception as exc:
             # Broad on purpose: a failure anywhere in apply_folder_correction
             # (a file-move permission error, or move_card() failing after
@@ -281,7 +322,7 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
 
         text = md_path.read_text(encoding="utf-8", errors="ignore")
         flags = [f for f in (check_title(entry, text), check_authors(entry, text)) if f]
-        if not key.startswith("http"):
+        if not key.startswith("http") and is_journal_like(key, entry):
             if client is not None:
                 title, authors, year = _stored_metadata(entry, pdf_path)
                 detail = registry_identity_flag(key, authors, year, title, client)
@@ -312,6 +353,11 @@ def main():
     parser.add_argument("--articles-dir", default=str(default_articles_dir))
     parser.add_argument("--index-root", default=str(default_index_root))
     parser.add_argument("--recheck-all", action="store_true")
+    parser.add_argument("--reorganize", choices=["topic"],
+                        help="Move unpinned papers whose folder differs from their top topic into the topic folder. "
+                             "Without this the audit only records a folder_suggestion.")
+    parser.add_argument("--move", nargs=2, metavar=("KEY", "FOLDER"),
+                        help="Move one converted paper (manifest key) into FOLDER, then exit.")
     args = parser.parse_args()
 
     load_dotenv_override()
@@ -320,9 +366,16 @@ def main():
         print("ERROR: OPENALEX_CONTACT_EMAIL must be set in .env (required by OpenAlex).")
         return
 
-    result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all, client=make_client())
+    if args.move:
+        _, new_md = move_paper(args.articles_dir, args.index_root, *args.move)
+        print(f"Moved {args.move[0]} -> {new_md.parent.parent}")
+        return
+
+    result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all, client=make_client(),
+                   folder_policy="topic" if args.reorganize == "topic" else "report")
     print(f"\nAudited {result['audited']} paper(s): "
           f"{result['folder_corrections']} folder correction(s), "
+          f"{result['folder_suggestions']} folder suggestion(s), "
           f"{result['tag_syncs']} tag sync(s), {result['flagged']} flagged, "
           f"{result['skipped']} skipped.")
 

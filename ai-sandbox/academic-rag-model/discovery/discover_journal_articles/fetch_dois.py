@@ -141,16 +141,19 @@ def run(args: argparse.Namespace) -> list[dict]:
         key = manifest_key(work)
         folder = _target_folder(args, work)
         rec["folder"] = folder.name
+        pinned = bool(getattr(args, "project", False) and getattr(args, "folder", None))
         result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
         if result.status == "fetched":
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, work, None, result.tier)
-            record_outcome(manifest, key, "fetched", folder=folder.name)
+            record_outcome(manifest, key, "fetched", folder=folder.name,
+                           metadata={"folder_kind": "project"} if pinned else None)
             rec["outcome"], rec["tier"] = "fetched", result.tier
         else:
             record_outcome(manifest, key, "needs_manual", folder=folder.name, metadata={
                 "title": work.title, "authors": work.authors, "year": work.year, "doi_url": doi_url(work),
+                **({"folder_kind": "project"} if pinned else {}),
             })
             rec["outcome"] = "needs_manual"
         save_manifest(manifest_file, manifest)  # per DOI: an interrupted run keeps what it fetched
@@ -195,6 +198,8 @@ def main():
     parser.add_argument("--doi", action="append", default=[], help="A DOI to fetch (repeatable).")
     parser.add_argument("--doi-file", help="Text file: one DOI per line, `#` starts a comment.")
     parser.add_argument("--folder", help="Save every paper in this folder under the articles dir (default: topic routing).")
+    parser.add_argument("--project", action="store_true",
+                        help="With --folder: treat it as a project folder (audits leave its papers where they are).")
     parser.add_argument("--dry-run", action="store_true",
                         help="Resolve each DOI in OpenAlex and report open-access status; download and write nothing.")
     parser.add_argument("--check-references", action="store_true",

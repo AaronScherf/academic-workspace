@@ -1,0 +1,96 @@
+"""
+add_sources.py
+Route 5: record documents you name that are not (or may not be) journal articles with a DOI: evaluation reports,
+World Bank ICRs, GAO reports, policy pages. python -m discovery.discover_journal_articles.add_sources --list items.json
+
+This is a list reader, not a crawler: nothing is searched or downloaded. Each item becomes a `needs_manual` entry,
+so it appears on needs_manual_downloads.md labelled "No DOI", with its kind, issuer and document number, and the
+owner saves the file into the listed folder by hand (as DECfinder and similar sites require). Entries use the same
+manifest as every other route; the key is the item's DOI when it has one, else the canonical URL
+(manifest.canonical_url). A document already known by its key, an alias, or its (issuer, document number) pair is not
+duplicated: a new URL for it is added to `aliases`.
+
+items.json is a list of objects: {"title", "url", "kind", "issuer", "issuer_doc_id", "doi", "authors", "year",
+"folder", "access_note"}. Only `title` and `url` are required. `kind` is one of KINDS (default `report`).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from discovery.discover_journal_articles.atomic_io import write_json_atomic
+from discovery.discover_journal_articles.manifest import (
+    add_alias,
+    canonical_url,
+    find_existing,
+    load_manifest,
+    load_project_folders,
+    manifest_path,
+    project_folders_path,
+    record_outcome,
+    save_manifest,
+)
+from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
+from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
+
+KINDS = ("journal_article", "working_paper", "report", "evaluation", "web_page")
+
+
+def add_sources(items: list[dict], articles_dir, folder: str | None = None, project: bool = False) -> list[dict]:
+    """Records each item; returns one {"title", "key", "outcome"} per item. `folder` is the default for items that
+    name none. `project=True` marks the entries `folder_kind: "project"` and lists their folders in
+    project_folders.json so audits leave them where they are."""
+    manifest_file = manifest_path(articles_dir)
+    manifest = load_manifest(manifest_file)
+    results: list[dict] = []
+    project_dirs: set[str] = set()
+    for item in items:
+        title, url = (item.get("title") or "").strip(), (item.get("url") or "").strip()
+        kind = item.get("kind") or "report"
+        if not title or not url or kind not in KINDS:
+            results.append({"title": title or "(no title)", "key": None, "outcome": "rejected"})
+            continue
+        canonical = canonical_url(url)
+        key = item["doi"].strip().lower() if item.get("doi") else canonical
+        existing = find_existing(manifest, key, item.get("issuer"), item.get("issuer_doc_id"))
+        if existing is None and key != canonical:
+            existing = find_existing(manifest, canonical)
+        if existing is not None:
+            add_alias(manifest, existing, canonical)
+            results.append({"title": title, "key": existing, "outcome": "already_seen"})
+            continue
+        folder_name = sanitize_topic_name(item.get("folder") or folder) if (item.get("folder") or folder) else None
+        metadata = {
+            "title": title, "authors": item.get("authors") or [], "year": item.get("year"), "doi_url": canonical,
+            "url": canonical, "kind": kind,
+            **{k: item[k] for k in ("issuer", "issuer_doc_id", "access_note") if item.get(k)},
+        }
+        if project and folder_name:
+            metadata["folder_kind"] = "project"
+            project_dirs.add(folder_name)
+        record_outcome(manifest, key, "needs_manual", folder=folder_name, metadata=metadata)
+        results.append({"title": title, "key": key, "outcome": "needs_manual"})
+    save_manifest(manifest_file, manifest)
+    if project_dirs:
+        write_json_atomic(project_folders_path(articles_dir), sorted(load_project_folders(articles_dir) | project_dirs))
+    write_needs_manual_worklist(manifest, articles_dir)
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Record named non-journal documents on the needs-manual worklist.")
+    parser.add_argument("--list", required=True, help="JSON file: a list of item objects (see the module docstring).")
+    parser.add_argument("--folder", help="Default folder for items that name none.")
+    parser.add_argument("--project", action="store_true",
+                        help="Treat the folders as project folders: audits and topic proposals leave them alone.")
+    default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
+    parser.add_argument("--articles-dir", default=str(default_articles_dir))
+    args = parser.parse_args()
+    items = json.loads(Path(args.list).read_text(encoding="utf-8"))
+    for r in add_sources(items, args.articles_dir, args.folder, args.project):
+        print(f"{r['outcome']:14} {r['title']}")
+
+
+if __name__ == "__main__":
+    main()
