@@ -19,6 +19,7 @@ import argparse
 import json
 from pathlib import Path
 
+from core.indexer.index_card import PUBLICATION_KINDS
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.manifest import (
     add_alias,
@@ -34,7 +35,7 @@ from discovery.discover_journal_articles.manifest import (
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 
-KINDS = ("journal_article", "working_paper", "report", "evaluation", "web_page")
+KINDS = PUBLICATION_KINDS
 
 
 def add_sources(items: list[dict], articles_dir, folder: str | None = None, project: bool = False) -> list[dict]:

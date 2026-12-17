@@ -131,7 +131,7 @@ def _already_transcribed(pdf_path: str) -> bool:
 def _eligible_pdfs(pdf_paths: list[str], max_pages: int, index_root: str | None = None) -> list[str]:
     """PDFs to convert. One over `max_pages` that is not transcribed yet is a book or monograph until the owner
     says otherwise: it is recorded as an open item (when `index_root` is given) and skipped; an owner choice of
-    `article` lets it through and `leave` skips it quietly."""
+    `article` or `report` lets it through and `leave` skips it quietly."""
     keep = []
     for pdf_path in pdf_paths:
         page_count = _page_count(pdf_path)
@@ -144,11 +144,11 @@ def _eligible_pdfs(pdf_paths: list[str], max_pages: int, index_root: str | None 
         else:
             rel = os.path.relpath(pdf_path, index_root).replace(os.sep, "/")
             choice = oversize.register(index_root, rel, page_count).get("choice")
-            if choice == "article":
+            if choice in oversize.TRANSCRIBE_CHOICES:
                 keep.append(pdf_path)
             elif choice is None:
                 print(f"OVERSIZE: {rel} has {page_count} pages (over {max_pages}), likely a book, not a paper. "
-                      f"Skipped until the owner decides: transcribe as an article, leave untranscribed, or move "
+                      f"Skipped until the owner decides: transcribe as an article or a report, leave untranscribed, or move "
                       f"to {oversize.OVERSIZE_DIR}/ (review Artifact; see oversize.py).")
     return keep
 

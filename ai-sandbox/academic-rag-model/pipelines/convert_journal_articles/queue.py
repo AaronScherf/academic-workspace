@@ -38,7 +38,7 @@ def build(articles_dir: str, index_root: str, pdf_paths: list[str], page_count) 
             out["unreadable"].append(row)
         elif choice in ("leave", "move"):
             continue
-        elif pages > oversize.THRESHOLD and choice != "article":
+        elif pages > oversize.THRESHOLD and choice not in oversize.TRANSCRIBE_CHOICES:
             out["waiting"].append(row)
         elif pages > oversize.THRESHOLD:
             out["ready_long"].append(row)

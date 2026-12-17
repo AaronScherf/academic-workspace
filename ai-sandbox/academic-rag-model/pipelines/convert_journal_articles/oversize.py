@@ -5,6 +5,8 @@ open item, the owner decides on a review Artifact, and `apply_decisions` carries
 
 - `article`: transcribe it and treat it like a paper (the pipeline lets it through from then on).
 - `leave`: keep the PDF where it is, do not transcribe it, and stop warning about it.
+- `report`: transcribe it as a report or evaluation (a long document that is not a paper) and mark its card
+  `publication_kind: report`, so a search can include or exclude it. Otherwise handled like `article`.
 - `move`: move the PDF (and its .meta.json) to `<base>/oversize_PDF/`, out of every topic folder.
 
 The ledger is `<index_root>/.index/oversize_review/decisions.json`, keyed by the PDF's path relative to the index root.
@@ -18,7 +20,8 @@ from pathlib import Path
 
 THRESHOLD = 100
 OVERSIZE_DIR = "oversize_PDF"
-CHOICES = ("article", "leave", "move")
+CHOICES = ("article", "report", "leave", "move")
+TRANSCRIBE_CHOICES = ("article", "report")  # choices that let an oversize PDF through to transcription
 
 
 def ledger_path(index_root: str) -> str:

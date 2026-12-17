@@ -84,3 +84,12 @@ class TestAttachIdentity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPublicationKind(unittest.TestCase):
+    def test_a_sidecar_kind_is_carried_to_the_card_and_an_unknown_one_is_dropped(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(identity_fields(_paper(root, {**SIDECAR, "kind": "evaluation"}))["publication_kind"],
+                             "evaluation")
+        with tempfile.TemporaryDirectory() as root:
+            self.assertNotIn("publication_kind", identity_fields(_paper(root, {**SIDECAR, "kind": "blog"})))

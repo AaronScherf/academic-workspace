@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from core.indexer.index_card import compute_file_id, set_card_fields
+import os
+
+from core.indexer.index_card import PUBLICATION_KINDS, compute_file_id, set_card_fields
 
 
 def _sidecar(pdf_path) -> Path:
@@ -26,6 +28,7 @@ def identity_fields(pdf_path) -> dict | None:
     fields = {
         "openalex_id": data.get("openalex_id"), "doi": data.get("doi"),
         "publication_year": data.get("year"), "openalex_topics": topics or None,
+        "publication_kind": data.get("kind") if data.get("kind") in PUBLICATION_KINDS else None,
     }
     fields = {k: v for k, v in fields.items() if v is not None}
     return fields or None
@@ -33,7 +36,13 @@ def identity_fields(pdf_path) -> dict | None:
 
 def attach_identity(pdf_path, index_root) -> bool:
     """Stamps the sidecar's identity onto this PDF's index card. False when there is no sidecar or no card yet."""
-    fields = identity_fields(pdf_path)
+    fields = identity_fields(pdf_path) or {}
+    if "publication_kind" not in fields:
+        from pipelines.convert_journal_articles import oversize
+
+        rel = os.path.relpath(str(pdf_path), str(index_root)).replace(os.sep, "/")
+        if oversize.choice_for(str(index_root), rel) == "report":  # the owner called this long PDF a report
+            fields["publication_kind"] = "report"
     if not fields:
         return False
     return set_card_fields(str(index_root), compute_file_id(str(pdf_path)), fields)

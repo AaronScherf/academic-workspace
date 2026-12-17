@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
-from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+from discovery.discover_journal_articles.manifest import entry_kind, load_manifest, manifest_path
 from discovery.discover_journal_articles.text_match import find_converted_md_files, normalize
 
 HEADER_CHARS = 6000
@@ -63,6 +63,8 @@ def sidecar_data(key: str, entry: dict) -> dict:
         "title": entry.get("title"), "authors": entry.get("authors") or [], "year": entry.get("year"),
         "doi": _doi_of(key, entry), "openalex_id": entry.get("openalex_id"), "concepts": [], "topics": [],
         "source_tier": SOURCE_TIER, "relevance_score": None, "page_count": None,
+        "kind": entry_kind(key, entry),
+        **{k: entry[k] for k in ("issuer", "issuer_doc_id", "url") if entry.get(k)},
     }
 
 

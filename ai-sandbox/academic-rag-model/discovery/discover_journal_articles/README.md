@@ -267,6 +267,12 @@ files it under its topic folder (`misc` when it has none). A paper is pinned (ne
 (a JSON list of folder names) or its entry has `folder_kind: "project"`. `fetch_dois --folder X --project` and
 `add_sources --project` set that.
 
+**Loose papers.** Every audit also writes `loose_papers.md` listing PDFs no manifest entry claims (dropped in by hand):
+"not transcribed yet" (convert, then reconcile) and "transcribed, no list entry" (the audit cannot file or check it
+without one). The audit never guesses an identity for them. Long reports: choose `report` on the oversize review to
+transcribe them and mark their card `publication_kind: report`; `index_search query --publication-kind report`
+(or `journal_article`, ...) filters search by kind.
+
 ## Requirements
 
 - **Python packages** — Project requirements.

@@ -34,6 +34,7 @@ from core.env.inputs import require_input
 from core.env.gemini_utils import get_gemini_client, load_dotenv_override
 from core.indexer.chunk_index import chunk, load_chunks
 from core.indexer.index_card import (
+    PUBLICATION_KINDS,
     TEXTBOOK_CONTENT_SAMPLE_CHARS,
     EMBEDDING_DIMENSIONALITY,
     EMBEDDING_MODEL,
@@ -106,10 +107,15 @@ def _candidate_courses(
     return [(root, c) for _, root, c in scored[:DEFAULT_COURSE_CANDIDATES]]
 
 
+def _publication_kind(card: dict) -> str | None:
+    """The card's publication_kind; a journal_article card without one is a journal article."""
+    return card.get("publication_kind") or ("journal_article" if card.get("doc_type") == "journal_article" else None)
+
+
 def search(
     roots: list[str], query: str, client, course: str | None = None, top_k: int = 5,
     doc_type: str | None = None, has_solutions: bool | None = None, max_level: str | None = None,
-    include_subsets: bool = False,
+    include_subsets: bool = False, publication_kind: str | None = None,
 ) -> list[SearchResult]:
     query_embedding = _embed_query(query, client)
     candidate_courses = _candidate_courses(roots, query_embedding, course)
@@ -134,6 +140,8 @@ def search(
             if doc_type is not None and card.get("doc_type") != doc_type:
                 continue
             if has_solutions is not None and card.get("has_solutions") != has_solutions:
+                continue
+            if publication_kind is not None and _publication_kind(card) != publication_kind:
                 continue
             if max_level is not None:
                 card_level = card.get("level")
@@ -197,7 +205,7 @@ def _render_citation(chunk: dict) -> str:
 def search_passages(
     roots: list[str], query: str, client, course: str | None = None,
     top_k: int = 5, file_top_k: int = 5, doc_type: str | None = None,
-    include_subsets: bool = False,
+    include_subsets: bool = False, publication_kind: str | None = None,
 ) -> list[PassageResult]:
     """Three-stage funnel (spec §6): reuses search() for the file-level
     pass (100% of the existing course-then-file filtering, not
@@ -210,7 +218,7 @@ def search_passages(
     vs "textbook" -- see problem_gen/generator.py's two-pool retrieval,
     docs/superpowers/specs/2026-09-03-problem-generation-design.md §3)."""
     file_results = search(roots, query, client, course=course, top_k=file_top_k, doc_type=doc_type,
-                          include_subsets=include_subsets)
+                          include_subsets=include_subsets, publication_kind=publication_kind)
     if not file_results:
         return []
 
@@ -1226,6 +1234,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     query.add_argument("--course", default=None)
     query.add_argument("--top-k", type=int, default=5)
     query.add_argument("--doc-type", default=None)
+    query.add_argument("--publication-kind", default=None, choices=list(PUBLICATION_KINDS),
+                       help="Only documents of this kind (a journal_article card with no kind counts as journal_article).")
     query.add_argument("--has-solutions", type=_bool_arg, default=None)
     query.add_argument("--max-level", default=None, choices=list(KNOWN_LEVELS))
     query.add_argument("--passages", action="store_true",
@@ -1383,14 +1393,14 @@ def main() -> None:
     if args.command == "query":
         if args.passages:
             results = search_passages(roots, args.query, client, course=args.course, top_k=args.top_k,
-                                      include_subsets=args.include_subsets)
+                                      include_subsets=args.include_subsets, publication_kind=args.publication_kind)
             for r in results:
                 print(f"{r.score:.3f}  [{r.root}:{r.course}]  {r.path}  ({r.citation})\n    {r.text[:200]}")
         else:
             results = search(
                 roots, args.query, client, course=args.course, top_k=args.top_k,
                 doc_type=args.doc_type, has_solutions=args.has_solutions, max_level=args.max_level,
-                include_subsets=args.include_subsets,
+                include_subsets=args.include_subsets, publication_kind=args.publication_kind,
             )
             for r in results:
                 print(f"{r.score:.3f}  [{r.root}:{r.course}/{r.doc_type}]  {r.path}\n    {r.reason}")

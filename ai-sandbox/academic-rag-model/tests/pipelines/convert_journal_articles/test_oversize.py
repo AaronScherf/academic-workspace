@@ -131,3 +131,37 @@ def test_queue_flags_a_transcript_that_is_missing_pages():
         assert q["ready"] == [{"path": "a/paper.pdf", "pages": 5, "incomplete": "transcript has 2 of 5 pages"}]
         assert "transcript has 2 of 5 pages" in queue.render(q)
         assert queue.build(arts, root, [paper], lambda p: 2)["ready"] == []
+
+
+def test_report_choice_lets_a_long_pdf_through_and_marks_its_card():
+    from core.indexer.index_card import compute_file_id, find_card_by_file_id, save_shard
+    from pipelines.convert_journal_articles.identity import attach_identity
+    from pipelines.convert_journal_articles import queue
+
+    with tempfile.TemporaryDirectory() as root:
+        icr = _pdf(root, "journal-articles/abca/icr.pdf")
+        _eligible(root, [icr], {"icr.pdf": 180})
+        assert oversize.apply_decisions(root, {"journal-articles/abca/icr.pdf": "report"}) == {
+            "journal-articles/abca/icr.pdf": "report"}
+        assert _eligible(root, [icr], {"icr.pdf": 180}) == [icr]
+        assert oversize.open_items(root) == {}
+        built = queue.build(os.path.join(root, "journal-articles"), root, [icr], lambda p: 180)
+        assert [r["path"] for r in built["ready_long"]] == ["abca/icr.pdf"] and not built["waiting"]
+
+        # No sidecar at all: the card still gets the kind from the owner's decision.
+        save_shard(root, "research", [{"file_id": compute_file_id(icr), "path": "x.md", "course": "research"}])
+        assert attach_identity(icr, root)
+        assert find_card_by_file_id(root, compute_file_id(icr))[1]["publication_kind"] == "report"
+
+
+def test_an_article_choice_does_not_mark_a_kind():
+    from core.indexer.index_card import compute_file_id, find_card_by_file_id, save_shard
+    from pipelines.convert_journal_articles.identity import attach_identity
+
+    with tempfile.TemporaryDirectory() as root:
+        pdf = _pdf(root, "journal-articles/a/review.pdf")
+        oversize.register(root, "journal-articles/a/review.pdf", 150)
+        oversize.apply_decisions(root, {"journal-articles/a/review.pdf": "article"})
+        save_shard(root, "research", [{"file_id": compute_file_id(pdf), "path": "x.md", "course": "research"}])
+        assert not attach_identity(pdf, root)  # nothing to stamp
+        assert "publication_kind" not in find_card_by_file_id(root, compute_file_id(pdf))[1]

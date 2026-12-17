@@ -1616,3 +1616,24 @@ class TestRebuildExcalidrawQuestionSidecar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPublicationKindFilter(unittest.TestCase):
+    def _search(self, **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            save_shard(tmp, "research", [
+                _card("paper", [1.0, 0.0], course="research", doc_type="journal_article"),
+                _card("icr", [1.0, 0.0], course="research", doc_type="journal_article", publication_kind="report"),
+                _card("book", [1.0, 0.0], course="research", doc_type="textbook"),
+            ])
+            recompute_course_entry(tmp, "research")
+            return {r.file_id for r in search([tmp], "q", client=_fake_query_client([1.0, 0.0]), **kw)}
+
+    def test_no_filter_returns_every_kind(self):
+        self.assertEqual(self._search(), {"paper", "icr", "book"})
+
+    def test_report_filter_returns_only_reports(self):
+        self.assertEqual(self._search(publication_kind="report"), {"icr"})
+
+    def test_a_journal_article_card_without_a_kind_counts_as_a_journal_article(self):
+        self.assertEqual(self._search(publication_kind="journal_article"), {"paper"})

@@ -95,7 +95,7 @@ class TestCheckAuthors(unittest.TestCase):
 from unittest.mock import patch
 
 from core.indexer.index_card import compute_file_id, load_courses, load_shard, save_shard
-from tools.audit_metadata import apply_folder_correction, check_folder
+from tools.audit_metadata import apply_folder_correction, check_folder, find_loose_papers
 
 
 def _fake_work(concepts):
@@ -460,6 +460,36 @@ class TestMixedFolderPolicy(unittest.TestCase):
             result = audit(tmp, str(tmp), "me@example.com", folder_policy="topic")
             self.assertEqual((result["folder_corrections"], result["folder_suggestions"]), (0, 0))
             self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
+
+
+class TestLoosePapers(unittest.TestCase):
+    def test_unclaimed_pdfs_are_reported_by_state_and_claimed_ones_are_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            _write_pdf_and_md(tmp / "business", "10-1-abc", "---\ntags: []\n---\n\nA Real Paper.")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "10.1/abc", "fetched", folder="business", metadata={"title": "A Real Paper"})
+            save_manifest(manifest_path(tmp), manifest)
+            _write_pdf_and_md(tmp / "economics", "dropped", "---\ntags: []\n---\n\nSomething.")   # transcribed
+            (tmp / "fresh.pdf").write_bytes(b"%PDF-1.4 fake")                                       # loose, new
+            (tmp / "oversize_PDF").mkdir()
+            (tmp / "oversize_PDF" / "book.pdf").write_bytes(b"%PDF-1.4 fake")                       # excluded folder
+
+            rows = {r["path"]: r for r in find_loose_papers(tmp, load_manifest(manifest_path(tmp)))}
+
+            self.assertEqual(set(rows), {"economics/dropped.pdf", "fresh.pdf"})
+            self.assertEqual(rows["economics/dropped.pdf"]["state"], "needs_categorizing")
+            self.assertEqual((rows["fresh.pdf"]["state"], rows["fresh.pdf"]["where"]), ("not_transcribed", "root"))
+
+    def test_audit_writes_the_report_and_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "fresh.pdf").write_bytes(b"%PDF-1.4 fake")
+            result = audit(tmp, str(tmp), "me@example.com")
+            self.assertEqual(result["loose_papers"], 1)
+            text = (tmp / "loose_papers.md").read_text(encoding="utf-8")
+            self.assertIn("`fresh.pdf` (root)", text)
+            self.assertIn("Not transcribed yet (1)", text)
 
 
 if __name__ == "__main__":
