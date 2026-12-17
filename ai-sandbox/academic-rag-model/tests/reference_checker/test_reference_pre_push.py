@@ -99,3 +99,9 @@ def test_main_reports_notes_outside_repository_root(repo, monkeypatch):
     monkeypatch.setattr(review, "gate", outside)
     monkeypatch.setattr(pre_push, "RegistryClient", lambda *a, **k: object())
     assert pre_push.main(["--repo", str(repo)], [f"refs/heads/main {head} refs/heads/main {ZERO}"]) == 2
+
+
+def test_pushed_notes_skips_generated_journal_worklists_but_not_other_markdown(repo):
+    head = commit(repo, {"journal-articles/needs_manual_downloads.md": "x", "journal-articles/sub/note.md": "y",
+                         "notes/n.md": "z"})
+    assert pre_push.pushed_notes(repo, [(head, ZERO)]) == ["journal-articles/sub/note.md", "notes/n.md"]

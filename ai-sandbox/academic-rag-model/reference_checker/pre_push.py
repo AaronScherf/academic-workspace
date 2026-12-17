@@ -46,6 +46,17 @@ def _known(repo: Path, sha: str) -> bool:
     return True
 
 
+GENERATED_WORKLIST_DIR = "journal-articles"
+
+
+def is_generated_worklist(path: str) -> bool:
+    """A Markdown file directly in journal-articles/ (needs_manual_downloads.md, the queues and candidate lists)
+    is written by the discovery pipeline from registry data: a worklist of papers to fetch, not a note that
+    cites literature in support of a claim, so the gate does not check it."""
+    parts = path.replace("\\", "/").split("/")
+    return len(parts) == 2 and parts[0] == GENERATED_WORKLIST_DIR
+
+
 def pushed_notes(repo: Path, updates: list[tuple[str, str]]) -> list[str]:
     """Markdown added or edited by commits not yet on any remote, excluding pure renames."""
     found: set[str] = set()
@@ -65,7 +76,7 @@ def pushed_notes(repo: Path, updates: list[tuple[str, str]]) -> list[str]:
                 path = fields[i]
                 i += 1
                 if (status in {"A", "M"} or status.startswith("R") and status != "R100") and (
-                        path.lower().endswith(".md")):
+                        path.lower().endswith(".md")) and not is_generated_worklist(path):
                     notes.add(path)
         found |= {path for path in notes if _in_tree(repo, local_sha, path)}
     return sorted(found)
