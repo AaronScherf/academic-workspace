@@ -267,11 +267,26 @@ files it under its topic folder (`misc` when it has none). A paper is pinned (ne
 (a JSON list of folder names) or its entry has `folder_kind: "project"`. `fetch_dois --folder X --project` and
 `add_sources --project` set that.
 
-**Loose papers.** Every audit also writes `loose_papers.md` listing PDFs no manifest entry claims (dropped in by hand):
-"not transcribed yet" (convert, then reconcile) and "transcribed, no list entry" (the audit cannot file or check it
-without one). The audit never guesses an identity for them. Long reports: choose `report` on the oversize review to
-transcribe them and mark their card `publication_kind: report`; `index_search query --publication-kind report`
-(or `journal_article`, ...) filters search by kind.
+**Project tags.** `projects: [slug]` on a sidecar, manifest entry and card (`research_profile.projects`) ties a paper
+to a project; a slug is an `independent-research/projects/` folder name (`evidence-map`, `transferability`, ...), the
+vocabulary the literature profile already uses, so `folders plan` leaves such a paper where it is. `fetch_dois
+--project SLUG`, `add_sources --project SLUG` and `audit_metadata --move FOLDER KEY... --project SLUG` set it (an unknown
+slug prints a warning with the known ones). A tagged paper is pinned: the audit never suggests or moves it, and a card
+tagged through `literature profile project <folder> <slug>` is pinned the same way.
+
+**Loose papers.** A PDF no manifest entry claims (dropped in by hand) is handled by every audit:
+1. Not transcribed yet: listed in `loose_papers.md`; convert it, and the next audit sees it.
+2. Transcribed: the audit reads the paper's own text. A DOI printed in the opening, or the title at the top, is looked
+   up in OpenAlex; only a record whose title and one author's surname both appear in the paper's opening is accepted
+   (`loose_match.py`). An accepted paper becomes a `downloaded` manifest entry (`matched_by: loose_audit`) with a
+   sidecar, is stamped on its card, and, if it sat in the root, is filed under its topic folder.
+3. Anything else is queued in `.discovery/loose_review.json` with the reason and any unconfirmed proposal, and shown in
+   `loose_papers.md`; it is never filed on a guess. The owner decides on a review page (`accept` the proposal,
+   `identify:<doi>`, or `leave`); `python -m tools.audit_metadata --loose-decisions decisions.json` applies the answers.
+   `--skip-loose-match` turns the lookups off (they send only a DOI or a title of a paper already on disk).
+
+Long reports: choose `report` on the oversize review to transcribe them and mark their card `publication_kind:
+report`; `index_search query --publication-kind report` (or `journal_article`, ...) filters search by kind.
 
 ## Requirements
 

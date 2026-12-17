@@ -34,7 +34,8 @@ from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
 from reference_checker.checker import DOI as _DOI_RE, check, clean_identifier, strict_tier
-from discovery.discover_journal_articles.discovery import resolve_work_by_doi
+from discovery.discover_journal_articles import loose_match
+from discovery.discover_journal_articles.discovery import resolve_work_by_doi, resolve_work_by_title
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.manifest import (
     is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, project_folders_path,
@@ -203,6 +204,8 @@ def apply_folder_correction(
 
     move_card(index_root, file_id, new_folder)
     entry["folder"] = new_folder
+    if entry.get("matched_md_path"):  # a downloaded entry finds its transcript through this path
+        entry["matched_md_path"] = str(new_md_path)
     return new_pdf_path, new_md_path
 
 
@@ -287,6 +290,8 @@ def find_loose_papers(articles_dir, manifest: dict) -> list[dict]:
 
 def write_loose_papers_report(articles_dir, rows: list[dict]) -> Path:
     path = Path(articles_dir) / "loose_papers.md"
+    ledger = loose_match.load_ledger(articles_dir)
+    rows = [r for r in rows if ledger.get(r["path"], {}).get("choice") != "leave"]
     todo = {"not_transcribed": [r for r in rows if r["state"] == "not_transcribed"],
             "needs_categorizing": [r for r in rows if r["state"] == "needs_categorizing"]}
     lines = ["# Loose papers", "",
@@ -295,10 +300,16 @@ def write_loose_papers_report(articles_dir, rows: list[dict]) -> Path:
               "Run `convert_journal_articles`, then `reconcile_needs_manual`; a paper matching a list entry is then",
               "claimed, and a paper in the folder root is filed under its topic. Papers in a folder keep that folder.", ""]
     lines += [f"- `{r['path']}` ({r['where']})" for r in todo["not_transcribed"]] or ["- (none)"]
-    lines += ["", f"## Transcribed, no list entry ({len(todo['needs_categorizing'])})", "",
-              "Nothing in the manifest identifies these, so the audit cannot file or check them. Add a list entry",
-              "(`add_sources` or `fetch_dois`) for the document, or leave it where it is.", ""]
-    lines += [f"- `{r['path']}` ({r['where']})" for r in todo["needs_categorizing"]] or ["- (none)"]
+    lines += ["", f"## Transcribed, needs your review ({len(todo['needs_categorizing'])})", "",
+              "The audit read each paper's own text and could not identify it with certainty. Each is queued for a",
+              "review (accept the proposal, name the DOI, or leave it); until then it is not filed or checked.", ""]
+    for r in todo["needs_categorizing"]:
+        item = ledger.get(r["path"], {})
+        prop = item.get("proposal")
+        guess = f" Proposal: \"{prop['title']}\" ({prop['year']}), DOI {prop['doi']}." if prop else ""
+        lines.append(f"- `{r['path']}` ({r['where']}): {item.get('reason', 'not examined (no contact email)')}.{guess}")
+    if not todo["needs_categorizing"]:
+        lines.append("- (none)")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
@@ -329,18 +340,50 @@ def move_paper(articles_dir, index_root, key: str, new_folder: str, project: str
     return moved
 
 
+def match_loose_papers(articles_dir, manifest: dict, mailto: str) -> dict:
+    """Adopts each transcribed loose paper the registry identifies from the paper's own text (loose_match.identify);
+    queues the rest for review. Mutates `manifest` (the caller saves it)."""
+    counts = {"loose_matched": 0, "loose_for_review": 0}
+    ledger = loose_match.load_ledger(articles_dir)
+    for row in find_loose_papers(articles_dir, manifest):
+        pdf = Path(articles_dir) / row["path"]
+        md = pdf.parent / "processed_outputs" / f"{pdf.stem}.md"
+        if row["state"] != "needs_categorizing" or ledger.get(row["path"], {}).get("choice"):
+            continue
+        try:
+            work, proposal, reason = loose_match.identify(
+                md.read_text(encoding="utf-8", errors="ignore"), mailto,
+                resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title)
+        except Exception as exc:  # a lookup failure must not stop the audit; the paper is retried next run
+            print(f"  [warn] loose paper {row['path']}: lookup failed ({exc}); will retry next run")
+            continue
+        if work is not None and loose_match.adopt(manifest, articles_dir, pdf, md, work, reason) is not None:
+            print(f"  [loose] {row['path']}: identified as {work.title!r} ({reason})")
+            counts["loose_matched"] += 1
+        else:
+            loose_match.register(articles_dir, row["path"], proposal or work,
+                                 reason if work is None else "that paper already has files in the corpus (a duplicate?)")
+            counts["loose_for_review"] += 1
+    return counts
+
+
 def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, client=None,
-          folder_policy: str = "report") -> dict:
+          folder_policy: str = "report", match_loose: bool = True) -> dict:
     """`client` (a reference_checker RegistryClient) switches on the registry identity check; without it no
     registry is contacted. `folder_policy`: "report" (default) records a topic-folder mismatch as
     `folder_suggestion` and moves nothing; "topic" moves unpinned papers to their topic folder."""
     project_folders = load_project_folders(articles_dir)
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
+    loose_counts = {"loose_matched": 0, "loose_for_review": 0}
+    if match_loose and mailto:
+        loose_counts = match_loose_papers(articles_dir, manifest, mailto)
+        if loose_counts["loose_matched"]:
+            save_manifest(manifest_file, manifest)
     targets = select_audit_targets(manifest, recheck_all)
 
     counts = {"audited": 0, "folder_corrections": 0, "folder_suggestions": 0, "tag_syncs": 0, "flagged": 0,
-              "skipped": 0}
+              "skipped": 0, **loose_counts}
 
     for key, entry in targets:
         pdf_path, md_path = resolve_paper_paths(articles_dir, key, entry)
@@ -387,6 +430,11 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
             print(f"  [error] {label}: folder correction failed ({exc}); will retry next run")
             counts["skipped"] += 1
             continue
+
+        if entry.get("matched_by") == "loose_audit" and not entry.get("identity_stamped"):
+            from pipelines.convert_journal_articles.identity import attach_identity
+
+            entry["identity_stamped"] = bool(attach_identity(pdf_path, index_root))
 
         tag_result = check_tag_sync(index_root, pdf_path, md_path)
         if not tag_result["found_card"]:
@@ -435,6 +483,11 @@ def main():
     parser.add_argument("--reorganize", choices=["topic"],
                         help="Move unpinned papers whose folder differs from their top topic into the topic folder. "
                              "Without this the audit only records a folder_suggestion.")
+    parser.add_argument("--skip-loose-match", action="store_true",
+                        help="Do not try to identify loose papers (no OpenAlex lookups for them).")
+    parser.add_argument("--loose-decisions", metavar="FILE",
+                        help="Apply owner decisions to loose papers, then exit: a JSON object {relative pdf path: "
+                             "\"accept\" | \"identify:<doi>\" | \"leave\"}.")
     parser.add_argument("--move", nargs="+", metavar=("FOLDER", "KEY"),
                         help="Move converted papers (manifest keys) into FOLDER, then exit: --move FOLDER KEY [KEY ...].")
     parser.add_argument("--project", metavar="SLUG",
@@ -446,6 +499,12 @@ def main():
     mailto = os.environ.get("OPENALEX_CONTACT_EMAIL")
     if not mailto:
         print("ERROR: OPENALEX_CONTACT_EMAIL must be set in .env (required by OpenAlex).")
+        return
+
+    if args.loose_decisions:
+        decisions = json.loads(Path(args.loose_decisions).read_text(encoding="utf-8"))
+        for rel, outcome in loose_match.apply_decisions(args.articles_dir, decisions, mailto).items():
+            print(f"{outcome:60} {rel}")
         return
 
     if args.move:
@@ -463,11 +522,12 @@ def main():
         return
 
     result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all, client=make_client(),
-                   folder_policy="topic" if args.reorganize == "topic" else "report")
+                   folder_policy="topic" if args.reorganize == "topic" else "report",
+                   match_loose=not args.skip_loose_match)
     print(f"\nAudited {result['audited']} paper(s): "
           f"{result['folder_corrections']} folder correction(s), "
           f"{result['folder_suggestions']} folder suggestion(s), {result['loose_papers']} loose paper(s) "
-          f"(see loose_papers.md), "
+          f"({result['loose_matched']} identified, {result['loose_for_review']} for review; see loose_papers.md), "
           f"{result['tag_syncs']} tag sync(s), {result['flagged']} flagged, "
           f"{result['skipped']} skipped.")
 

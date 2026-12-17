@@ -604,3 +604,14 @@ class TestAuditRegistryCheck(unittest.TestCase):
             mock_resolve.return_value = Work(openalex_id="W1", doi="10.1234/b", title=KENYA, authors=[], year=2020,
                                              abstract=None, concepts=["Business"])
             self.assertEqual(audit(tmp, str(tmp), "me@example.com")["flagged"], 0)
+
+
+class TestMatchedMdPathFollowsAMove(unittest.TestCase):
+    def test_a_moved_downloaded_paper_keeps_a_valid_transcript_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pdf, md = _write_pdf_and_md(tmp / "economics", "paper", "---\ntags: []\n---\n\nA Paper.")
+            entry = {"matched_md_path": str(md)}
+            _, new_md = apply_folder_correction(tmp, str(tmp), entry, pdf, md, "sociology")
+            self.assertEqual(entry["matched_md_path"], str(new_md))
+            self.assertTrue(Path(entry["matched_md_path"]).exists())
