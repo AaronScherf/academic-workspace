@@ -35,6 +35,7 @@ from discovery.discover_journal_articles.manifest import (
     save_manifest,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.projects import check_slug
 from discovery.discover_journal_articles.reference_gate import decide, make_client, write_reference_check_file
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder, sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
@@ -141,19 +142,20 @@ def run(args: argparse.Namespace) -> list[dict]:
         key = manifest_key(work)
         folder = _target_folder(args, work)
         rec["folder"] = folder.name
-        pinned = bool(getattr(args, "project", False) and getattr(args, "folder", None))
+        project = getattr(args, "project", None)
+        projects = [project] if project else None
         result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
         if result.status == "fetched":
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
-            write_sidecar(pdf_path, work, None, result.tier)
+            write_sidecar(pdf_path, work, None, result.tier, projects=projects)
             record_outcome(manifest, key, "fetched", folder=folder.name,
-                           metadata={"folder_kind": "project"} if pinned else None)
+                           metadata={"projects": projects} if projects else None)
             rec["outcome"], rec["tier"] = "fetched", result.tier
         else:
             record_outcome(manifest, key, "needs_manual", folder=folder.name, metadata={
                 "title": work.title, "authors": work.authors, "year": work.year, "doi_url": doi_url(work),
-                **({"folder_kind": "project"} if pinned else {}),
+                **({"projects": projects} if projects else {}),
             })
             rec["outcome"] = "needs_manual"
         save_manifest(manifest_file, manifest)  # per DOI: an interrupted run keeps what it fetched
@@ -198,8 +200,9 @@ def main():
     parser.add_argument("--doi", action="append", default=[], help="A DOI to fetch (repeatable).")
     parser.add_argument("--doi-file", help="Text file: one DOI per line, `#` starts a comment.")
     parser.add_argument("--folder", help="Save every paper in this folder under the articles dir (default: topic routing).")
-    parser.add_argument("--project", action="store_true",
-                        help="With --folder: treat it as a project folder (audits leave its papers where they are).")
+    parser.add_argument("--project", metavar="SLUG",
+                        help="Tag every paper with this project (an independent-research/projects folder name). "
+                             "Tagged papers are pinned: audits never move them.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Resolve each DOI in OpenAlex and report open-access status; download and write nothing.")
     parser.add_argument("--check-references", action="store_true",
@@ -221,6 +224,10 @@ def main():
         print("ERROR: OPENALEX_CONTACT_EMAIL must be set in .env (required by OpenAlex/Unpaywall).")
         sys.exit(1)
 
+    if args.project:
+        warning = check_slug(args.articles_dir, args.project)
+        if warning:
+            print(warning)
     results = run(args)
     check_file = Path(args.articles_dir) / ".discovery" / "reference_check.md"
     print(render_report(results, args.check_references, check_file if check_file.exists() else None))

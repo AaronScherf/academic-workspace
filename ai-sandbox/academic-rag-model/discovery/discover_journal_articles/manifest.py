@@ -113,7 +113,8 @@ def load_project_folders(articles_dir) -> set[str]:
 
 
 def is_pinned(entry: dict, current_folder: str | None, project_folders: set[str]) -> bool:
-    return entry.get("folder_kind") == "project" or (current_folder or entry.get("folder")) in project_folders
+    return (entry.get("folder_kind") == "project" or bool(entry.get("projects"))
+            or (current_folder or entry.get("folder")) in project_folders)
 
 
 def is_seen(manifest: dict, key: str) -> bool:

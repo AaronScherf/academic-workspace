@@ -12,9 +12,10 @@ Folder policy. The corpus mixes topic folders (economics/) and project folders (
 is "correct", so by default the audit never moves a paper. A mismatch between a paper's folder and its top OpenAlex
 topic is recorded as `folder_suggestion` on its manifest entry and counted. Moving is opt-in:
     python -m tools.audit_metadata --reorganize topic     # move unpinned papers to their topic folder
-    python -m tools.audit_metadata --move FOLDER KEY...   # move papers anywhere; add --project for a project folder
+    python -m tools.audit_metadata --move FOLDER KEY... [--project SLUG]   # move papers anywhere; tag them with a project
 A converted paper loose in the articles root (no folder) is always filed under its topic folder ("misc" when none).
-Papers in a folder listed in .discovery/project_folders.json, or with `folder_kind: "project"`, are pinned: never
+Papers in a folder listed in .discovery/project_folders.json, with `projects` on their manifest entry, or with
+`research_profile.projects` on their card (the literature profile's project tag), are pinned: never
 suggested or moved by --reorganize.
 
 Two ways to run this: automatically, chained onto the end of
@@ -40,6 +41,7 @@ from discovery.discover_journal_articles.manifest import (
     save_manifest,
 )
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
+from discovery.discover_journal_articles.projects import check_slug, merge_projects, tag_sidecar
 from discovery.discover_journal_articles.text_match import normalize
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_metadata_audit_flags_worklist
@@ -246,6 +248,12 @@ def apply_tag_sync(md_path: Path, tags: list[str]) -> None:
     md_path.write_text(new_frontmatter + content[match.end():], encoding="utf-8")
 
 
+def _card_has_projects(index_root, pdf_path) -> bool:
+    """True when the paper's card carries a project tag (set by the literature profile's `project` command)."""
+    found = find_card_by_file_id(index_root, compute_file_id(str(pdf_path)))
+    return bool(found and (found[1].get("research_profile") or {}).get("projects"))
+
+
 def known_pdf_paths(articles_dir, manifest: dict) -> set[Path]:
     """Resolved paths of every PDF a fetched or downloaded manifest entry accounts for."""
     known: set[Path] = set()
@@ -295,10 +303,11 @@ def write_loose_papers_report(articles_dir, rows: list[dict]) -> Path:
     return path
 
 
-def move_paper(articles_dir, index_root, key: str, new_folder: str, project: bool = False) -> tuple[Path, Path]:
+def move_paper(articles_dir, index_root, key: str, new_folder: str, project: str | None = None) -> tuple[Path, Path]:
     """Moves one converted paper (PDF, sidecar, output, card) to `new_folder` and records it in the manifest.
     The explicit way to reorganize by project or by topic; apart from filing a paper that has no folder, nothing
-    else moves a paper by default. `project=True` also pins the paper and lists the folder as a project folder."""
+    else moves a paper by default. `project` is a project slug: the paper is tagged with it (manifest, sidecar, card) and the folder is
+    listed as a project folder."""
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
     entry = manifest[key]
@@ -309,9 +318,14 @@ def move_paper(articles_dir, index_root, key: str, new_folder: str, project: boo
     moved = apply_folder_correction(articles_dir, index_root, entry, pdf_path, md_path, new_folder)
     entry.pop("folder_suggestion", None)
     if project:
-        entry["folder_kind"] = "project"
+        entry["projects"] = merge_projects(entry.get("projects"), [project])
         write_json_atomic(project_folders_path(articles_dir), sorted(load_project_folders(articles_dir) | {new_folder}))
+        tag_sidecar(moved[0], [project])
     save_manifest(manifest_file, manifest)
+    if project:  # after the manifest is saved: the card update is best effort
+        from pipelines.convert_journal_articles.identity import attach_identity
+
+        attach_identity(moved[0], index_root)
     return moved
 
 
@@ -341,7 +355,8 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
             on_disk_folder = pdf_path.parent.name
             # A paper loose in the articles root has no folder yet: that one the audit always files.
             unassigned = pdf_path.parent.resolve() == Path(articles_dir).resolve()
-            if is_pinned(entry, on_disk_folder, project_folders) and not unassigned:
+            pinned = is_pinned(entry, on_disk_folder, project_folders) or _card_has_projects(index_root, pdf_path)
+            if pinned and not unassigned:
                 entry.pop("folder_suggestion", None)
                 folder_result = {"error": None, "mismatch": False}
             else:
@@ -422,8 +437,9 @@ def main():
                              "Without this the audit only records a folder_suggestion.")
     parser.add_argument("--move", nargs="+", metavar=("FOLDER", "KEY"),
                         help="Move converted papers (manifest keys) into FOLDER, then exit: --move FOLDER KEY [KEY ...].")
-    parser.add_argument("--project", action="store_true",
-                        help="With --move: FOLDER is a project folder; list it in project_folders.json and pin the papers.")
+    parser.add_argument("--project", metavar="SLUG",
+                        help="With --move: tag the papers with this project (an independent-research/projects folder "
+                             "name), list FOLDER as a project folder, and pin them.")
     args = parser.parse_args()
 
     load_dotenv_override()
@@ -436,6 +452,8 @@ def main():
         if len(args.move) < 2:
             parser.error("--move needs a FOLDER and at least one KEY")
         folder, keys = args.move[0], args.move[1:]
+        if args.project and check_slug(args.articles_dir, args.project):
+            print(check_slug(args.articles_dir, args.project))
         for key in keys:
             try:
                 _, new_md = move_paper(args.articles_dir, args.index_root, key, folder, project=args.project)

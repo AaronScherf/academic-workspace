@@ -32,16 +32,17 @@ from discovery.discover_journal_articles.manifest import (
     record_outcome,
     save_manifest,
 )
+from discovery.discover_journal_articles.projects import check_slug
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 
 KINDS = PUBLICATION_KINDS
 
 
-def add_sources(items: list[dict], articles_dir, folder: str | None = None, project: bool = False) -> list[dict]:
+def add_sources(items: list[dict], articles_dir, folder: str | None = None, project: str | None = None) -> list[dict]:
     """Records each item; returns one {"title", "key", "outcome"} per item. `folder` is the default for items that
-    name none. `project=True` marks the entries `folder_kind: "project"` and lists their folders in
-    project_folders.json so audits leave them where they are."""
+    name none. `project` is a project slug: entries get `projects: [slug]` (pinned; carried to the sidecar and card),
+    and their folders are listed in project_folders.json so audits leave them where they are."""
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
     results: list[dict] = []
@@ -67,9 +68,10 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             "url": canonical, "kind": kind,
             **{k: item[k] for k in ("issuer", "issuer_doc_id", "access_note") if item.get(k)},
         }
-        if project and folder_name:
-            metadata["folder_kind"] = "project"
-            project_dirs.add(folder_name)
+        if project:
+            metadata["projects"] = [project]
+            if folder_name:
+                project_dirs.add(folder_name)
         record_outcome(manifest, key, "needs_manual", folder=folder_name, metadata=metadata)
         results.append({"title": title, "key": key, "outcome": "needs_manual"})
     save_manifest(manifest_file, manifest)
@@ -83,11 +85,14 @@ def main():
     parser = argparse.ArgumentParser(description="Record named non-journal documents on the needs-manual worklist.")
     parser.add_argument("--list", required=True, help="JSON file: a list of item objects (see the module docstring).")
     parser.add_argument("--folder", help="Default folder for items that name none.")
-    parser.add_argument("--project", action="store_true",
-                        help="Treat the folders as project folders: audits and topic proposals leave them alone.")
+    parser.add_argument("--project", metavar="SLUG",
+                        help="Tag the items with this project (an independent-research/projects folder name) and "
+                             "list their folders as project folders: audits and topic proposals leave them alone.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
     parser.add_argument("--articles-dir", default=str(default_articles_dir))
     args = parser.parse_args()
+    if args.project and check_slug(args.articles_dir, args.project):
+        print(check_slug(args.articles_dir, args.project))
     items = json.loads(Path(args.list).read_text(encoding="utf-8"))
     for r in add_sources(items, args.articles_dir, args.folder, args.project):
         print(f"{r['outcome']:14} {r['title']}")

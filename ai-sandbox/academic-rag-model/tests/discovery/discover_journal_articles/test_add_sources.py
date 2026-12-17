@@ -48,8 +48,8 @@ class TestMixedList(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             self._manifest_with_journal_and_openalex(tmp)
-            first = add_sources([GAO], tmp, project=True)
-            again = add_sources([{**GAO, "url": "https://gao.gov/other-landing-page"}, GAO], tmp, project=True)
+            first = add_sources([GAO], tmp, project="abca")
+            again = add_sources([{**GAO, "url": "https://gao.gov/other-landing-page"}, GAO], tmp, project="abca")
             self.assertEqual(first[0]["outcome"], "needs_manual")
             self.assertEqual([r["outcome"] for r in again], ["already_seen", "already_seen"])
             manifest = load_manifest(manifest_path(tmp))
@@ -67,9 +67,9 @@ class TestMixedList(unittest.TestCase):
     def test_project_flag_pins_and_lists_the_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            add_sources([GAO], tmp, project=True)
+            add_sources([GAO], tmp, project="abca")
             self.assertEqual(load_project_folders(tmp), {"abca-benefit-cost"})
-            self.assertEqual(load_manifest(manifest_path(tmp))["https://gao.gov/products/gao-21-140"]["folder_kind"], "project")
+            self.assertEqual(load_manifest(manifest_path(tmp))["https://gao.gov/products/gao-21-140"]["projects"], ["abca"])
 
     def test_bad_items_are_rejected_not_recorded(self):
         with tempfile.TemporaryDirectory() as tmp:

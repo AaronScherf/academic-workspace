@@ -93,3 +93,23 @@ class TestPublicationKind(unittest.TestCase):
                              "evaluation")
         with tempfile.TemporaryDirectory() as root:
             self.assertNotIn("publication_kind", identity_fields(_paper(root, {**SIDECAR, "kind": "blog"})))
+
+
+class TestProjectsOnCard(unittest.TestCase):
+    def test_sidecar_projects_are_added_to_the_card_profile_without_dropping_existing_ones(self):
+        with tempfile.TemporaryDirectory() as root:
+            pdf = _paper(root, {**SIDECAR, "projects": ["evidence-map", "transferability"]})
+            fid = compute_file_id(pdf)
+            save_shard(root, "economics", [{"file_id": fid, "path": "economics/a.md", "course": "economics",
+                                            "research_profile": {"projects": ["transferability", "old"]}}])
+            self.assertTrue(attach_identity(pdf, root))
+            profile = find_card_by_file_id(root, fid)[1]["research_profile"]
+            self.assertEqual(profile["projects"], ["transferability", "old", "evidence-map"])
+
+    def test_a_sidecar_with_only_projects_still_stamps_the_card(self):
+        with tempfile.TemporaryDirectory() as root:
+            pdf = _paper(root, {"title": "T", "projects": ["evidence-map"]})
+            fid = compute_file_id(pdf)
+            save_shard(root, "economics", [{"file_id": fid, "path": "economics/a.md", "course": "economics"}])
+            self.assertTrue(attach_identity(pdf, root))
+            self.assertEqual(find_card_by_file_id(root, fid)[1]["research_profile"]["projects"], ["evidence-map"])

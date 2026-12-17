@@ -17,7 +17,8 @@ def sidecar_path(pdf_path) -> Path:
     return Path(pdf_path).with_suffix(".meta.json")
 
 
-def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_tier: str | None) -> None:
+def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_tier: str | None,
+                  projects: list[str] | None = None) -> None:
     data = {
         "title": work.title,
         "authors": work.authors,
@@ -30,4 +31,6 @@ def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_ti
         "relevance_score": relevance_score,
         "page_count": work.page_count,
     }
+    if projects:
+        data["projects"] = list(projects)
     write_json_atomic(sidecar_path(pdf_path), data)

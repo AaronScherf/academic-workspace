@@ -409,11 +409,11 @@ class TestMixedFolderPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             stem = self._paper(tmp, "economics")
-            move_paper(tmp, str(tmp), "10.1/abc", "ABCA Benefit Cost", project=True)
+            move_paper(tmp, str(tmp), "10.1/abc", "ABCA Benefit Cost", project="abca")
             self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
             self.assertFalse((tmp / "economics" / f"{stem}.pdf").exists())
             self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["folder"], "abca-benefit-cost")
-            self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["folder_kind"], "project")
+            self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["projects"], ["abca"])
             self.assertEqual(json.loads((tmp / ".discovery" / "project_folders.json").read_text()), ["abca-benefit-cost"])
 
     @patch("tools.audit_metadata.resolve_work_by_doi")
@@ -460,6 +460,45 @@ class TestMixedFolderPolicy(unittest.TestCase):
             result = audit(tmp, str(tmp), "me@example.com", folder_policy="topic")
             self.assertEqual((result["folder_corrections"], result["folder_suggestions"]), (0, 0))
             self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
+
+
+class TestProjectTag(unittest.TestCase):
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_a_card_tagged_by_the_literature_profile_is_pinned(self, mock_resolve):
+        from core.indexer.index_card import compute_file_id, save_shard
+        from discovery.discover_journal_articles.discovery import Work
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pdf, md = _write_pdf_and_md(tmp / "grasp", "10-1-abc", "---\ntags: []\n---\n\nA Real Paper. DOI: 10.1/abc.")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "10.1/abc", "fetched", folder="grasp", metadata={"title": "A Real Paper"})
+            save_manifest(manifest_path(tmp), manifest)
+            save_shard(str(tmp), "grasp", [{"file_id": compute_file_id(str(pdf)), "path": "x.md", "course": "grasp",
+                                            "research_profile": {"projects": ["evidence-map"]}}])
+            mock_resolve.return_value = Work(openalex_id="W1", doi="10.1/abc", title="A Real Paper", authors=[],
+                                             year=2024, abstract=None, concepts=["Sociology"])
+            result = audit(tmp, str(tmp), "me@example.com", folder_policy="topic")
+            self.assertEqual((result["folder_corrections"], result["folder_suggestions"]), (0, 0))
+            self.assertTrue(pdf.exists())
+
+    def test_move_with_a_project_tags_manifest_sidecar_and_card(self):
+        from core.indexer.index_card import compute_file_id, find_card_by_file_id, save_shard
+        from tools.audit_metadata import move_paper
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pdf, md = _write_pdf_and_md(tmp / "economics", "10-1-abc", "---\ntags: []\n---\n\nA Paper.")
+            pdf.with_suffix(".meta.json").write_text('{"title": "A Paper", "doi": "10.1/abc"}', encoding="utf-8")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "10.1/abc", "fetched", folder="economics", metadata={"title": "A Paper"})
+            save_manifest(manifest_path(tmp), manifest)
+            save_shard(str(tmp), "economics", [{"file_id": compute_file_id(str(pdf)), "path": "economics/processed_outputs/10-1-abc.md",
+                                                "course": "economics"}])
+            new_pdf, _ = move_paper(tmp, str(tmp), "10.1/abc", "evidence-map", project="evidence-map")
+            self.assertEqual(json.loads(new_pdf.with_suffix(".meta.json").read_text(encoding="utf-8"))["projects"],
+                             ["evidence-map"])
+            self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["projects"], ["evidence-map"])
+            card = find_card_by_file_id(str(tmp), compute_file_id(str(new_pdf)))
+            self.assertEqual(card[1]["research_profile"]["projects"], ["evidence-map"])
 
 
 class TestLoosePapers(unittest.TestCase):
