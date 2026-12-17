@@ -238,3 +238,19 @@ def test_initials_and_italic_venue_are_author_year_evidence():
     result = check_note(note, Client())[0]
     assert result["tier"] == "AUTHOR_YEAR"
     assert "venue agree" in result["reason"]
+
+
+def test_descriptive_link_with_a_year_inside_its_title_is_still_described():
+    class Client(RecordedClient):
+        def get(self, url):
+            answer = super().get(url)
+            if "api.crossref.org/works/" in url and "?" not in url:
+                answer["data"]["message"]["title"] = ["Disaster logistics management after the 2022 earthquake"]
+            return answer
+
+    link = {**row("Disaster logistics management after the 2022 earthquake"), "descriptive_link": True}
+    assert check(link, Client())["tier"] == "DESCRIBED"
+    label = {**row("Smith (2022)"), "descriptive_link": True}
+    assert check(label, Client())["tier"] != "DESCRIBED"
+    note = "# References\n- [Disaster logistics management after the 2022 earthquake](https://doi.org/10.1000/target)\n"
+    assert check_note(note, Client())[0]["tier"] == "DESCRIBED"

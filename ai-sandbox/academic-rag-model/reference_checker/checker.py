@@ -343,6 +343,17 @@ def similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, normalized(a), normalized(b)).ratio()
 
 
+# An author-year label puts the year right after the author names: "Smith (2020)", "Smith et al., 2020".
+AUTHOR_YEAR_LABEL = re.compile(r"^\W*[A-Z][\w'’\-]+(?:\s+(?:et al\.?|and|&)\s+[A-Z][\w'’\-]+|,\s*[A-Z][\w'’\-]+)*"
+                               r"(?:\s+et al\.?)?\s*(?:\(\s*|,\s*)(?:19|20)\d{2}\b")
+
+
+def _author_year_label(citation: str) -> bool:
+    """True when a year in the citation is part of an author-year label. A year inside a title ("after the 2022
+    earthquake", "for 2000 and Beyond") is just part of the title."""
+    return bool(AUTHOR_YEAR_LABEL.match(citation))
+
+
 def citation_fields(citation: str) -> dict:
     year = YEAR.search(citation)
     first = re.search(r"[\w'’\-]+", citation)
@@ -1273,7 +1284,7 @@ def check(row: dict, client: RegistryClient, *, author_year: bool = True) -> dic
     result["identity"], result["text_fidelity"], result["reason"] = compare(citation, record)
     _apply_title_search(result, citation, record, client)
     result["tier"] = _identity_tier(result["identity"], citation, record)
-    if result["tier"] == "UNCHECKED" and row.get("descriptive_link") and not citation_fields(citation)["year"]:
+    if result["tier"] == "UNCHECKED" and row.get("descriptive_link") and not _author_year_label(citation):
         shared = sorted(_description_words(citation) &
                         _description_words((record.get("title") or "") + " " + (record.get("venue") or "")))
         if len(shared) >= 2:

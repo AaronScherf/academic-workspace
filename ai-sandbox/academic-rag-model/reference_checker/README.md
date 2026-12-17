@@ -82,7 +82,7 @@ python -m reference_checker.review list --status defects
 |---|---|---|
 | CONFIRMED | Title scores ≥0.92 and the year is within one, or the title scores ≥0.5 and the year matches exactly | Passes |
 | AUTHOR_YEAR | Sweep mode only: no title; cited surnames and year match the registry, and any venue, volume and pages given agree | Passes in sweeps |
-| DESCRIBED | A descriptive link shares at least two content words with the registered title or venue | Passes |
+| DESCRIBED | A descriptive link shares at least two content words with the registered title or venue. A year inside the link text is read as part of the title unless it follows the author names ("Smith (2020)", "Smith et al., 2020") | Passes |
 | PLAUSIBLE | No title, and one of the AUTHOR_YEAR conditions fails | Review |
 | UNCHECKED | No DOI (plain URL or bare citation); the checker only offers candidates | Counted, not gated |
 | UNRESOLVED | A registry lookup failed | Gate fails closed; retry |
@@ -126,7 +126,7 @@ Research notes use the [research repository push gate](#research-repository-push
 
 ### Research repository push gate
 
-Since the public/private split, `ai-sandbox/research/` is its own private repository, so `land_branch` never sees its notes. Its `pre-push` hook (tracked in that repository as `.githooks/pre-push`, enabled per clone with `git config core.hooksPath .githooks`) runs `python -m reference_checker.pre_push --repo <research-root>` with the main checkout's `.venv`. It applies the same gate to the Markdown files added or edited by the commits being pushed (commits not yet on any remote; pure renames and files deleted again are skipped). Markdown files directly in `journal-articles/` (`needs_manual_downloads.md` and the other discovery worklists) are skipped too: the pipeline writes them from registry data as lists of papers to fetch, and they make no claims. The checker reads notes from disk, so a push is refused while one of those notes has uncommitted edits. Exit 0 passes, 1 blocks (`citation gate: push blocked`, with per-note counts), 2 means the gate could not run and also blocks. `git push --no-verify` skips any hook; agents must not use it.
+Since the public/private split, `ai-sandbox/research/` is its own private repository, so `land_branch` never sees its notes. Its `pre-push` hook (tracked in that repository as `.githooks/pre-push`, enabled per clone with `git config core.hooksPath .githooks`) runs `python -m reference_checker.pre_push --repo <research-root>` with the main checkout's `.venv`. It applies the same gate to the Markdown files added or edited by the commits being pushed (commits not yet on any remote; pure renames and files deleted again are skipped). Markdown files directly in `journal-articles/` (`needs_manual_downloads.md` and the other discovery worklists) are skipped too: the pipeline writes them from registry data as lists of papers to fetch, and they make no claims. The research repository's `journal-articles/README.md` records the rule: no claim information goes in Markdown directly in that folder. The checker reads notes from disk, so a push is refused while one of those notes has uncommitted edits. Exit 0 passes, 1 blocks (`citation gate: push blocked`, with per-note counts), 2 means the gate could not run and also blocks. `git push --no-verify` skips any hook; agents must not use it.
 
 Agents are told to run `raise` before handing off any note that cites literature, and never to write `[source-verified]`-style tags themselves (see `GEMINI.md`, "Citing literature").
 
