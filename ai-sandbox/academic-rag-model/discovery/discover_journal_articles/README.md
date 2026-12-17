@@ -260,7 +260,9 @@ verified journal articles. OpenAlex works with no DOI were already listed; they 
 Papers may sit in topic folders (`economics/`) or project folders (`abca-benefit-cost/`). The audit never forces
 either. By default it only records `folder_suggestion` on a manifest entry when a paper's folder differs from its top
 OpenAlex topic. To reorganize, ask for it: `python -m tools.audit_metadata --reorganize topic` moves unpinned papers to
-their topic folder; `--move KEY FOLDER` moves one paper anywhere. A paper is pinned (never suggested, never moved by
+their topic folder; `--move FOLDER KEY [KEY ...]` moves the named papers anywhere (`--project` also pins them and
+lists FOLDER as a project folder). A converted paper loose in the articles root has no folder, so the audit always
+files it under its topic folder (`misc` when it has none). A paper is pinned (never suggested, never moved by
 `--reorganize`, left out of topic-folder proposals) when its folder is listed in `.discovery/project_folders.json`
 (a JSON list of folder names) or its entry has `folder_kind: "project"`. `fetch_dois --folder X --project` and
 `add_sources --project` set that.

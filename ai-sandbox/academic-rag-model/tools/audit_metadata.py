@@ -12,7 +12,8 @@ Folder policy. The corpus mixes topic folders (economics/) and project folders (
 is "correct", so by default the audit never moves a paper. A mismatch between a paper's folder and its top OpenAlex
 topic is recorded as `folder_suggestion` on its manifest entry and counted. Moving is opt-in:
     python -m tools.audit_metadata --reorganize topic     # move unpinned papers to their topic folder
-    python -m tools.audit_metadata --move KEY FOLDER      # move one paper anywhere (e.g. into a project folder)
+    python -m tools.audit_metadata --move FOLDER KEY...   # move papers anywhere; add --project for a project folder
+A converted paper loose in the articles root (no folder) is always filed under its topic folder ("misc" when none).
 Papers in a folder listed in .discovery/project_folders.json, or with `folder_kind: "project"`, are pinned: never
 suggested or moved by --reorganize.
 
@@ -35,8 +36,10 @@ from reference_checker.checker import DOI as _DOI_RE, check, clean_identifier, s
 from discovery.discover_journal_articles.discovery import resolve_work_by_doi
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.manifest import (
-    is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, save_manifest,
+    is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, project_folders_path,
+    save_manifest,
 )
+from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.text_match import normalize
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_metadata_audit_flags_worklist
@@ -243,9 +246,10 @@ def apply_tag_sync(md_path: Path, tags: list[str]) -> None:
     md_path.write_text(new_frontmatter + content[match.end():], encoding="utf-8")
 
 
-def move_paper(articles_dir, index_root, key: str, new_folder: str) -> tuple[Path, Path]:
+def move_paper(articles_dir, index_root, key: str, new_folder: str, project: bool = False) -> tuple[Path, Path]:
     """Moves one converted paper (PDF, sidecar, output, card) to `new_folder` and records it in the manifest.
-    The explicit way to reorganize by project or by topic; nothing else moves a paper by default."""
+    The explicit way to reorganize by project or by topic; apart from filing a paper that has no folder, nothing
+    else moves a paper by default. `project=True` also pins the paper and lists the folder as a project folder."""
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
     entry = manifest[key]
@@ -255,6 +259,9 @@ def move_paper(articles_dir, index_root, key: str, new_folder: str) -> tuple[Pat
     new_folder = sanitize_topic_name(new_folder)
     moved = apply_folder_correction(articles_dir, index_root, entry, pdf_path, md_path, new_folder)
     entry.pop("folder_suggestion", None)
+    if project:
+        entry["folder_kind"] = "project"
+        write_json_atomic(project_folders_path(articles_dir), sorted(load_project_folders(articles_dir) | {new_folder}))
     save_manifest(manifest_file, manifest)
     return moved
 
@@ -283,19 +290,24 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
         try:
             # The folder the files are really in (a hand-downloaded paper's manifest folder can be stale).
             on_disk_folder = pdf_path.parent.name
-            if is_pinned(entry, on_disk_folder, project_folders):
+            # A paper loose in the articles root has no folder yet: that one the audit always files.
+            unassigned = pdf_path.parent.resolve() == Path(articles_dir).resolve()
+            if is_pinned(entry, on_disk_folder, project_folders) and not unassigned:
                 entry.pop("folder_suggestion", None)
                 folder_result = {"error": None, "mismatch": False}
             else:
-                folder_result = check_folder(key, {**entry, "folder": on_disk_folder}, mailto)
+                folder_result = check_folder(key, {**entry, "folder": None if unassigned else on_disk_folder}, mailto)
+                if unassigned and folder_result["error"]:  # no topic to file it under (non-DOI key, lookup failed)
+                    folder_result = {"error": None, "mismatch": True, "new_folder": "misc"}
             if folder_result["error"]:
                 print(f"  [warn] {label}: folder check skipped ({folder_result['error']})")
-            elif folder_result["mismatch"] and folder_policy == "topic":
+            elif folder_result["mismatch"] and (folder_policy == "topic" or unassigned):
                 pdf_path, md_path = apply_folder_correction(
                     articles_dir, index_root, entry, pdf_path, md_path, folder_result["new_folder"],
                 )
                 entry.pop("folder_suggestion", None)
-                print(f"  [folder] {label}: {on_disk_folder} -> {folder_result['new_folder']}")
+                print(f"  [folder] {label}: {'(no folder)' if unassigned else on_disk_folder} -> "
+                      f"{folder_result['new_folder']}")
                 counts["folder_corrections"] += 1
             elif folder_result["mismatch"]:
                 entry["folder_suggestion"] = folder_result["new_folder"]
@@ -356,8 +368,10 @@ def main():
     parser.add_argument("--reorganize", choices=["topic"],
                         help="Move unpinned papers whose folder differs from their top topic into the topic folder. "
                              "Without this the audit only records a folder_suggestion.")
-    parser.add_argument("--move", nargs=2, metavar=("KEY", "FOLDER"),
-                        help="Move one converted paper (manifest key) into FOLDER, then exit.")
+    parser.add_argument("--move", nargs="+", metavar=("FOLDER", "KEY"),
+                        help="Move converted papers (manifest keys) into FOLDER, then exit: --move FOLDER KEY [KEY ...].")
+    parser.add_argument("--project", action="store_true",
+                        help="With --move: FOLDER is a project folder; list it in project_folders.json and pin the papers.")
     args = parser.parse_args()
 
     load_dotenv_override()
@@ -367,8 +381,15 @@ def main():
         return
 
     if args.move:
-        _, new_md = move_paper(args.articles_dir, args.index_root, *args.move)
-        print(f"Moved {args.move[0]} -> {new_md.parent.parent}")
+        if len(args.move) < 2:
+            parser.error("--move needs a FOLDER and at least one KEY")
+        folder, keys = args.move[0], args.move[1:]
+        for key in keys:
+            try:
+                _, new_md = move_paper(args.articles_dir, args.index_root, key, folder, project=args.project)
+                print(f"Moved {key} -> {new_md.parent.parent}")
+            except (KeyError, FileNotFoundError) as err:
+                print(f"  [skip] {key}: {err}")
         return
 
     result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all, client=make_client(),

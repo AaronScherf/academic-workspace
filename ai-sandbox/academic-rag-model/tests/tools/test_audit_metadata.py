@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -408,10 +409,40 @@ class TestMixedFolderPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             stem = self._paper(tmp, "economics")
-            move_paper(tmp, str(tmp), "10.1/abc", "ABCA Benefit Cost")
+            move_paper(tmp, str(tmp), "10.1/abc", "ABCA Benefit Cost", project=True)
             self.assertTrue((tmp / "abca-benefit-cost" / f"{stem}.pdf").exists())
             self.assertFalse((tmp / "economics" / f"{stem}.pdf").exists())
             self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["folder"], "abca-benefit-cost")
+            self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["folder_kind"], "project")
+            self.assertEqual(json.loads((tmp / ".discovery" / "project_folders.json").read_text()), ["abca-benefit-cost"])
+
+    @patch("tools.audit_metadata.resolve_work_by_doi")
+    def test_a_paper_loose_in_the_root_is_filed_even_under_the_default_policy(self, mock_resolve):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stem = "10-1-abc"
+            _write_pdf_and_md(tmp, stem, "---\ntags: []\n---\n\nA Real Paper. DOI: 10.1/abc.")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "10.1/abc", "downloaded", folder="economics", metadata={
+                "title": "A Real Paper", "matched_md_path": str(tmp / "processed_outputs" / f"{stem}.md")})
+            save_manifest(manifest_path(tmp), manifest)
+            self._resolve(mock_resolve, "Sociology")
+            result = audit(tmp, str(tmp), "me@example.com")
+            self.assertEqual(result["folder_corrections"], 1)
+            self.assertTrue((tmp / "sociology" / f"{stem}.pdf").exists())
+            self.assertFalse((tmp / f"{stem}.pdf").exists())
+
+    def test_a_loose_paper_with_no_topic_goes_to_misc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stem = "report"
+            _write_pdf_and_md(tmp, stem, "---\ntags: []\n---\n\nA Report.")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "https://gao.gov/r", "downloaded", metadata={
+                "title": "A Report", "matched_md_path": str(tmp / "processed_outputs" / f"{stem}.md")})
+            save_manifest(manifest_path(tmp), manifest)
+            audit(tmp, str(tmp), "me@example.com")
+            self.assertTrue((tmp / "misc" / f"{stem}.pdf").exists())
 
     @patch("tools.audit_metadata.resolve_work_by_doi")
     def test_a_stale_manifest_folder_does_not_hide_a_project_folder(self, mock_resolve):
