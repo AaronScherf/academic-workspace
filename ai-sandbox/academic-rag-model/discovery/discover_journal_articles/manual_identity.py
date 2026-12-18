@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
@@ -29,12 +30,36 @@ _MANUAL_STATUSES = ("needs_manual", "downloaded")
 SOURCE_TIER = "manual_download"
 
 
+_SPECIFIC_TITLE_WORDS = 6  # a title this long is specific enough to identify a paper wherever it appears
+_COVER_BLOCKS = 8  # a shorter title must stand alone as one of the first blocks of the text
+
+
+def _title_matches(title: str, text: str, head: str) -> bool:
+    """A long title found anywhere in the opening identifies the paper. A short one ("The Humanitarian-Development-
+    Peace Nexus") also turns up inside other papers on the topic, so it counts only as its own block on the cover
+    (the whole block, wrapped over lines), never inside a longer title or running prose."""
+    wanted = normalize(title)
+    if len(title.split()) >= _SPECIFIC_TITLE_WORDS:
+        return wanted in normalize(head)
+    body = text.split("\n---", 1)[1] if text.startswith("---") and "\n---" in text else text
+    blocks = [b for b in re.split(r"\n\s*\n", body) if b.strip() and not b.lstrip().startswith("<!--")]
+    for line in body[:HEADER_CHARS].splitlines():  # JSTOR-style "Chapter Title: ..." line
+        labelled = re.match(r"^\s*[\w ]*title\s*:\s*(.+)$", line, re.IGNORECASE)
+        if labelled and normalize(labelled.group(1)) == wanted:
+            return True
+    for block in blocks[:_COVER_BLOCKS]:
+        found = normalize(block)
+        if wanted in found and len(wanted) / len(found) >= 0.9:
+            return True
+    return False
+
+
 def header_match(doi: str | None, title: str | None, text: str) -> bool:
     """True when the DOI or the title appears in the opening of the paper's text."""
     head = text[:HEADER_CHARS]
     if doi and doi.lower() in head.lower():
         return True
-    return bool(title) and len(title) > _MIN_TITLE_CHARS and normalize(title) in normalize(head)
+    return bool(title) and len(title) > _MIN_TITLE_CHARS and _title_matches(title, text, head)
 
 
 def _doi_of(key: str, entry: dict) -> str | None:

@@ -101,7 +101,7 @@ sidecar and its index card never got a DOI, year or authors (38 of 49 papers in 
 converted paper with no sidecar, `manual_identity.stamp_manual_downloads` writes one from the list entry
 (`source_tier: manual_download`; an existing sidecar is never overwritten), and this command stamps the card from it
 under the corpus write lock. The link is stricter than the "downloaded" check: the entry's DOI or title must appear in
-the paper's first 6,000 characters (a paper that only cites another does not match) and exactly one entry may match.
+the paper's first 6,000 characters (a paper that only cites another does not match) and exactly one entry may match. A title of six or more words matches anywhere in those characters; a shorter one ("The Humanitarian-Development-Peace Nexus") must be the whole of a cover block or a `... Title:` line, because short titles also appear inside other papers on the topic. A paper whose title is not printed that way is left unmatched, never guessed.
 Ambiguous and unmatched papers are counted, never guessed. The same sidecar step runs whenever the worklist is
 regenerated (discover, fetch_dois, snowball), without touching the index. To backfill a folder without the audit:
 

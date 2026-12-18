@@ -28,6 +28,24 @@ class TestHeaderMatch(unittest.TestCase):
         text = "word " * 3000 + "References: 10.1/aaa and " + TITLE_A
         self.assertFalse(mi.header_match("10.1/aaa", TITLE_A, text))
 
+    def test_a_short_title_inside_a_longer_title_or_prose_is_another_paper(self):
+        title = "The Humanitarian-Development-Peace Nexus"
+        longer = "Working across the Humanitarian-Development-Peace Nexus: What can we learn from evaluations?"
+        self.assertFalse(mi.header_match(None, title, longer))
+        self.assertFalse(mi.header_match(None, title, f"Intro\nThis paper studies {title.lower()} and more."))
+
+    def test_a_long_title_matches_anywhere_in_the_opening(self):
+        text = "SCIENCE sciencemag.org\nPOLICY FORUM\nBy A. Author\n" + "word " * 50 + "Looking backward to move regulations forward" + " more"
+        self.assertTrue(mi.header_match(None, "Looking backward to move regulations forward", text))
+
+    def test_a_labelled_title_line_matches(self):
+        text = "<!-- page 1 -->\nBristol University Press\nChapter Title: Climate Change, Conflicts and Migration\nChapter Author(s): A B"
+        self.assertTrue(mi.header_match(None, "Climate Change, Conflicts and Migration", text))
+
+    def test_a_title_wrapped_over_lines_still_matches(self):
+        text = "<!-- page 1 -->\n\nTHE HUMANITARIAN-DEVELOPMENT-PEACE\nNEXUS\n\nBRIEFING"
+        self.assertTrue(mi.header_match(None, "The Humanitarian-Development-Peace Nexus", text))
+
     def test_short_titles_never_match_by_title(self):
         self.assertFalse(mi.header_match(None, "Trial design", "Trial design in the header"))
 
@@ -41,7 +59,7 @@ class TestUniqueEntry(unittest.TestCase):
         self.assertEqual(key, "10.1/a")
 
     def test_two_matching_entries_are_ambiguous(self):
-        self.assertIsNone(mi.unique_entry(f"{TITLE_A} and {TITLE_B}", self.manifest))
+        self.assertIsNone(mi.unique_entry(f"{TITLE_A}\n{TITLE_B}", self.manifest))
 
     def test_no_match_and_non_manual_entries_are_ignored(self):
         self.assertIsNone(mi.unique_entry("An unrelated paper", self.manifest))
@@ -91,7 +109,7 @@ class TestStamping(unittest.TestCase):
         self.assertEqual(json.loads(pdf.with_suffix(".meta.json").read_text(encoding="utf-8"))["doi"], "10.9/keep")
 
     def test_ambiguous_and_unmatched_papers_get_no_sidecar(self):
-        both = self._paper("pub-name-3", f"{TITLE_A} {TITLE_B}")
+        both = self._paper("pub-name-3", f"{TITLE_A}\n{TITLE_B}")
         none = self._paper("pub-name-4", "An unrelated paper")
         manifest = {"10.1/a": _entry(TITLE_A), "10.1/b": _entry(TITLE_B)}
         result = mi.stamp_manual_downloads(self.articles, manifest)
