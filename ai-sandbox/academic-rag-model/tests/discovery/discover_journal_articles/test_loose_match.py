@@ -73,6 +73,10 @@ class TestIdentify(unittest.TestCase):
         self.assertIsNotNone(work)
         self.assertEqual(asked, [TITLE])
 
+    def test_url_and_volume_lines_are_not_title_candidates(self):
+        head = f"www.thelancet.com   Vol 406   July 19, 2025\n\nDownloaded from the publisher site for personal use\n\n# {TITLE}\n"
+        self.assertEqual(loose_match.title_guesses(head), [TITLE])
+
     def test_a_long_proposal_title_is_cut_for_the_ledger(self):
         self.assertEqual(len(loose_match.proposal_summary(_work(title="x" * 500))["title"]), 200)
 

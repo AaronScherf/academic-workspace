@@ -34,6 +34,7 @@ _MIN_TITLE_CHARS = 25
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\]\[{}\"'<>]+", re.IGNORECASE)
 _FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 SOURCE_TIER = "loose_match"
+_HEADER_LINE_RE = re.compile(r"www\.|https?:|@|\b(?:vol|volume|issn|isbn|doi|pp)\b\.?|\bcopyright\b|\bdownloaded from\b", re.IGNORECASE)
 
 
 def ledger_path(articles_dir) -> Path:
@@ -80,7 +81,8 @@ def title_guesses(head: str, limit: int = 3) -> list[str]:
         line = line.strip().lstrip("#").strip()
         letters = sum(c.isalpha() for c in line)
         if (_MIN_TITLE_CHARS <= len(line) <= 300 and len(line.split()) >= 4 and "\ufffd" not in line
-                and letters >= 0.6 * len(line) and not line.lower().startswith(("page ", "<!--", "abstract"))):
+                and letters >= 0.6 * len(line) and not line.lower().startswith(("page ", "<!--", "abstract"))
+                and not _HEADER_LINE_RE.search(line)):
             out.append(line)
             if len(out) == limit:
                 break
