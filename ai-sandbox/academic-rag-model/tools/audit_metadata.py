@@ -48,7 +48,7 @@ from discovery.discover_journal_articles.manifest import (
     save_manifest,
 )
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
-from discovery.discover_journal_articles.projects import check_slug, merge_projects, tag_sidecar
+from discovery.discover_journal_articles.projects import check_slug, folder_project, merge_projects, tag_sidecar
 from discovery.discover_journal_articles.text_match import normalize
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_metadata_audit_flags_worklist
@@ -447,6 +447,15 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
             print(f"  [error] {label}: folder correction failed ({exc}); will retry next run")
             counts["skipped"] += 1
             continue
+
+        slug = folder_project(pdf_path)  # a paper sitting in a project folder carries that project's tag
+        if slug and slug not in (entry.get("projects") or []):
+            from pipelines.convert_journal_articles.identity import attach_identity
+
+            entry["projects"] = merge_projects(entry.get("projects"), [slug])
+            tag_sidecar(pdf_path, [slug])
+            attach_identity(pdf_path, index_root)  # copies the sidecar's projects onto the card
+            print(f"  [project] {label}: tagged {slug}")
 
         if entry.get("matched_by") == "loose_audit" and not entry.get("identity_stamped"):
             from pipelines.convert_journal_articles.identity import attach_identity

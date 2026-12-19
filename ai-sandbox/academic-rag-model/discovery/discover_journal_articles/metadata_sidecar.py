@@ -31,6 +31,10 @@ def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_ti
         "relevance_score": relevance_score,
         "page_count": work.page_count,
     }
+    from discovery.discover_journal_articles.projects import folder_project, merge_projects
+
+    slug = folder_project(pdf_path)  # a paper written into a project folder belongs to that project
+    projects = merge_projects(projects, [slug] if slug else [])
     if projects:
         data["projects"] = list(projects)
     write_json_atomic(sidecar_path(pdf_path), data)

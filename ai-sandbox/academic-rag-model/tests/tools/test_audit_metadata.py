@@ -568,6 +568,24 @@ class TestLoosePapers(unittest.TestCase):
             mock_title.assert_not_called()
 
 
+    def test_audit_tags_a_paper_sitting_in_a_project_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "independent-research" / "projects" / "abca").mkdir(parents=True)
+            tmp = root / "journal-articles"
+            _write_pdf_and_md(tmp / "abca", "10-1-abc", "---\ntags: []\n---\n\nA Real Paper.")
+            (tmp / "abca" / "10-1-abc.meta.json").write_text("{}", encoding="utf-8")
+            (tmp / ".discovery").mkdir(exist_ok=True)
+            (tmp / ".discovery" / "project_folders.json").write_text('["abca"]', encoding="utf-8")
+            manifest = load_manifest(manifest_path(tmp))
+            record_outcome(manifest, "10.1/abc", "fetched", folder="abca", metadata={"title": "A Real Paper"})
+            save_manifest(manifest_path(tmp), manifest)
+            audit(tmp, str(root), "me@example.com", match_loose=False)
+            self.assertEqual(load_manifest(manifest_path(tmp))["10.1/abc"]["projects"], ["abca"])
+            self.assertEqual(json.loads((tmp / "abca" / "10-1-abc.meta.json").read_text(encoding="utf-8"))["projects"],
+                             ["abca"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

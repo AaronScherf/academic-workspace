@@ -27,6 +27,19 @@ def known_slugs(articles_dir) -> list[str]:
                   and not p.name.startswith("."))
 
 
+def folder_project(pdf_path) -> str | None:
+    """The project slug of a PDF that sits in a listed project folder: the folder's own name, when
+    .discovery/project_folders.json lists that folder and independent-research/projects has a project of the same
+    name. None otherwise (a project folder named differently from its project is tagged with `--project SLUG`)."""
+    from discovery.discover_journal_articles.manifest import load_project_folders
+
+    pdf = Path(pdf_path).resolve()
+    articles_dir, folder = pdf.parent.parent, pdf.parent.name
+    if folder not in load_project_folders(articles_dir):
+        return None
+    return folder if folder in known_slugs(articles_dir) else None
+
+
 def check_slug(articles_dir, slug: str) -> str | None:
     """None when `slug` names a project folder (or no projects folder is present to check against); otherwise a
     warning line listing the known slugs."""

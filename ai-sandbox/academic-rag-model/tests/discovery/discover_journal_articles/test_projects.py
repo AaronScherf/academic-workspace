@@ -32,3 +32,57 @@ class TestProjects(unittest.TestCase):
     def test_merge_keeps_order_and_drops_duplicates(self):
         self.assertEqual(merge_projects(["a", "b"], ["b", "c"]), ["a", "b", "c"])
         self.assertEqual(merge_projects(None, ["a"]), ["a"])
+
+
+class TestFolderProject(unittest.TestCase):
+    def _setup(self, tmp, listed=True, project_exists=True, folder="abca"):
+        import json
+        research = Path(tmp)
+        if project_exists:
+            (research / "independent-research" / "projects" / folder).mkdir(parents=True)
+        articles = research / "journal-articles"
+        (articles / ".discovery").mkdir(parents=True)
+        (articles / folder).mkdir()
+        if listed:
+            (articles / ".discovery" / "project_folders.json").write_text(json.dumps([folder]), encoding="utf-8")
+        pdf = articles / folder / "p.pdf"
+        pdf.write_bytes(b"%PDF-1.4")
+        return pdf
+
+    def test_a_listed_project_folder_with_a_project_of_that_name_gives_its_slug(self):
+        from discovery.discover_journal_articles.projects import folder_project
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(folder_project(self._setup(tmp)), "abca")
+
+    def test_no_slug_when_unlisted_or_without_a_matching_project(self):
+        from discovery.discover_journal_articles.projects import folder_project
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(folder_project(self._setup(tmp, listed=False)))
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(folder_project(self._setup(tmp, project_exists=False)))
+
+    def test_a_sidecar_written_into_a_project_folder_carries_the_project(self):
+        import json
+        from discovery.discover_journal_articles.discovery import Work
+        from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = self._setup(tmp)
+            write_sidecar(pdf, Work(openalex_id="W1", doi="10.1/x", title="T", authors=[], year=2020, abstract=None),
+                          None, "t", projects=["other"])
+            self.assertEqual(json.loads(pdf.with_suffix(".meta.json").read_text(encoding="utf-8"))["projects"],
+                             ["other", "abca"])
+
+    def test_a_loose_paper_adopted_in_a_project_folder_is_tagged_on_manifest_and_sidecar(self):
+        import json
+        from discovery.discover_journal_articles import loose_match
+        from discovery.discover_journal_articles.discovery import Work
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = self._setup(tmp)
+            md = pdf.parent / "processed_outputs" / "p.md"
+            md.parent.mkdir()
+            md.write_text("---\n---\n\nT", encoding="utf-8")
+            manifest = {}
+            work = Work(openalex_id="W1", doi="10.1/x", title="T", authors=[], year=2020, abstract=None)
+            key = loose_match.adopt(manifest, pdf.parent.parent, pdf, md, work, "test")
+            self.assertEqual(manifest[key]["projects"], ["abca"])
+            self.assertEqual(json.loads(pdf.with_suffix(".meta.json").read_text(encoding="utf-8"))["projects"], ["abca"])

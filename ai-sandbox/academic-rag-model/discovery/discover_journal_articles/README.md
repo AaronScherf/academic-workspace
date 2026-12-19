@@ -307,6 +307,17 @@ get through 10 of them. So:
   own retries) and the whole run stops searching after `--loose-max-minutes` (default 120). Papers not reached are
   retried on the next deep run; nothing is adopted without the text check above.
 
+**Which audit runs when.** The daytime audit runs at the end of every `reconcile_needs_manual` (and standalone as
+`python -m tools.audit_metadata`); it is fast (printed DOIs only). Nothing runs `--deep-match` by itself: schedule
+`tools/run_overnight_audit.ps1` (it passes `--deep-match --loose-max-minutes 180` and logs to a folder you name) as a
+Task Scheduler job, and do not run it while a daytime reconcile or audit is running. Windows Task Scheduler is not
+part of this repository, so registering the job is a one-time step on the machine.
+
+**Project tag from the folder.** A paper written, adopted or audited while it sits in a folder listed in
+`.discovery/project_folders.json` gets that folder's project tag (manifest `projects`, sidecar, and card) when
+`independent-research/projects/` has a project of the same name (`projects.folder_project`). A project folder named
+differently from its project is tagged with `--project SLUG`.
+
 Long reports: choose `report` on the oversize review to transcribe them and mark their card `publication_kind:
 report`; `index_search query --publication-kind report` (or `journal_article`, ...) filters search by kind.
 

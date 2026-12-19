@@ -36,6 +36,7 @@ from discovery.discover_journal_articles.manifest import (
     canonical_url, find_existing, load_manifest, manifest_key, manifest_path, record_outcome, save_manifest,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.projects import folder_project, merge_projects, tag_sidecar
 from discovery.discover_journal_articles.text_match import normalize
 
 HEAD_CHARS = 6000
@@ -215,6 +216,9 @@ def adopt(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, work: Wor
     # An earlier needs_manual entry for the same paper keeps its other fields (relevance, projects, aliases...).
     kept = {k: v for k, v in (existing or {}).items() if k not in ("status", "fetched_at")}
     record_outcome(manifest, key, "downloaded", folder=folder, metadata={**kept, **metadata})
+    slug = folder_project(pdf_path)  # the sidecar writer tags it too; the manifest entry must agree
+    if slug:
+        manifest[key]["projects"] = merge_projects(manifest[key].get("projects"), [slug])
     if not pdf_path.with_suffix(".meta.json").exists():
         write_sidecar(pdf_path, work, None, SOURCE_TIER, projects=(existing or {}).get("projects"))
     return key
@@ -269,8 +273,13 @@ def adopt_source(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, sp
     kept = {k: v for k, v in (existing or {}).items() if k not in ("status", "fetched_at")}
     record_outcome(manifest, key, "downloaded", folder=folder, metadata={**kept, **metadata})
     sidecar = pdf_path.with_suffix(".meta.json")
+    slug = folder_project(pdf_path)
+    if slug:
+        manifest[key]["projects"] = merge_projects(manifest[key].get("projects"), [slug])
     if not sidecar.exists():
         write_json_atomic(sidecar, {**sidecar_data(key, manifest[key]), "source_tier": SOURCE_TIER})
+        if slug:
+            tag_sidecar(pdf_path, [slug])
     return key
 
 
