@@ -72,6 +72,21 @@ class TestFolderProject(unittest.TestCase):
             self.assertEqual(json.loads(pdf.with_suffix(".meta.json").read_text(encoding="utf-8"))["projects"],
                              ["other", "abca"])
 
+    def test_adopting_a_paper_whose_sidecar_already_exists_tags_that_sidecar(self):
+        import json
+        from discovery.discover_journal_articles import loose_match
+        from discovery.discover_journal_articles.discovery import Work
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = self._setup(tmp)
+            side = pdf.with_suffix(".meta.json")
+            side.write_text(json.dumps({"title": "T", "doi": "10.1/x"}), encoding="utf-8")
+            md = pdf.parent / "processed_outputs" / "p.md"
+            md.parent.mkdir()
+            md.write_text("---\n---\n\nT", encoding="utf-8")
+            work = Work(openalex_id="W1", doi="10.1/x", title="T", authors=[], year=2020, abstract=None)
+            loose_match.adopt({}, pdf.parent.parent, pdf, md, work, "test")
+            self.assertEqual(json.loads(side.read_text(encoding="utf-8"))["projects"], ["abca"])
+
     def test_a_loose_paper_adopted_in_a_project_folder_is_tagged_on_manifest_and_sidecar(self):
         import json
         from discovery.discover_journal_articles import loose_match

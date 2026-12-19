@@ -221,6 +221,8 @@ def adopt(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, work: Wor
         manifest[key]["projects"] = merge_projects(manifest[key].get("projects"), [slug])
     if not pdf_path.with_suffix(".meta.json").exists():
         write_sidecar(pdf_path, work, None, SOURCE_TIER, projects=(existing or {}).get("projects"))
+    elif slug:  # a sidecar written earlier (identity stamping) must carry the tag the manifest entry just got
+        tag_sidecar(pdf_path, [slug])
     return key
 
 
@@ -278,8 +280,8 @@ def adopt_source(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, sp
         manifest[key]["projects"] = merge_projects(manifest[key].get("projects"), [slug])
     if not sidecar.exists():
         write_json_atomic(sidecar, {**sidecar_data(key, manifest[key]), "source_tier": SOURCE_TIER})
-        if slug:
-            tag_sidecar(pdf_path, [slug])
+    if slug:
+        tag_sidecar(pdf_path, [slug])
     return key
 
 
