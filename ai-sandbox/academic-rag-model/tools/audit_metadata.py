@@ -18,6 +18,10 @@ Papers in a folder listed in .discovery/project_folders.json, with `projects` on
 `research_profile.projects` on their card (the literature profile's project tag), are pinned: never
 suggested or moved by --reorganize.
 
+Loose papers (PDFs no manifest entry claims): by default only a DOI printed in the paper is looked up. Title search
+(OpenAlex, then Crossref) is slow and often finds nothing, so it needs `--deep-match` (run it overnight; it is bounded
+per paper and by `--loose-max-minutes`). Papers not identified go to the review queue (.discovery/loose_review.json).
+
 Two ways to run this: automatically, chained onto the end of
 reconcile_needs_manual.py's own run (the normal way this runs day to
 day); or standalone for a forced full re-audit:
@@ -342,10 +346,18 @@ def move_paper(articles_dir, index_root, key: str, new_folder: str, project: str
     return moved
 
 
-def match_loose_papers(articles_dir, manifest: dict, mailto: str) -> dict:
+def match_loose_papers(articles_dir, manifest: dict, mailto: str, deep: bool = False,
+                       max_seconds: float | None = None) -> dict:
     """Adopts each transcribed loose paper the registry identifies from the paper's own text (loose_match.identify);
-    queues the rest for review. Mutates `manifest` (the caller saves it)."""
+    queues the rest for review. Mutates `manifest` (the caller saves it).
+
+    By default only a DOI printed in the paper is looked up (seconds per paper). `deep=True` also searches titles in
+    OpenAlex and Crossref, which is slow: each paper gets a time budget (loose_match.DEFAULT_PAPER_BUDGET_SECONDS)
+    and the whole run stops searching after `max_seconds`; papers not reached are retried on the next deep run."""
+    import time
+
     counts = {"loose_matched": 0, "loose_for_review": 0}
+    deadline = time.monotonic() + max_seconds if (deep and max_seconds) else None
     ledger = loose_match.load_ledger(articles_dir)
     for row in find_loose_papers(articles_dir, manifest):
         pdf = Path(articles_dir) / row["path"]
@@ -356,7 +368,7 @@ def match_loose_papers(articles_dir, manifest: dict, mailto: str) -> dict:
             work, proposal, reason = loose_match.identify(
                 md.read_text(encoding="utf-8", errors="ignore"), mailto,
                 resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title,
-                resolve_title_registry=resolve_work_by_title_crossref)
+                resolve_title_registry=resolve_work_by_title_crossref, search_titles=deep, deadline=deadline)
         except Exception as exc:  # a lookup failure must not stop the audit; the paper is retried next run
             print(f"  [warn] loose paper {row['path']}: lookup failed ({exc}); will retry next run")
             continue
@@ -371,7 +383,8 @@ def match_loose_papers(articles_dir, manifest: dict, mailto: str) -> dict:
 
 
 def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, client=None,
-          folder_policy: str = "report", match_loose: bool = True) -> dict:
+          folder_policy: str = "report", match_loose: bool = True, deep_match: bool = False,
+          loose_max_seconds: float | None = None) -> dict:
     """`client` (a reference_checker RegistryClient) switches on the registry identity check; without it no
     registry is contacted. `folder_policy`: "report" (default) records a topic-folder mismatch as
     `folder_suggestion` and moves nothing; "topic" moves unpinned papers to their topic folder."""
@@ -380,7 +393,8 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
     manifest = load_manifest(manifest_file)
     loose_counts = {"loose_matched": 0, "loose_for_review": 0}
     if match_loose and mailto:
-        loose_counts = match_loose_papers(articles_dir, manifest, mailto)
+        loose_counts = match_loose_papers(articles_dir, manifest, mailto, deep=deep_match,
+                                          max_seconds=loose_max_seconds)
         if loose_counts["loose_matched"]:
             save_manifest(manifest_file, manifest)
     targets = select_audit_targets(manifest, recheck_all)
@@ -488,6 +502,12 @@ def main():
                              "Without this the audit only records a folder_suggestion.")
     parser.add_argument("--skip-loose-match", action="store_true",
                         help="Do not try to identify loose papers (no OpenAlex lookups for them).")
+    parser.add_argument("--deep-match", action="store_true",
+                        help="Also search titles in OpenAlex and Crossref for loose papers that print no DOI. Slow "
+                             "(minutes per paper); run it overnight. Without it, only printed DOIs are looked up.")
+    parser.add_argument("--loose-max-minutes", type=float, default=120.0, metavar="N",
+                        help="With --deep-match: stop title searches after N minutes in total (default 120); papers not "
+                             "reached are retried on the next deep run.")
     parser.add_argument("--loose-decisions", metavar="FILE",
                         help="Apply owner decisions to loose papers, then exit: a JSON object {relative pdf path: "
                              "\"accept\" | \"identify:<doi>\" | \"leave\"}.")
@@ -526,7 +546,8 @@ def main():
 
     result = audit(args.articles_dir, args.index_root, mailto, recheck_all=args.recheck_all, client=make_client(),
                    folder_policy="topic" if args.reorganize == "topic" else "report",
-                   match_loose=not args.skip_loose_match)
+                   match_loose=not args.skip_loose_match, deep_match=args.deep_match,
+                   loose_max_seconds=args.loose_max_minutes * 60)
     print(f"\nAudited {result['audited']} paper(s): "
           f"{result['folder_corrections']} folder correction(s), "
           f"{result['folder_suggestions']} folder suggestion(s), {result['loose_papers']} loose paper(s) "

@@ -37,39 +37,84 @@ def tearDownModule():
     _CROSSREF_PATCH.stop()
 
 
+def _deep(*args, **kwargs):
+    """identify with title searches on (they are off by default; see TestTitleSearchIsOptIn)."""
+    return loose_match.identify(*args, search_titles=True, **kwargs)
+
+
+class TestTitleSearchIsOptIn(unittest.TestCase):
+    NO_DOI = TEXT.replace("DOI: 10.1234/abc.", "")
+
+    def test_by_default_no_title_is_searched_and_the_reason_says_so(self):
+        calls = []
+        work, proposal, why = loose_match.identify(
+            self.NO_DOI, "m@x", lambda d, m: None, lambda t, m: calls.append(t) or _work())
+        self.assertEqual(calls, [])
+        self.assertIsNone(work)
+        self.assertIsNone(proposal)
+        self.assertIn("--deep-match", why)
+
+    def test_a_printed_doi_is_still_looked_up_by_default(self):
+        work, _, _ = loose_match.identify(TEXT, "m@x", lambda d, m: _work(), lambda t, m: None)
+        self.assertIsNotNone(work)
+
+    def test_an_expired_paper_budget_stops_the_title_searches(self):
+        calls = []
+        work, _, why = loose_match.identify(
+            self.NO_DOI, "m@x", lambda d, m: None, lambda t, m: calls.append(t), search_titles=True, budget_seconds=0)
+        self.assertEqual(calls, [])
+        self.assertIsNone(work)
+        self.assertIn("out of time", why)
+
+    def test_an_expired_run_deadline_stops_the_title_searches(self):
+        import time
+        calls = []
+        work, _, why = loose_match.identify(
+            self.NO_DOI, "m@x", lambda d, m: None, lambda t, m: calls.append(t), search_titles=True,
+            budget_seconds=None, deadline=time.monotonic() - 1)
+        self.assertEqual(calls, [])
+        self.assertIn("out of time", why)
+
+    def test_a_search_inside_the_budget_still_matches(self):
+        work, _, _ = loose_match.identify(
+            self.NO_DOI, "m@x", lambda d, m: None, lambda t, m: _work(), search_titles=True, budget_seconds=60)
+        self.assertIsNotNone(work)
+
+
+
 class TestIdentify(unittest.TestCase):
     def test_a_printed_doi_that_the_registry_confirms_is_a_match(self):
-        work, proposal, why = loose_match.identify(TEXT, "m@x", lambda d, m: _work(), lambda t, m: None)
+        work, proposal, why = _deep(TEXT, "m@x", lambda d, m: _work(), lambda t, m: None)
         self.assertIsNotNone(work)
         self.assertIsNone(proposal)
         self.assertIn("10.1234/abc", why)
 
     def test_a_doi_whose_record_does_not_match_the_text_is_only_a_proposal(self):
         other = _work(title="Rainfall shocks and conflict in the Horn of Africa", authors=("Zed Other",))
-        work, proposal, why = loose_match.identify(TEXT, "m@x", lambda d, m: other, lambda t, m: None)
+        work, proposal, why = _deep(TEXT, "m@x", lambda d, m: other, lambda t, m: None)
         self.assertIsNone(work)
         self.assertEqual(proposal.title, other.title)
 
     def test_title_search_confirms_when_no_doi_is_printed(self):
         text = TEXT.replace("DOI: 10.1234/abc.", "")
-        work, _, why = loose_match.identify(text, "m@x", lambda d, m: None, lambda t, m: _work())
+        work, _, why = _deep(text, "m@x", lambda d, m: None, lambda t, m: _work())
         self.assertIsNotNone(work)
         self.assertIn("title search", why)
 
     def test_a_matching_title_with_no_author_in_the_text_is_not_confirmed(self):
-        work, proposal, _ = loose_match.identify(TEXT, "m@x", lambda d, m: _work(authors=("Zed Other",)), lambda t, m: None)
+        work, proposal, _ = _deep(TEXT, "m@x", lambda d, m: _work(authors=("Zed Other",)), lambda t, m: None)
         self.assertIsNone(work)
         self.assertIsNotNone(proposal)
 
     def test_a_ligature_in_the_converted_text_does_not_block_a_match(self):
         title = "Conditional cash transfers, civil conflict and insurgent influence: Experimental evidence"
         text = "---\n---\n\n# Conditional cash transfers, civil con\ufb02ict and insurgent in\ufb02uence: Experimental evidence\n\nBenjamin Crost, J. Felter."
-        work, _, _ = loose_match.identify(text, "m@x", lambda d, m: None, lambda t, m: _work(title=title, authors=("Benjamin Crost",)))
+        work, _, _ = _deep(text, "m@x", lambda d, m: None, lambda t, m: _work(title=title, authors=("Benjamin Crost",)))
         self.assertIsNotNone(work)
 
     def test_an_unrelated_title_search_hit_is_not_even_proposed(self):
         junk = _work(title="Multimaterial fabrication of microrobots at the limit of manufacturing twins", authors=("Q",))
-        work, proposal, why = loose_match.identify("---\n---\n\nA scanned page with no printed identifier at all.",
+        work, proposal, why = _deep("---\n---\n\nA scanned page with no printed identifier at all.",
                                                    "m@x", lambda d, m: None, lambda t, m: junk)
         self.assertEqual((work, proposal), (None, None))
         self.assertIn("nothing that resembles", why)
@@ -80,7 +125,7 @@ class TestIdentify(unittest.TestCase):
         def by_title(t, m):
             asked.append(t)
             return _work() if t == TITLE else None
-        work, _, _ = loose_match.identify(text, "m@x", lambda d, m: None, by_title)
+        work, _, _ = _deep(text, "m@x", lambda d, m: None, by_title)
         self.assertIsNotNone(work)
         self.assertEqual(asked, [TITLE])
 
@@ -93,7 +138,7 @@ class TestIdentify(unittest.TestCase):
 
     def test_a_second_registry_confirms_a_paper_openalex_does_not_have(self):
         crossref = _work(doi="10.1038/d41586-000-00000-0")
-        work, proposal, why = loose_match.identify(
+        work, proposal, why = _deep(
             TEXT.replace("DOI: 10.1234/abc.", ""), "m@x", lambda d, m: None, lambda t, m: None,
             resolve_title_registry=lambda t, m: crossref)
         self.assertEqual(work.doi, "10.1038/d41586-000-00000-0")
@@ -102,14 +147,14 @@ class TestIdentify(unittest.TestCase):
 
     def test_the_second_registry_is_only_a_proposal_when_the_text_does_not_confirm_it(self):
         other = _work(title="Mobile money and household savings in rural Uganda", authors=("Zed Other",))
-        work, proposal, why = loose_match.identify(
+        work, proposal, why = _deep(
             TEXT.replace("DOI: 10.1234/abc.", ""), "m@x", lambda d, m: None, lambda t, m: None,
             resolve_title_registry=lambda t, m: other)
         self.assertIsNone(work)
         self.assertEqual(proposal.title, other.title)
 
     def test_no_second_registry_by_default(self):
-        work, proposal, why = loose_match.identify(TEXT.replace("DOI: 10.1234/abc.", ""), "m@x",
+        work, proposal, why = _deep(TEXT.replace("DOI: 10.1234/abc.", ""), "m@x",
                                                    lambda d, m: None, lambda t, m: None)
         self.assertIsNone(work)
 
@@ -138,7 +183,7 @@ class TestIdentify(unittest.TestCase):
             self.assertIsNone(discovery.resolve_work_by_title_crossref("x"))
 
     def test_nothing_found_gives_a_reason_and_no_proposal(self):
-        work, proposal, why = loose_match.identify("---\n---\n\nshort", "m@x", lambda d, m: None, lambda t, m: None)
+        work, proposal, why = _deep("---\n---\n\nshort", "m@x", lambda d, m: None, lambda t, m: None)
         self.assertEqual((work, proposal), (None, None))
         self.assertTrue(why)
 

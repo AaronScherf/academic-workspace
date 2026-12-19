@@ -501,6 +501,9 @@ class TestProjectTag(unittest.TestCase):
             self.assertEqual(card[1]["research_profile"]["projects"], ["evidence-map"])
 
 
+from discovery.discover_journal_articles import loose_match
+
+
 class TestLoosePapers(unittest.TestCase):
     def test_unclaimed_pdfs_are_reported_by_state_and_claimed_ones_are_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -529,6 +532,40 @@ class TestLoosePapers(unittest.TestCase):
             text = (tmp / "loose_papers.md").read_text(encoding="utf-8")
             self.assertIn("`fresh.pdf` (root)", text)
             self.assertIn("Not transcribed yet (1)", text)
+
+
+    def _no_doi_paper(self, tmp):
+        _write_pdf_and_md(tmp / "economics", "dropped",
+                          "---\ntags: []\n---\n\n# Mobile money and household savings in Kenya\n\nAda Smith")
+
+    @patch("tools.audit_metadata.resolve_work_by_title_crossref", return_value=None)
+    @patch("tools.audit_metadata.resolve_work_by_title", return_value=None)
+    def test_a_paper_with_no_printed_doi_is_not_title_searched_by_default(self, mock_title, mock_crossref):
+        from tools.audit_metadata import match_loose_papers
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self._no_doi_paper(tmp)
+            counts = match_loose_papers(tmp, load_manifest(manifest_path(tmp)), "me@example.com")
+            self.assertEqual(counts, {"loose_matched": 0, "loose_for_review": 1})
+            mock_title.assert_not_called()
+            mock_crossref.assert_not_called()
+            self.assertIn("--deep-match", loose_match.load_ledger(tmp)["economics/dropped.pdf"]["reason"])
+
+    @patch("tools.audit_metadata.resolve_work_by_title_crossref", return_value=None)
+    @patch("tools.audit_metadata.resolve_work_by_title", return_value=None)
+    def test_deep_match_searches_titles_and_a_spent_run_budget_stops_it(self, mock_title, mock_crossref):
+        from tools.audit_metadata import match_loose_papers
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self._no_doi_paper(tmp)
+            match_loose_papers(tmp, load_manifest(manifest_path(tmp)), "me@example.com", deep=True)
+            mock_title.assert_called()
+            mock_title.reset_mock()
+            (tmp / ".discovery" / "loose_review.json").unlink()
+            counts = match_loose_papers(tmp, load_manifest(manifest_path(tmp)), "me@example.com", deep=True,
+                                        max_seconds=1e-9)
+            self.assertEqual(counts["loose_for_review"], 1)
+            mock_title.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -276,10 +276,11 @@ tagged through `literature profile project <folder> <slug>` is pinned the same w
 
 **Loose papers.** A PDF no manifest entry claims (dropped in by hand) is handled by every audit:
 1. Not transcribed yet: listed in `loose_papers.md`; convert it, and the next audit sees it.
-2. Transcribed: the audit reads the paper's own text. A DOI printed in the opening, or the title at the top, is looked
-   up in OpenAlex, then by title in Crossref for papers OpenAlex lacks (a journal News & Views piece, say); only a
-   record whose title and one author's surname both appear in the paper's opening is accepted (`loose_match.py`).
-   Crossref is sent the title only, never a contact address. An accepted paper becomes a `downloaded` manifest entry (`matched_by: loose_audit`) with a
+2. Transcribed: the audit reads the paper's own text. A DOI printed in the opening is looked up in OpenAlex (one
+   request, seconds). Only a record whose title and one author's surname both appear in the paper's opening is
+   accepted (`loose_match.py`); this is a text check against the registry record, not a similarity search over
+   authors. A paper that prints no DOI is NOT searched by title unless the audit runs with `--deep-match` (below), and
+   goes to the review queue with the reason "title search is off". An accepted paper becomes a `downloaded` manifest entry (`matched_by: loose_audit`) with a
    sidecar, is stamped on its card, and, if it sat in the root, is filed under its topic folder.
 3. Anything else is queued in `.discovery/loose_review.json` with the reason and any unconfirmed proposal, and shown in
    `loose_papers.md`; it is never filed on a guess. The owner decides on a review page (`accept` the proposal,
@@ -291,6 +292,20 @@ tagged through `literature profile project <folder> <slug>` is pinned the same w
    host `owner-named.invalid`, which can never be fetched. The paper gets a `downloaded` entry and a sidecar with its kind and
    issuer; run `manual_identity --index-root` (or `convert_journal_articles --backfill-identity`) to stamp its card.
    `--skip-loose-match` turns the lookups off (they send only a DOI or a title of a paper already on disk).
+
+**Known limit: title search is slow and unreliable, so it is opt-in.** Looking a paper up by title (`--deep-match`:
+the top title lines searched in OpenAlex, then in Crossref, which is sent the title only, never a contact address)
+costs minutes per paper that cannot be found. Each request has a 30-second timeout and up to 3 attempts with waits, a
+paper tries up to 3 titles in 2 registries, and a scan with a garbled first page fails every one of them. There is no
+way to know a paper is absent from the registries except by failing, and a paper may simply have no DOI or no OpenAlex
+record (reports, working papers, News & Views pieces). A real run on 26 papers in one folder took tens of minutes to
+get through 10 of them. So:
+- The default audit looks up printed DOIs only and queues every other paper for review, with a reason that says
+  whether it was not found or not searched. Review the queue by hand; that is usually faster than the lookups.
+- `--deep-match` is for an unattended (overnight) run. Each paper has a time budget
+  (`loose_match.DEFAULT_PAPER_BUDGET_SECONDS`, 60 s, checked between lookups, so one slow lookup can overrun it by its
+  own retries) and the whole run stops searching after `--loose-max-minutes` (default 120). Papers not reached are
+  retried on the next deep run; nothing is adopted without the text check above.
 
 Long reports: choose `report` on the oversize review to transcribe them and mark their card `publication_kind:
 report`; `index_search query --publication-kind report` (or `journal_article`, ...) filters search by kind.

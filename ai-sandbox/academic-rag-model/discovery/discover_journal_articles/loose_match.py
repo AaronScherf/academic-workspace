@@ -4,8 +4,12 @@ Identifies PDFs that no manifest entry claims (see tools.audit_metadata.find_loo
 the ones it can identify with certainty and queue the rest for the owner.
 
 A paper is matched by its own text, never by a guess:
-1. a DOI printed in the opening of the converted text, resolved in OpenAlex; or
-2. the title the converter put at the top of the text, searched in OpenAlex.
+1. a DOI printed in the opening of the converted text, resolved in OpenAlex (one request, seconds); or
+2. only with `search_titles=True` (the audit's `--deep-match`): the title the converter put at the top of the text,
+   searched in OpenAlex and then Crossref. Title searches are slow (a failing request can take over a minute with its
+   retries, and a paper may try three titles in two registries), so they are OFF by default, bounded by a per-paper
+   time budget and an optional deadline for the whole run, and meant for an overnight run. A paper that prints no DOI
+   and gets no title search goes straight to the review queue.
 A candidate counts as a MATCH only when the registry's title appears in the paper's opening and one registry author's
 surname does too (the same identity test manual_identity uses). A candidate that fails that test is shown to the
 owner as a PROPOSAL, never adopted. Nothing is sent to OpenAlex except a DOI or a title of a paper already on disk.
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import unicodedata
 from pathlib import Path
 
@@ -115,12 +120,28 @@ def _similar(a: str, b: str) -> bool:
     return bool(wa and wb) and len(wa & wb) / min(len(wa), len(wb)) >= 0.5
 
 
+DEFAULT_PAPER_BUDGET_SECONDS = 60.0
+
+
 def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title,
-             resolve_title_registry=None) -> tuple[Work | None, Work | None, str]:
-    """(match, proposal, reason). `match` is verified; `proposal` is an unverified candidate for the owner."""
+             resolve_title_registry=None, *, search_titles: bool = False,
+             budget_seconds: float | None = DEFAULT_PAPER_BUDGET_SECONDS,
+             deadline: float | None = None) -> tuple[Work | None, Work | None, str]:
+    """(match, proposal, reason). `match` is verified; `proposal` is an unverified candidate for the owner.
+
+    A printed DOI is always tried. Title searches run only when `search_titles` is true, and stop at the first of
+    `budget_seconds` spent on this paper or `deadline` (a `time.monotonic()` value for the whole run). The budget is
+    checked between lookups, so one slow lookup can overrun it by its own retries (a minute or two). When searches
+    stop early the reason says so, so the owner can tell "not found" from "not searched"."""
     head = head_text(md_text)
     proposal: Work | None = None
     reason = "no DOI or title found in the opening of the text"
+    started = time.monotonic()
+
+    def out_of_time() -> bool:
+        now = time.monotonic()
+        return (deadline is not None and now >= deadline) or (budget_seconds is not None and now - started >= budget_seconds)
+
     for doi in printed_dois(head)[:3]:
         work = resolve_doi(doi, mailto)
         if work is None:
@@ -128,7 +149,14 @@ def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve
         if verifies(work, head):
             return work, None, f"DOI {doi} printed in the text; registry title and an author are in the opening"
         proposal, reason = proposal or work, f"DOI {doi} is printed, but the registry record does not match the opening"
+    if not search_titles:
+        if proposal is None and title_guesses(head):
+            reason = "no DOI printed in the opening; title search is off (run the audit with --deep-match, ideally overnight)"
+        return None, proposal, reason
     for title in title_guesses(head):
+        if out_of_time():
+            return None, proposal, (reason if proposal else "title search stopped: out of time for this paper or run; "
+                                    "it is retried on the next --deep-match run")
         work = resolve_title(title, mailto)
         if work is not None:
             if verifies(work, head):
@@ -141,6 +169,9 @@ def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve
             reason = f'no OpenAlex record for the title "{title[:80]}"'
     if resolve_title_registry is not None:  # a second registry for papers OpenAlex lacks (Crossref)
         for title in title_guesses(head):
+            if out_of_time():
+                return None, proposal, (reason if proposal else "Crossref search stopped: out of time for this paper "
+                                        "or run; it is retried on the next --deep-match run")
             work = resolve_title_registry(title, mailto)
             if work is None:
                 continue
