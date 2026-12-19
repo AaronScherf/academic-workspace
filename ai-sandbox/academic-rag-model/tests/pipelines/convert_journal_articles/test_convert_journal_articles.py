@@ -150,5 +150,35 @@ class TestMainOversizedPageGate(unittest.TestCase):
             self.assertEqual(kwargs["known_doc_types"], _JOURNAL_DOC_TYPES)
 
 
+class TestStampListIdentity(unittest.TestCase):
+    def _args(self, tmp):
+        import argparse
+        return argparse.Namespace(articles_dir=tmp, index_root=tmp)
+
+    def test_links_converted_papers_to_the_list_under_the_given_index_root(self):
+        from pipelines.convert_journal_articles import convert_journal_articles as cja
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("discovery.discover_journal_articles.manifest.load_manifest", return_value={"10.1/a": {"title": "t"}}), \
+                    patch("discovery.discover_journal_articles.manual_identity.stamp_manual_downloads",
+                          return_value={"written": 1, "stamped": 1}) as stamp:
+                cja._stamp_list_identity(self._args(tmp))
+            stamp.assert_called_once()
+            self.assertEqual(stamp.call_args.kwargs["index_root"], tmp)
+
+    def test_an_empty_manifest_does_nothing(self):
+        from pipelines.convert_journal_articles import convert_journal_articles as cja
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("discovery.discover_journal_articles.manifest.load_manifest", return_value={}), \
+                    patch("discovery.discover_journal_articles.manual_identity.stamp_manual_downloads") as stamp:
+                cja._stamp_list_identity(self._args(tmp))
+            stamp.assert_not_called()
+
+    def test_a_failure_never_fails_the_conversion(self):
+        from pipelines.convert_journal_articles import convert_journal_articles as cja
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("discovery.discover_journal_articles.manifest.load_manifest", side_effect=OSError("locked")):
+                cja._stamp_list_identity(self._args(tmp))  # must not raise
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -172,7 +172,7 @@ and `doi`, `url` and `where_found` where you have them. Run
 once per article. It checks identity only (that a registry holds this work with these authors, year and title),
 not what the paper says. Never drop an item it flags. Describe anything marked FLAGGED, DEFECT or GRAY_CANDIDATE as
 unverified wherever you use it, and never tag it `[source-verified]`. Reports and programme documents are not
-journal articles: GRAY_CANDIDATE items go to the separate reports process. See
+journal articles: GRAY_CANDIDATE items go to the no-DOI source route (`add_sources`, Route 5 in the journal discovery README), recorded with a kind and issuer and never as verified journal articles. See
 [the checker README](ai-sandbox/academic-rag-model/reference_checker/README.md#batch-lookup-for-agents).
 
 ## Bug report intake

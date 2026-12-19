@@ -93,7 +93,7 @@ def _lookup_one(index: int, entry: dict, client) -> LookupResult:
         return LookupResult(index, FLAGGED, "registry search unavailable: could not rule the title out", None, "")
     if entry.get("url") and entry.get("where_found"):
         return LookupResult(index, GRAY_CANDIDATE, "not in Crossref or OpenAlex; retrieved from "
-                            f"{entry['where_found']}: route to the reports process, not verified", None, "")
+                            f"{entry['where_found']}: record via add_sources (no-DOI route), not verified", None, "")
     return LookupResult(index, FLAGGED, "not found in Crossref or OpenAlex, and no retrieval evidence given", None, "")
 
 

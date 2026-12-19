@@ -142,7 +142,7 @@ Input is a JSON list (or `{"items": [...]}`). Each item: `title`, `authors` (lis
 | `VERIFIED_NO_DOI` | no DOI given or found, but a Crossref or OpenAlex record without a DOI matches title (score at least 0.92), authors and year (within one year) |
 | `DEFECT` | the DOI is unregistered or belongs to a different work |
 | `FLAGGED` | not found, authors or year disagree, title missing, or a registry could not be reached; the reason says which |
-| `GRAY_CANDIDATE` | not in either registry, but `url` and `where_found` show it was retrieved; not verified, for the separate reports process |
+| `GRAY_CANDIDATE` | not in either registry, but `url` and `where_found` show it was retrieved; not verified; record it through the no-DOI source route (`discovery.discover_journal_articles.add_sources`) with a kind and issuer |
 
 Options: `--format json|markdown`, `--offline`, `--refresh`, `--pace`, `--exit-nonzero-on-findings` (exit 1 unless every item is `VERIFIED` or `VERIFIED_NO_DOI`); exit 2 for unreadable input. Data sent: the DOI, or the title and author surnames. `where_found` and `snippet` never leave the machine. Measured 2026-12-15 on a cold cache: 50 items (38 with DOIs, 10 title only, 1 invented, 1 gray candidate) took 56 s with no rate-limit responses; repeats are answered from the cache. One work often has several same-title records (working paper, preprint, published article); the lookup matches any of them whose authors and year agree. Title-only search covers Crossref and OpenAlex; DataCite and arXiv are reached by DOI.
 

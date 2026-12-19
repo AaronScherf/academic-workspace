@@ -77,6 +77,9 @@ python -m pipelines.convert_journal_articles.convert_journal_articles --submit r
 * `--backfill-identity` stamps OpenAlex id, DOI, topics and year from each paper's discovery
   `.meta.json` sidecar onto its index card. No transcription, no API calls; papers converted before
   this existed need it once. Newly converted papers are stamped automatically.
+  After a `--submit` or an API run (and with `--backfill-identity`) it also links papers that have no sidecar to their
+  download-list entry (`manual_identity`): a paper saved by hand gets its sidecar, DOI, year and kind as soon as it is
+  indexed. This step is best effort and never fails a conversion; ambiguous and unmatched papers are only counted.
 * `--dry-run` works with any driver and needs no flags.
 
 * Defaults to `research/journal-articles` (the folder next to this

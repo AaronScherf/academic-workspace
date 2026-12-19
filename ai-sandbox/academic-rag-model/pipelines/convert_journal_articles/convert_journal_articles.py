@@ -220,6 +220,33 @@ def _submit(pdf_paths: list[str], args) -> None:
                 print(f"[{slug}] {status}")
                 if status.startswith("converted"):
                     attach_identity(pdf_path, args.index_root)
+        _stamp_list_identity(args)
+
+
+def _stamp_list_identity(args) -> None:
+    """Links converted papers that have no sidecar to their download-list entry (see manual_identity): writes the
+    sidecar and stamps the card, so a paper saved by hand gets its DOI, year and kind as soon as it is indexed.
+    The caller holds the corpus write lock. Best effort: a missing manifest or a failure never fails a conversion."""
+    try:
+        from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+        from discovery.discover_journal_articles.manual_identity import stamp_manual_downloads
+        manifest = load_manifest(manifest_path(args.articles_dir))
+        if not manifest:
+            return
+        counts = stamp_manual_downloads(args.articles_dir, manifest, index_root=args.index_root)
+        print(f"List identity: {counts.get('written', 0)} sidecar(s) written, {counts.get('stamped', 0)} card(s) stamped, "
+              f"{counts.get('ambiguous', 0)} ambiguous, {counts.get('unmatched', 0)} not on the list.")
+    except Exception as err:  # identity is a convenience; never lose a finished conversion over it
+        print(f"List identity skipped: {err}")
+
+
+def _stamp_list_identity_locked(args) -> None:
+    """The API driver has no surrounding lock, so take it here. Best effort, like _stamp_list_identity."""
+    try:
+        with corpus_write_lock([args.index_root], "journal list identity"):
+            _stamp_list_identity(args)
+    except Exception as err:  # e.g. an index root outside a git repository
+        print(f"List identity skipped: {err}")
 
 
 def _backfill_identity(pdf_paths: list[str], args) -> None:
@@ -229,6 +256,7 @@ def _backfill_identity(pdf_paths: list[str], args) -> None:
         for pdf_path in pdf_paths:
             if attach_identity(pdf_path, args.index_root):
                 stamped += 1
+        _stamp_list_identity(args)
     print(f"Identity backfill: stamped {stamped} of {len(pdf_paths)} paper(s) "
           f"(the rest have no sidecar or no index card yet).")
 
@@ -353,6 +381,7 @@ def main():
     for pdf_path in pdf_paths:
         process_pdf(pdf_path, client, args.model, args.index_root, **_process_kwargs())
         attach_identity(pdf_path, args.index_root)
+    _stamp_list_identity_locked(args)
 
 
 if __name__ == "__main__":
