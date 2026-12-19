@@ -221,6 +221,25 @@ def resolve_work_by_title(title: str, mailto: str) -> Work | None:
     return _work_from_openalex(results[0]) if results else None
 
 
+def resolve_work_by_title_crossref(title: str, mailto: str = "") -> Work | None:
+    """The best Crossref match for a free-text title, as a Work (no OpenAlex id), or None. For a paper OpenAlex has
+    no record of, such as a journal News & Views piece. Callers must check the result against the paper's own
+    text. `mailto` is accepted for the resolver signature and deliberately not sent: Crossref needs no contact."""
+    try:
+        response = fetch_with_retries("GET", "https://api.crossref.org/works",
+                                      params={"query.bibliographic": title, "rows": 1})
+    except FetchError:
+        return None
+    items = (response.json().get("message") or {}).get("items") or []
+    if not items or not items[0].get("DOI"):
+        return None
+    record = items[0]
+    authors = [" ".join(p for p in (a.get("given"), a.get("family")) if p) for a in record.get("author") or []]
+    date = ((record.get("issued") or {}).get("date-parts") or [[None]])[0]
+    return Work(openalex_id="", doi=record["DOI"].lower(), title=(record.get("title") or ["Untitled"])[0],
+                authors=[a for a in authors if a], year=date[0] if date else None, abstract=None)
+
+
 def resolve_work_by_openalex_id(openalex_id: str, mailto: str) -> Work | None:
     """Looks a Work up directly by its OpenAlex ID (GET /works/{id}),
     for manifest keys that were built from an OpenAlex ID rather than a

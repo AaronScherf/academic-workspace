@@ -26,6 +26,17 @@ def _loose_paper(root: Path, folder: str | None, stem: str = "dropped", text: st
     return base / f"{stem}.pdf"
 
 
+_CROSSREF_PATCH = patch("tools.audit_metadata.resolve_work_by_title_crossref", return_value=None)
+
+
+def setUpModule():
+    _CROSSREF_PATCH.start()  # the audit's second registry must never reach the network in these tests
+
+
+def tearDownModule():
+    _CROSSREF_PATCH.stop()
+
+
 class TestIdentify(unittest.TestCase):
     def test_a_printed_doi_that_the_registry_confirms_is_a_match(self):
         work, proposal, why = loose_match.identify(TEXT, "m@x", lambda d, m: _work(), lambda t, m: None)
@@ -79,6 +90,52 @@ class TestIdentify(unittest.TestCase):
 
     def test_a_long_proposal_title_is_cut_for_the_ledger(self):
         self.assertEqual(len(loose_match.proposal_summary(_work(title="x" * 500))["title"]), 200)
+
+    def test_a_second_registry_confirms_a_paper_openalex_does_not_have(self):
+        crossref = _work(doi="10.1038/d41586-000-00000-0")
+        work, proposal, why = loose_match.identify(
+            TEXT.replace("DOI: 10.1234/abc.", ""), "m@x", lambda d, m: None, lambda t, m: None,
+            resolve_title_registry=lambda t, m: crossref)
+        self.assertEqual(work.doi, "10.1038/d41586-000-00000-0")
+        self.assertIsNone(proposal)
+        self.assertIn("Crossref", why)
+
+    def test_the_second_registry_is_only_a_proposal_when_the_text_does_not_confirm_it(self):
+        other = _work(title="Mobile money and household savings in rural Uganda", authors=("Zed Other",))
+        work, proposal, why = loose_match.identify(
+            TEXT.replace("DOI: 10.1234/abc.", ""), "m@x", lambda d, m: None, lambda t, m: None,
+            resolve_title_registry=lambda t, m: other)
+        self.assertIsNone(work)
+        self.assertEqual(proposal.title, other.title)
+
+    def test_no_second_registry_by_default(self):
+        work, proposal, why = loose_match.identify(TEXT.replace("DOI: 10.1234/abc.", ""), "m@x",
+                                                   lambda d, m: None, lambda t, m: None)
+        self.assertIsNone(work)
+
+    def test_crossref_record_becomes_a_work_without_sending_a_contact_address(self):
+        from discovery.discover_journal_articles import discovery
+
+        class Resp:
+            def json(self):
+                return {"message": {"items": [{"DOI": "10.1038/D41586-025-04053-W", "title": ["AI is transforming the economy"],
+                                              "author": [{"given": "Daniel", "family": "Björkegren"}],
+                                              "issued": {"date-parts": [[2025, 12, 16]]}}]}}
+
+        with patch.object(discovery, "fetch_with_retries", return_value=Resp()) as fetch:
+            work = discovery.resolve_work_by_title_crossref("AI is transforming the economy", "me@example.org")
+        self.assertEqual((work.doi, work.year, work.authors), ("10.1038/d41586-025-04053-w", 2025, ["Daniel Björkegren"]))
+        self.assertNotIn("me@example.org", str(fetch.call_args))
+
+    def test_crossref_hit_without_a_doi_is_none(self):
+        from discovery.discover_journal_articles import discovery
+
+        class Resp:
+            def json(self):
+                return {"message": {"items": [{"title": ["x"]}]}}
+
+        with patch.object(discovery, "fetch_with_retries", return_value=Resp()):
+            self.assertIsNone(discovery.resolve_work_by_title_crossref("x"))
 
     def test_nothing_found_gives_a_reason_and_no_proposal(self):
         work, proposal, why = loose_match.identify("---\n---\n\nshort", "m@x", lambda d, m: None, lambda t, m: None)
@@ -187,3 +244,46 @@ class TestOwnerDecisions(unittest.TestCase):
             result = audit(tmp, str(tmp), "m@x")
             self.assertEqual(result["loose_for_review"], 0)
             self.assertNotIn("dropped.pdf", (tmp / "loose_papers.md").read_text(encoding="utf-8"))
+
+
+class TestOwnerNamedSource(unittest.TestCase):
+    def _decide(self, tmp, choice, stem="memo"):
+        _loose_paper(tmp, "crisis_transfer_review", stem=stem, text="---\n---\n\n# Project Completion Review: Hunger Safety Net Programme\n\nAugust 2019")
+        return loose_match.apply_decisions(tmp, {f"crisis_transfer_review/{stem}.pdf": choice}, "m@x")
+
+    def test_a_document_named_without_a_link_gets_a_reserved_host_key_and_a_sidecar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            out = self._decide(tmp, "source:evaluation|FCDO DevTracker|GB-1-204258 Project Completion Review|2019")
+            key = "https://owner-named.invalid/fcdo-devtracker/gb-1-204258-project-completion-review"
+            self.assertEqual(out["crisis_transfer_review/memo.pdf"], f"adopted as {key}")
+            entry = load_manifest(manifest_path(tmp))[key]
+            self.assertEqual((entry["status"], entry["kind"], entry["issuer"], entry["year"]),
+                             ("downloaded", "evaluation", "FCDO DevTracker", 2019))
+            self.assertEqual(entry["issuer_doc_id"], "GB-1-204258 Project Completion Review")
+            side = json.loads((tmp / "crisis_transfer_review" / "memo.meta.json").read_text(encoding="utf-8"))
+            self.assertEqual((side["kind"], side["issuer"], side["year"], side["doi"]), ("evaluation", "FCDO DevTracker", 2019, None))
+            self.assertEqual(loose_match.open_items(tmp), {})
+
+    def test_a_document_with_a_link_is_keyed_by_its_canonical_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self._decide(tmp, "source:report|ALNAP|https://www.alnap.org/x/report/?utm_source=a")
+            self.assertIn("https://alnap.org/x/report", load_manifest(manifest_path(tmp)))
+
+    def test_a_malformed_or_unknown_kind_choice_raises_before_anything_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            _loose_paper(tmp, "crisis_transfer_review", stem="memo")
+            for bad in ("source:report|ALNAP", "source:novel|ALNAP|doc", "source:report||doc", "source:report|ALNAP|doc|19x"):
+                with self.assertRaises(ValueError):
+                    loose_match.apply_decisions(tmp, {"crisis_transfer_review/memo.pdf": bad}, "m@x")
+            self.assertFalse(manifest_path(tmp).exists())
+
+    def test_a_document_already_in_the_corpus_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            first = self._decide(tmp, "source:report|ALNAP|Same Doc", stem="one")
+            second = self._decide(tmp, "source:report|ALNAP|Same Doc", stem="two")
+            self.assertTrue(first["crisis_transfer_review/one.pdf"].startswith("adopted"))
+            self.assertTrue(second["crisis_transfer_review/two.pdf"].startswith("refused"))

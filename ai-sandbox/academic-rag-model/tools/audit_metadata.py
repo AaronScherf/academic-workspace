@@ -35,7 +35,9 @@ from pathlib import Path
 from core.env.gemini_utils import load_dotenv_override
 from reference_checker.checker import DOI as _DOI_RE, check, clean_identifier, strict_tier
 from discovery.discover_journal_articles import loose_match
-from discovery.discover_journal_articles.discovery import resolve_work_by_doi, resolve_work_by_title
+from discovery.discover_journal_articles.discovery import (
+    resolve_work_by_doi, resolve_work_by_title, resolve_work_by_title_crossref,
+)
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.manifest import (
     is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, project_folders_path,
@@ -353,7 +355,8 @@ def match_loose_papers(articles_dir, manifest: dict, mailto: str) -> dict:
         try:
             work, proposal, reason = loose_match.identify(
                 md.read_text(encoding="utf-8", errors="ignore"), mailto,
-                resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title)
+                resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title,
+                resolve_title_registry=resolve_work_by_title_crossref)
         except Exception as exc:  # a lookup failure must not stop the audit; the paper is retried next run
             print(f"  [warn] loose paper {row['path']}: lookup failed ({exc}); will retry next run")
             continue

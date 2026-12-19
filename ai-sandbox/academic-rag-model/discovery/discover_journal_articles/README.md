@@ -277,12 +277,19 @@ tagged through `literature profile project <folder> <slug>` is pinned the same w
 **Loose papers.** A PDF no manifest entry claims (dropped in by hand) is handled by every audit:
 1. Not transcribed yet: listed in `loose_papers.md`; convert it, and the next audit sees it.
 2. Transcribed: the audit reads the paper's own text. A DOI printed in the opening, or the title at the top, is looked
-   up in OpenAlex; only a record whose title and one author's surname both appear in the paper's opening is accepted
-   (`loose_match.py`). An accepted paper becomes a `downloaded` manifest entry (`matched_by: loose_audit`) with a
+   up in OpenAlex, then by title in Crossref for papers OpenAlex lacks (a journal News & Views piece, say); only a
+   record whose title and one author's surname both appear in the paper's opening is accepted (`loose_match.py`).
+   Crossref is sent the title only, never a contact address. An accepted paper becomes a `downloaded` manifest entry (`matched_by: loose_audit`) with a
    sidecar, is stamped on its card, and, if it sat in the root, is filed under its topic folder.
 3. Anything else is queued in `.discovery/loose_review.json` with the reason and any unconfirmed proposal, and shown in
    `loose_papers.md`; it is never filed on a guess. The owner decides on a review page (`accept` the proposal,
-   `identify:<doi>`, or `leave`); `python -m tools.audit_metadata --loose-decisions decisions.json` applies the answers.
+   `identify:<doi>`, `source:<kind>|<issuer>|<url or document name>[|<year>]`, or `leave`);
+   `python -m tools.audit_metadata --loose-decisions decisions.json` applies the answers. `source:` is for a report,
+   evaluation or web page that has no DOI: you name the kind (`report`, `evaluation`, `web_page`, `working_paper`), the
+   issuer, and its link or, with no link, a document name (`source:evaluation|FCDO DevTracker|GB-1-204258 Project
+   Completion Review|2019`). Nothing is looked up. A link becomes the entry's key; a name becomes a key on the reserved
+   host `owner-named.invalid`, which can never be fetched. The paper gets a `downloaded` entry and a sidecar with its kind and
+   issuer; run `manual_identity --index-root` (or `convert_journal_articles --backfill-identity`) to stamp its card.
    `--skip-loose-match` turns the lookups off (they send only a DOI or a title of a paper already on disk).
 
 Long reports: choose `report` on the oversize review to transcribe them and mark their card `publication_kind:

@@ -11,8 +11,9 @@ surname does too (the same identity test manual_identity uses). A candidate that
 owner as a PROPOSAL, never adopted. Nothing is sent to OpenAlex except a DOI or a title of a paper already on disk.
 
 Owner decisions live in <articles>/.discovery/loose_review.json (a ledger for the code; the review itself is an
-Artifact built from `open_items`): `accept` the proposal, `identify:<doi>` to name the paper, or `leave` (keep the
-file, stop listing it). `apply_decisions` carries them out.
+Artifact built from `open_items`): `accept` the proposal, `identify:<doi>` to name the paper, `source:<kind>|<issuer>|
+<url or document name>[|<year>]` for a report, evaluation or web page that has no DOI (the owner names it; nothing is
+looked up), or `leave` (keep the file, stop listing it). `apply_decisions` carries them out.
 """
 from __future__ import annotations
 
@@ -25,7 +26,10 @@ from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.discovery import (
     Work, doi_url, resolve_work_by_doi, resolve_work_by_openalex_id, resolve_work_by_title,
 )
-from discovery.discover_journal_articles.manifest import load_manifest, manifest_key, manifest_path, record_outcome, save_manifest
+from core.indexer.index_card import PUBLICATION_KINDS
+from discovery.discover_journal_articles.manifest import (
+    canonical_url, find_existing, load_manifest, manifest_key, manifest_path, record_outcome, save_manifest,
+)
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
 from discovery.discover_journal_articles.text_match import normalize
 
@@ -112,7 +116,7 @@ def _similar(a: str, b: str) -> bool:
 
 
 def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve_title=resolve_work_by_title,
-             ) -> tuple[Work | None, Work | None, str]:
+             resolve_title_registry=None) -> tuple[Work | None, Work | None, str]:
     """(match, proposal, reason). `match` is verified; `proposal` is an unverified candidate for the owner."""
     head = head_text(md_text)
     proposal: Work | None = None
@@ -135,6 +139,15 @@ def identify(md_text: str, mailto: str, resolve_doi=resolve_work_by_doi, resolve
                 reason = f'title search for "{title[:80]}" found nothing that resembles this paper'
         elif proposal is None:
             reason = f'no OpenAlex record for the title "{title[:80]}"'
+    if resolve_title_registry is not None:  # a second registry for papers OpenAlex lacks (Crossref)
+        for title in title_guesses(head):
+            work = resolve_title_registry(title, mailto)
+            if work is None:
+                continue
+            if verifies(work, head):
+                return work, None, "Crossref title search; registry title and an author are in the opening"
+            if proposal is None and _similar(title, work.title or ""):
+                proposal, reason = work, "Crossref title search found a similar but unconfirmed paper"
     return None, proposal, reason
 
 
@@ -176,11 +189,68 @@ def adopt(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, work: Wor
     return key
 
 
+_SYNTHETIC_HOST = "https://owner-named.invalid"  # reserved TLD: never resolves, never mistaken for a real link
+
+
+def parse_source_choice(choice: str) -> dict:
+    """`source:<kind>|<issuer>|<url or document name>[|<year>]` -> {kind, issuer, url, doc, year}. Raises ValueError."""
+    parts = [p.strip() for p in choice.split(":", 1)[1].split("|")]
+    if len(parts) not in (3, 4) or not all(parts[:3]):
+        raise ValueError(f"{choice!r}: use source:<kind>|<issuer>|<url or document name>[|<year>]")
+    kind, issuer, doc = parts[:3]
+    if kind not in PUBLICATION_KINDS:
+        raise ValueError(f"{choice!r}: kind must be one of {', '.join(PUBLICATION_KINDS)}")
+    year = None
+    if len(parts) == 4 and parts[3]:
+        if not re.fullmatch(r"(19|20)\d{2}", parts[3]):
+            raise ValueError(f"{choice!r}: the year must be four digits")
+        year = int(parts[3])
+    is_url = doc.lower().startswith(("http://", "https://"))
+    return {"kind": kind, "issuer": issuer, "url": canonical_url(doc) if is_url else None,
+            "doc": None if is_url else doc, "year": year}
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "x"
+
+
+def adopt_source(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, spec: dict) -> str | None:
+    """Claims a loose paper as a document without a DOI the owner has named. The key is the canonical URL, or for a
+    document with no link a reserved-host URL built from the issuer and document name. Returns the key, or None
+    (nothing changed) when that key already holds another paper's files."""
+    from discovery.discover_journal_articles.manual_identity import sidecar_data  # avoids a load-time cycle
+    key = spec["url"] or f"{_SYNTHETIC_HOST}/{_slug(spec['issuer'])}/{_slug(spec['doc'])}"
+    existing_key = find_existing(manifest, key, spec["issuer"], spec["doc"])
+    existing = manifest.get(existing_key) if existing_key else None
+    if existing and existing.get("status") in ("fetched", "downloaded"):
+        return None
+    key = existing_key or key
+    root = Path(articles_dir).resolve()
+    folder = None if pdf_path.resolve().parent == root else pdf_path.parent.name
+    head = head_text(md_path.read_text(encoding="utf-8", errors="ignore"))
+    metadata = {
+        "title": title_guess(head) or pdf_path.stem, "authors": [], "year": spec["year"], "kind": spec["kind"],
+        "issuer": spec["issuer"], "doi_url": spec["url"] or "",
+        **({"url": spec["url"]} if spec["url"] else {"issuer_doc_id": spec["doc"]}),
+        "matched_md_path": str(md_path), "matched_by": "loose_audit", "match_basis": "owner decision (source)",
+        **({"folder": folder} if folder else {}),
+    }
+    kept = {k: v for k, v in (existing or {}).items() if k not in ("status", "fetched_at")}
+    record_outcome(manifest, key, "downloaded", folder=folder, metadata={**kept, **metadata})
+    sidecar = pdf_path.with_suffix(".meta.json")
+    if not sidecar.exists():
+        write_json_atomic(sidecar, {**sidecar_data(key, manifest[key]), "source_tier": SOURCE_TIER})
+    return key
+
+
 def apply_decisions(articles_dir, decisions: dict[str, str], mailto: str) -> dict[str, str]:
     """Applies {relative pdf path: choice}. Returns what happened per path; an unknown choice raises first."""
     for rel, choice in decisions.items():
-        if choice not in ("accept", "leave") and not choice.startswith("identify:"):
-            raise ValueError(f"{rel}: unknown choice {choice!r}; use accept, identify:<doi> or leave")
+        if choice.startswith("source:"):
+            parse_source_choice(choice)  # raises ValueError for a malformed choice before anything is applied
+        elif choice not in ("accept", "leave") and not choice.startswith("identify:"):
+            raise ValueError(f"{rel}: unknown choice {choice!r}; use accept, identify:<doi>, source:<kind>|<issuer>|<url or "
+                             f"document name> or leave")
     ledger = load_ledger(articles_dir)
     manifest_file = manifest_path(articles_dir)
     manifest = load_manifest(manifest_file)
@@ -196,6 +266,14 @@ def apply_decisions(articles_dir, decisions: dict[str, str], mailto: str) -> dic
             continue
         if not pdf.exists() or not md.exists():
             result[rel] = "missing: PDF or transcript not found"
+            continue
+        if choice.startswith("source:"):
+            key = adopt_source(manifest, articles_dir, pdf, md, parse_source_choice(choice))
+            if key is None:
+                result[rel] = "refused: that document already has files in the corpus (a duplicate?)"
+                continue
+            entry["choice"] = "source"
+            result[rel] = f"adopted as {key}"
             continue
         if choice == "accept":
             proposal = entry.get("proposal") or {}
