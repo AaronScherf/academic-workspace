@@ -16,7 +16,7 @@ owner as a PROPOSAL, never adopted. Nothing is sent to OpenAlex except a DOI or 
 
 Owner decisions live in <articles>/.discovery/loose_review.json (a ledger for the code; the review itself is an
 Artifact built from `open_items`): `accept` the proposal, `identify:<doi>` to name the paper, `source:<kind>|<issuer>|
-<url or document name>[|<year>]` for a report, evaluation or web page that has no DOI (the owner names it; nothing is
+<url or document name>[|<year>]` (issuer may be empty when a link is given) for a report, evaluation or web page that has no DOI (the owner names it; nothing is
 looked up), or `leave` (keep the file, stop listing it). `apply_decisions` carries them out.
 """
 from __future__ import annotations
@@ -62,6 +62,25 @@ def _save_ledger(articles_dir, ledger: dict) -> None:
 
 def open_items(articles_dir) -> dict[str, dict]:
     return {rel: e for rel, e in load_ledger(articles_dir).items() if not e.get("choice")}
+
+
+def review_rows(articles_dir, folder: str | None = None) -> list[dict]:
+    """The open ledger items as rows for a review page, one per paper, in path order: `id`, `order`, `path`, the
+    opening's title `guesses` and printed `dois`, the `proposal` (only a registry-resolved one, which `accept` needs),
+    the `reason` it is queued, and `choice` (None). `folder` limits the rows to one folder of the articles tree."""
+    rows = []
+    for rel, entry in sorted(open_items(articles_dir).items()):
+        if folder and not rel.startswith(folder.rstrip("/") + "/"):
+            continue
+        pdf = Path(articles_dir) / rel
+        md = pdf.parent / "processed_outputs" / f"{pdf.stem}.md"
+        head = head_text(md.read_text(encoding="utf-8", errors="ignore")) if md.exists() else ""
+        proposal = entry.get("proposal")
+        rows.append({"id": f"i{len(rows) + 1:02d}", "order": len(rows) + 1, "path": rel,
+                     "guesses": title_guesses(head), "dois": printed_dois(head),
+                     "proposal": proposal if proposal and proposal.get("openalex_id") else None,
+                     "reason": entry.get("reason") or "", "choice": None})
+    return rows
 
 
 def _fold(text: str) -> str:
@@ -232,9 +251,12 @@ _SYNTHETIC_HOST = "https://owner-named.invalid"  # reserved TLD: never resolves,
 def parse_source_choice(choice: str) -> dict:
     """`source:<kind>|<issuer>|<url or document name>[|<year>]` -> {kind, issuer, url, doc, year}. Raises ValueError."""
     parts = [p.strip() for p in choice.split(":", 1)[1].split("|")]
-    if len(parts) not in (3, 4) or not all(parts[:3]):
+    if len(parts) not in (3, 4) or not parts[0] or not parts[2]:
         raise ValueError(f"{choice!r}: use source:<kind>|<issuer>|<url or document name>[|<year>]")
     kind, issuer, doc = parts[:3]
+    if not issuer and not doc.lower().startswith(("http://", "https://")):
+        raise ValueError(f"{choice!r}: a document named without a link needs an issuer (the issuer may be left empty "
+                         f"only when a link is given)")
     if kind not in PUBLICATION_KINDS:
         raise ValueError(f"{choice!r}: kind must be one of {', '.join(PUBLICATION_KINDS)}")
     year = None
@@ -243,7 +265,7 @@ def parse_source_choice(choice: str) -> dict:
             raise ValueError(f"{choice!r}: the year must be four digits")
         year = int(parts[3])
     is_url = doc.lower().startswith(("http://", "https://"))
-    return {"kind": kind, "issuer": issuer, "url": canonical_url(doc) if is_url else None,
+    return {"kind": kind, "issuer": issuer or None, "url": canonical_url(doc) if is_url else None,
             "doc": None if is_url else doc, "year": year}
 
 
@@ -267,7 +289,7 @@ def adopt_source(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, sp
     head = head_text(md_path.read_text(encoding="utf-8", errors="ignore"))
     metadata = {
         "title": title_guess(head) or pdf_path.stem, "authors": [], "year": spec["year"], "kind": spec["kind"],
-        "issuer": spec["issuer"], "doi_url": spec["url"] or "",
+        **({"issuer": spec["issuer"]} if spec["issuer"] else {}), "doi_url": spec["url"] or "",
         **({"url": spec["url"]} if spec["url"] else {"issuer_doc_id": spec["doc"]}),
         "matched_md_path": str(md_path), "matched_by": "loose_audit", "match_basis": "owner decision (source)",
         **({"folder": folder} if folder else {}),

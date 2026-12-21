@@ -296,6 +296,29 @@ class TestOwnerNamedSource(unittest.TestCase):
         _loose_paper(tmp, "crisis_transfer_review", stem=stem, text="---\n---\n\n# Project Completion Review: Hunger Safety Net Programme\n\nAugust 2019")
         return loose_match.apply_decisions(tmp, {f"crisis_transfer_review/{stem}.pdf": choice}, "m@x")
 
+    def test_review_rows_lists_open_items_for_a_folder_with_guesses_and_no_unresolved_proposal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            _loose_paper(tmp, "abca", stem="a", text="---\n---\n\nSome Working Paper Title On Costs\n\nBy A Writer")
+            _loose_paper(tmp, "other", stem="b")
+            loose_match.register(tmp, "abca/a.pdf", None, "no DOI printed")
+            loose_match.register(tmp, "other/b.pdf", None, "no DOI printed")
+            rows = loose_match.review_rows(tmp, folder="abca")
+            self.assertEqual([r["path"] for r in rows], ["abca/a.pdf"])
+            self.assertEqual((rows[0]["id"], rows[0]["choice"], rows[0]["proposal"]), ("i01", None, None))
+            self.assertIn("Some Working Paper Title On Costs", rows[0]["guesses"])
+            self.assertEqual(len(loose_match.review_rows(tmp)), 2)
+
+    def test_a_link_alone_is_enough_the_issuer_may_be_left_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            out = self._decide(tmp, "source:report||https://example.org/x/report")
+            key = "https://example.org/x/report"
+            self.assertEqual(out["crisis_transfer_review/memo.pdf"], f"adopted as {key}")
+            entry = load_manifest(manifest_path(tmp))[key]
+            self.assertNotIn("issuer", entry)
+            self.assertEqual(entry["kind"], "report")
+
     def test_a_document_named_without_a_link_gets_a_reserved_host_key_and_a_sidecar(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -320,7 +343,7 @@ class TestOwnerNamedSource(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             _loose_paper(tmp, "crisis_transfer_review", stem="memo")
-            for bad in ("source:report|ALNAP", "source:novel|ALNAP|doc", "source:report||doc", "source:report|ALNAP|doc|19x"):
+            for bad in ("source:report|ALNAP", "source:novel|ALNAP|doc", "source:report||doc", "source:report||", "source:report|ALNAP|doc|19x"):
                 with self.assertRaises(ValueError):
                     loose_match.apply_decisions(tmp, {"crisis_transfer_review/memo.pdf": bad}, "m@x")
             self.assertFalse(manifest_path(tmp).exists())

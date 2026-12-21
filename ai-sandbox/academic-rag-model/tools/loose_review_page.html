@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loose-paper review</title>
+<meta name="claude:search" content="A review checklist for PDFs in a research corpus that the system could not identify automatically. For each paper you pick one answer: accept the suggested match, give a DOI, name a report or working paper by hand, or leave it alone. Plain cards with radio buttons and a saved status line.">
+<style>
+  :root { --bg:#faf9f6; --fg:#1d1d1b; --mut:#6b6a66; --card:#fff; --line:#dedbd3; --acc:#1f5f8b; --ok:#2d6a3e; --warn:#9a5b00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ecebe6; --mut:#9b9a94; --card:#1f1f1d; --line:#35342f; --acc:#79b4de; --ok:#7fc795; --warn:#e0a84b; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--mut); margin:0 0 16px; }
+  #bar { position:sticky; top:0; background:var(--bg); padding:8px 0; border-bottom:1px solid var(--line); margin-bottom:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  #count { font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  .card.done { border-left:4px solid var(--ok); }
+  .path { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; color:var(--mut); word-break:break-all; }
+  .guess { font-weight:600; margin:4px 0; }
+  .snip { color:var(--mut); font-size:13px; margin:4px 0 8px; }
+  .why { font-size:13px; color:var(--warn); margin:4px 0 8px; }
+  .prop { font-size:13px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:4px 0 8px; }
+  .hint { font-size:13px; color:var(--mut); margin:4px 0 8px; }
+  fieldset { border:0; padding:0; margin:0; }
+  label.opt { display:flex; gap:8px; align-items:center; padding:3px 0; flex-wrap:wrap; }
+  label.opt.off { opacity:.45; }
+  input[type=text], select { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
+  input.doi { width:260px; } input.issuer { width:170px; } input.doc { width:240px; } input.year { width:70px; }
+  .status { font-size:12.5px; margin-top:6px; color:var(--mut); min-height:1.2em; }
+  .status.err { color:var(--warn); } .status.ok { color:var(--ok); }
+  #empty, #offline { color:var(--mut); }
+  button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Loose-paper review</h1>
+  <p class="sub">PDFs that the audit could not identify from a printed DOI. Choose one answer per paper; it saves as you click. Claude applies the answers with the pipeline afterwards.</p>
+  <div id="bar"><span id="count"></span><button id="copyall" type="button">Copy all choices</button><span id="copied" class="sub"></span></div>
+  <div id="list"></div>
+  <p id="offline" hidden>Waiting for the saved review items. If this stays empty, the page is not connected to its database.</p>
+</main>
+<script>
+const KINDS = ["journal_article","working_paper","report","evaluation","web_page"];
+const cards = new Map();   // doc id -> {el, data}
+let dbRef = null;
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+  for (const kid of kids) e.append(kid);
+  return e;
+}
+
+function choiceString(form) {
+  if (!form || !form.mode) return null;
+  if (form.mode === "accept") return "accept";
+  if (form.mode === "leave") return "leave";
+  if (form.mode === "identify") { const d = (form.doi || "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, ""); return d ? "identify:" + d : null; }
+  if (form.mode === "source") {
+    const issuer = (form.issuer || "").trim(), doc = (form.doc || "").trim(), y = (form.year || "").trim();
+    // The issuer may stay empty when a link is given; a document named without a link needs one.
+    if (!doc || (!issuer && !/^https?:\/\//i.test(doc)) || (y && !/^(19|20)\d{2}$/.test(y))) return null;
+    return "source:" + [form.kind || "report", issuer, doc].concat(y ? [y] : []).join("|");
+  }
+  return null;
+}
+
+function buildCard(id, d) {
+  const form = Object.assign({ mode: "", doi: "", kind: "report", issuer: "", doc: "", year: "" }, d.form || {});
+  const root = el("section", { class: "card", id: "c-" + id });
+  root.append(el("div", { class: "path", text: d.path }));
+  root.append(el("div", { class: "guess", text: (d.guesses || []).slice(0, 2).join(" · ") || "(no title found)" }));
+  root.append(el("div", { class: "snip", text: d.snippet || "" }));
+  if (d.hint) root.append(el("div", { class: "hint", text: "Claude's note: " + d.hint }));
+  root.append(el("div", { class: "why", text: "Why it is queued: " + (d.reason || "") }));
+  const hasProp = !!(d.proposal && d.proposal.openalex_id);
+  if (hasProp) root.append(el("div", { class: "prop", text: "Proposed match: " + d.proposal.title + " (" + (d.proposal.year || "n.d.") + "), DOI " + d.proposal.doi + ", " + (d.proposal.authors || []).slice(0, 3).join(", ") }));
+  const fs = el("fieldset");
+  const name = "m-" + id;
+  const radio = (mode, label, extra, off) => {
+    const r = el("input", { type: "radio", name, value: mode, id: name + "-" + mode });
+    if (off) r.disabled = true;
+    r.checked = form.mode === mode;
+    const l = el("label", { class: "opt" + (off ? " off" : ""), for: name + "-" + mode }, r, document.createTextNode(label));
+    if (extra) for (const x of extra) l.append(x);
+    fs.append(l);
+    return r;
+  };
+  radio("accept", "Accept the proposed match" + (hasProp ? "" : " (none proposed)"), null, !hasProp);
+  const doi = el("input", { type: "text", class: "doi", placeholder: "10.xxxx/xxxxx", "aria-label": "DOI", id: name + "-doi" }); doi.value = form.doi;
+  radio("identify", "Identify by DOI:", [doi]);
+  const kind = el("select", { "aria-label": "Kind", id: name + "-kind" });
+  for (const k of KINDS) { const o = el("option", { value: k, text: k }); if (k === form.kind) o.selected = true; kind.append(o); }
+  const issuer = el("input", { type: "text", class: "issuer", placeholder: "issuer (optional with a link)", "aria-label": "Issuer", id: name + "-issuer" }); issuer.value = form.issuer;
+  const docIn = el("input", { type: "text", class: "doc", placeholder: "URL or document name", "aria-label": "URL or document name", id: name + "-doc" }); docIn.value = form.doc;
+  const year = el("input", { type: "text", class: "year", placeholder: "year", "aria-label": "Year", id: name + "-year", inputmode: "numeric" }); year.value = form.year;
+  radio("source", "Name it by hand (no DOI):", [kind, issuer, docIn, year]);
+  radio("leave", "Leave it (do not adopt)");
+  root.append(fs);
+  const status = el("div", { class: "status" });
+  root.append(status);
+
+  let timer = null;
+  const read = () => {
+    const mode = (fs.querySelector("input[type=radio]:checked") || {}).value || "";
+    return { mode, doi: doi.value, kind: kind.value, issuer: issuer.value, doc: docIn.value, year: year.value };
+  };
+  const save = async () => {
+    const f = read();
+    const cs = choiceString(f);
+    status.className = "status";
+    try {
+      // The form is always saved as a draft; `choice` is set only once it is complete.
+      await dbRef.doc("loose_review/" + id).update({ form: f, choice: cs });
+      if (f.mode && !cs) { status.textContent = "Draft saved. To finish: " + (f.mode === "identify" ? "enter the DOI." : "enter a link, or a document name and an issuer (issuer optional with a link; year, if given, four digits)."); status.classList.add("err"); root.classList.remove("done"); updateCount(); return; }
+      status.textContent = cs ? "Saved: " + cs : "No choice saved.";
+      if (cs) status.classList.add("ok");
+      root.classList.toggle("done", !!cs);
+      updateCount();
+    } catch (e) { status.textContent = "Could not save: " + (e && e.message || e); status.classList.add("err"); }
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(save, 500); };
+  fs.addEventListener("change", e => { if (e.target.type === "radio") save(); else if (e.target.tagName === "SELECT") later(); });
+  fs.addEventListener("input", e => { if (e.target.type === "text") later(); });
+  if (d.choice) { root.classList.add("done"); status.textContent = "Saved: " + d.choice; status.classList.add("ok"); }
+  return { el: root, fs, doi, kind, issuer, docIn, year, status };
+}
+
+function patchCard(c, d) {
+  // Update from another viewer only when nothing in this card has focus.
+  if (c.el.contains(document.activeElement)) return;
+  const f = d.form || {};
+  c.fs.querySelectorAll("input[type=radio]").forEach(r => { r.checked = r.value === f.mode; });
+  if (f.doi != null) c.doi.value = f.doi;
+  if (f.kind) c.kind.value = f.kind;
+  if (f.issuer != null) c.issuer.value = f.issuer;
+  if (f.doc != null) c.docIn.value = f.doc;
+  if (f.year != null) c.year.value = f.year;
+  c.el.classList.toggle("done", !!d.choice);
+  c.status.className = "status" + (d.choice ? " ok" : "");
+  c.status.textContent = d.choice ? "Saved: " + d.choice : "";
+}
+
+function updateCount() {
+  let done = 0;
+  for (const c of cards.values()) if (c.data.choice) done++;
+  document.getElementById("count").textContent = done + " of " + cards.size + " decided";
+}
+
+document.getElementById("copyall").addEventListener("click", async () => {
+  const out = {};
+  for (const c of cards.values()) if (c.data.choice) out[c.data.path] = c.data.choice;
+  const text = JSON.stringify(out, null, 2);
+  try { await navigator.clipboard.writeText(text); document.getElementById("copied").textContent = "Copied " + Object.keys(out).length + " choices."; }
+  catch (e) { document.getElementById("copied").textContent = "Copy was refused; Claude reads the choices from the database."; }
+});
+
+(async () => {
+  const timer = setTimeout(() => { if (!cards.size) document.getElementById("offline").hidden = false; }, 10000);
+  const db = await claude.use("db");
+  if (!db) { document.getElementById("offline").hidden = false; return; }
+  dbRef = db;
+  db.collection("loose_review").onSnapshot(snap => {
+    clearTimeout(timer);
+    document.getElementById("offline").hidden = true;
+    const list = document.getElementById("list");
+    const docs = snap.docs.slice().sort((a, b) => (a.data().order || 0) - (b.data().order || 0));
+    for (const s of docs) {
+      const d = s.data();
+      let c = cards.get(s.id);
+      if (!c) {
+        const built = buildCard(s.id, d);
+        c = Object.assign(built, { data: d });
+        cards.set(s.id, c);
+        list.append(built.el);
+      } else { c.data = d; patchCard(c, d); }
+    }
+    updateCount();
+  }, err => { document.getElementById("offline").hidden = false; document.getElementById("offline").textContent = "Could not read the review items: " + (err && err.message || err); });
+})();
+</script>
+</body>
+</html>

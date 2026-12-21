@@ -293,6 +293,15 @@ tagged through `literature profile project <folder> <slug>` is pinned the same w
    issuer; run `manual_identity --index-root` (or `convert_journal_articles --backfill-identity`) to stamp its card.
    `--skip-loose-match` turns the lookups off (they send only a DOI or a title of a paper already on disk).
 
+   **Review page (repeatable).** `tools/loose_review_page.html` is the review page: one card per queued paper with
+   accept / identify by DOI / name by hand (issuer optional when a link is given; year optional) / leave. It keeps
+   what is typed as a draft and sets a card's `choice` only once it is complete, so nothing needs a placeholder.
+   To run it: publish the template as an Artifact with the `db` capability, seed its `loose_review/<id>` documents
+   from `loose_match.review_rows(articles_dir, folder=None)` (pass a folder to limit it; each row's `choice` starts
+   None), let the owner decide, then read the documents back and pass `{row["path"]: row["choice"]}` for the rows
+   with a `choice` to `loose_match.apply_decisions` (rows the owner skips stay queued). Papers it adopts in a project
+   folder are tagged with that project, on the manifest, the sidecar and (after `attach_identity`) the card.
+
 **Known limit: title search is slow and unreliable, so it is opt-in.** Looking a paper up by title (`--deep-match`:
 the top title lines searched in OpenAlex, then in Crossref, which is sent the title only, never a contact address)
 costs minutes per paper that cannot be found. Each request has a 30-second timeout and up to 3 attempts with waits, a
