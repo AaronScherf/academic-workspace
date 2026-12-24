@@ -230,7 +230,10 @@ def main():
             print(warning)
     results = run(args)
     check_file = Path(args.articles_dir) / ".discovery" / "reference_check.md"
-    print(render_report(results, args.check_references, check_file if check_file.exists() else None))
+    # Only a flagged, non-dry run writes or clears this file; any other run would point at an earlier run's list.
+    this_run_checked = args.check_references and not args.dry_run
+    print(render_report(results, args.check_references,
+                        check_file if this_run_checked and check_file.exists() else None))
     if not args.dry_run:
         print(f"Report written to {Path(args.articles_dir) / '.discovery' / 'doi_fetch_report.md'}")
 

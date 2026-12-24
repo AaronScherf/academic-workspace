@@ -42,7 +42,10 @@ def decide(citation: str, doi: str, client) -> GateDecision:
     citation = (citation or "").strip()
     if not citation:
         return GateDecision(False, "reference_held", None, NO_CITATION_REASON, "")
-    row = check({"citation": citation, "identifier": doi, "kind": "doi"}, client)
+    try:
+        row = check({"citation": citation, "identifier": doi, "kind": "doi"}, client)
+    except Exception as exc:  # one unexpected failure must hold this DOI, not abort the whole run
+        return GateDecision(False, "reference_held", None, f"check failed: {type(exc).__name__}: {exc}", "")
     tier, reason = strict_tier([row])
     registry_title = ((row.get("registry_answer") or {}).get("record") or {}).get("title") or ""
     if tier in _FETCH_TIERS:

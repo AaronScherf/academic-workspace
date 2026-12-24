@@ -127,3 +127,14 @@ def test_reference_check_file_absent_when_nothing_held(tmp_path):
     stale.write_text("old", encoding="utf-8")
     assert gate.write_reference_check_file(tmp_path, []) is None
     assert not stale.exists()
+
+
+def test_decide_holds_when_the_check_itself_raises(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(gate, "check", broken)
+    decision = gate.decide("Smith (2020). Mobile money and household savings in Kenya.", "10.1234/a",
+                           RecordedRegistry())
+    assert (decision.fetch, decision.outcome, decision.tier) == (False, "reference_held", None)
+    assert decision.reason.startswith("check failed: RuntimeError") and "boom" in decision.reason

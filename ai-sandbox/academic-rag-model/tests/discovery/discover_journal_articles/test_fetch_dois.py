@@ -229,3 +229,39 @@ def test_report_gains_checked_and_detail_columns_only_with_the_flag(tmp_path):
     on = render_report(results, check_references=True)
     assert "| Checked | Detail |" in on and "reference_defect" in on
     assert "Detail" not in render_report(results)
+
+
+def test_run_continues_after_one_doi_fails_its_check(tmp_path, monkeypatch):
+    from discovery.discover_journal_articles import reference_gate
+
+    real_check = reference_gate.check
+
+    def flaky(row, client):
+        if row["identifier"] == "10.1234/b":
+            raise RuntimeError("unexpected")
+        return real_check(row, client)
+
+    monkeypatch.setattr(reference_gate, "check", flaky)
+    text = f"10.1234/b  # {RIGHT}\n10.1234/a  # {RIGHT}\n"
+    results, articles, _, _ = _run_with_mocks(tmp_path, text, check_references=True)
+    assert {r["doi"]: r["outcome"] for r in results} == {"10.1234/b": "reference_held", "10.1234/a": "fetched"}
+    held = (articles / ".discovery" / "reference_check.md").read_text(encoding="utf-8")
+    assert "10.1234/b" in held and "10.1234/a" not in held
+
+
+def test_report_footer_ignores_a_check_file_left_by_an_earlier_run(tmp_path, monkeypatch, capsys):
+    from discovery.discover_journal_articles import fetch_dois
+
+    articles = tmp_path / "articles"
+    (articles / ".discovery").mkdir(parents=True)
+    (articles / ".discovery" / "reference_check.md").write_text("- stale https://doi.org/10.1234/old\n",
+                                                                 encoding="utf-8")
+    monkeypatch.setenv("OPENALEX_CONTACT_EMAIL", "someone@example.com")
+    monkeypatch.setattr("sys.argv", ["fetch_dois", "--doi", "10.1234/a", "--dry-run", "--articles-dir",
+                                     str(articles)])
+    with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
+               side_effect=lambda doi, mailto: _work(doi)), \
+         patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text",
+               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")):
+        fetch_dois.main()
+    assert "reference_check.md" not in capsys.readouterr().out
