@@ -888,6 +888,10 @@ def _cited_title(citation: str, record: dict) -> str:
     if title and venue and similarity(title, venue) >= 0.9:
         return ""
     if italic and re.match(r"^\s*[.,]?\s*(?:\d|doi\b|https?://)", remainder, re.I):
+        # APA italicises the journal, so italics followed by a locator look like a venue. They are the article's
+        # title when they match the registered one closely (a note may italicise the title instead).
+        if similarity(title, record.get("title") or "") >= 0.92:
+            return title
         return ""
     return title
 
