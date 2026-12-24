@@ -1,0 +1,85 @@
+{
+ "agency": {
+  "status": 200,
+  "data": [
+   {
+    "DOI": "10.15017/1500708",
+    "RA": "JaLC"
+   }
+  ]
+ },
+ "answer": {
+  "status": 200,
+  "data": {
+   "status": "OK",
+   "apiType": "doi",
+   "apiVersion": "v1",
+   "message": {
+    "total": 1,
+    "rows": 1,
+    "totalPages": 1,
+    "page": 1
+   },
+   "data": {
+    "siteId": "SI/NII.JAIRO",
+    "content_type": "BK",
+    "doi": "10.15017/1500708",
+    "url": "https://doi.org/10.15017/1500708",
+    "ra": "JaLC",
+    "prefix": "10.15017",
+    "site_name": "機関リポジトリ／Institutional Repository",
+    "publisher_list": [
+     {
+      "publisher_name": "Kyushu University",
+      "lang": "en",
+      "location": "JPN"
+     }
+    ],
+    "title_list": [
+     {
+      "lang": "en",
+      "title": "EVALUATION OF DISASTER RESILIENCE ON WASTE MANAGEMENT IN DEVELOPING COUNTRIES"
+     },
+     {
+      "lang": "ja",
+      "title": "開発途上国の災害時における廃棄物処理のレジリエンス評価に関する研究"
+     }
+    ],
+    "creator_list": [
+     {
+      "sequence": "1",
+      "type": "person",
+      "names": [
+       {
+        "lang": "ja",
+        "first_name": "マリョノ"
+       },
+       {
+        "lang": "en",
+        "first_name": "Maryono"
+       }
+      ]
+     }
+    ],
+    "publication_date": {
+     "publication_year": "2015",
+     "publication_month": "03",
+     "publication_day": "25"
+    },
+    "edition": {
+     "variation": "VoR",
+     "format": "application/pdf"
+    },
+    "alternate_identifier_list": [
+     {
+      "alternate_identifier": "oai:irdb.nii.ac.jp:01211:0000218586",
+      "type": "OAIPMH"
+     }
+    ],
+    "content_language": "en",
+    "updated_date": "2026-04-26",
+    "book_classification": "03"
+   }
+  }
+ }
+}

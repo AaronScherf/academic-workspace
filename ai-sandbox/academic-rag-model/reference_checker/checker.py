@@ -770,20 +770,51 @@ def same_team_guard(doi: str, record: dict, year: int, client: RegistryClient) -
     return SameTeamGuardResult(True, siblings[:5], count)
 
 
+REGISTRY_DOI_URLS = {"Crossref": "https://api.crossref.org/works/", "DataCite": "https://api.datacite.org/dois/",
+                     "JaLC": "https://api.japanlinkcenter.org/dois/"}
+
+
+def _jalc_record(raw: dict, doi: str) -> dict:
+    """The registry record fields from a Japan Link Center answer (English entries first, else the first)."""
+    m = raw.get("data") or {}
+
+    def pick(entries, key):
+        entries = [e for e in entries or [] if e.get(key)]
+        english = [e for e in entries if e.get("lang") == "en"]
+        return (english or entries or [{}])[0].get(key, "")
+
+    authors = []
+    for creator in m.get("creator_list") or []:
+        names = [n for n in creator.get("names") or [] if n.get("last_name") or n.get("first_name") or n.get("name")]
+        english = [n for n in names if n.get("lang") == "en"]
+        name = (english or names or [{}])[0]
+        surname = name.get("last_name") or name.get("name") or name.get("first_name")
+        if surname:
+            authors.append(surname)
+    year_text = str((m.get("publication_date") or {}).get("publication_year") or "")
+    year = int(year_text) if year_text.isdigit() else None
+    first, last = m.get("first_page"), m.get("last_page")
+    return {"title": pick(m.get("title_list"), "title"), "subtitle": "", "author": authors[0] if authors else "",
+            "authors": authors, "year": year, "years": [year] if year else [],
+            "year_sources": {"publication": year} if year else {},
+            "venue": pick(m.get("journal_title_name_list"), "journal_title_name"),
+            "volume": m.get("volume"), "pages": f"{first}-{last}" if first and last else first,
+            "doi": m.get("doi", doi)}
+
+
 def registry_record(doi: str, client: RegistryClient) -> tuple[str, dict | None, str]:
     encoded = urllib.parse.quote(doi, safe="")
     agency = client.get("https://doi.org/doiRA/" + encoded)
     agency_row = (agency.get("data") or [{}])[0]
     ra = (agency_row.get("RA") or "").lower()
-    if ra and ra not in ("crossref", "datacite"):
+    if ra and ra not in ("crossref", "datacite", "jalc"):
         return ra, None, "unsupported registration agency: " + ra
     choices = (["Crossref"] if ra == "crossref" else ["DataCite"] if ra == "datacite"
-               else ["Crossref", "DataCite"])
+               else ["JaLC"] if ra == "jalc" else ["Crossref", "DataCite"])
     answer = None
     registry = ""
     for candidate in choices:
-        url = ("https://api.crossref.org/works/" if candidate == "Crossref" else
-               "https://api.datacite.org/dois/") + encoded
+        url = REGISTRY_DOI_URLS[candidate] + encoded
         answer = client.get(url)
         if answer["status"] != 404:
             registry = candidate
@@ -807,6 +838,8 @@ def registry_record(doi: str, client: RegistryClient) -> tuple[str, dict | None,
                   "year": year, "years": years, "year_sources": year_sources,
                   "venue": (m.get("container-title") or [""])[0],
                   "volume": m.get("volume"), "pages": m.get("page"), "doi": m.get("DOI", doi)}
+    elif registry == "JaLC":
+        record = _jalc_record(raw, doi)
     else:
         m = raw.get("data", {}).get("attributes", {})
         authors = [c.get("familyName") or c.get("name", "").split(",")[0] for c in m.get("creators") or []]
