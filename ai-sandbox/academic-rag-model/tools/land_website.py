@@ -68,7 +68,7 @@ def _build(worktree: Path, main: Path, build_command: Callable[[Path, Path, dict
 
 
 def check(worktree: Path, *, build_command=None, repo_root: Path | None = None,
-          client_factory: Callable[[], object] | None = None) -> dict:
+          client_factory: Callable[[], object] | None = None, announce: bool = True) -> dict:
     started = time.perf_counter()
     worktree = _root(Path(worktree))
     branch = current_branch(worktree)
@@ -114,7 +114,8 @@ def check(worktree: Path, *, build_command=None, repo_root: Path | None = None,
         print("Overlaps: none")
         print("Retirement candidates: " + (", ".join(retired) or "none"))
         print(f"Check time: {result['seconds']}s")
-        print(f"Nothing has been merged or pushed. Ask the user to approve change {cid}.")
+        if announce:  # `land` runs this check too and must not tell the user nothing was merged
+            print(f"Nothing has been merged or pushed. Ask the user to approve change {cid}.")
         return result
     except (LandingError, land_branch.GitError) as exc:
         if not isinstance(exc, LandingError):
@@ -129,7 +130,7 @@ def land(worktree: Path, cid: str, *, build_command=None, repo_root: Path | None
     try:
         land_branch.approved_check(worktree, branch, cid)
         result = check(worktree, build_command=build_command, repo_root=repo_root,
-                       client_factory=client_factory)
+                       client_factory=client_factory, announce=False)
         if result["change_id"] != cid:
             raise LandingError(f"change ID changed; approved {cid}, current {result['change_id']}")
         main = main_checkout(worktree).path
@@ -149,6 +150,7 @@ def land(worktree: Path, cid: str, *, build_command=None, repo_root: Path | None
             raise LandingError(f"main was fast-forwarded locally but not pushed: {exc}") from exc
         land_branch.append_log(worktree, {"event": "land", "branch": branch,
                                           "change_id": cid, "result": "landed", "sha": result["sha"]})
+        print(f"LANDED {result['sha']}")
         return result
     except (LandingError, land_branch.GitError) as exc:
         land_branch.append_log(worktree, {"event": "land", "branch": branch,

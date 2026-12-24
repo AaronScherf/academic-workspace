@@ -1,3 +1,5 @@
+import contextlib
+import io
 import re
 import tempfile
 import unittest
@@ -196,6 +198,24 @@ class WebsiteLandingTests(unittest.TestCase):
         git(self.main, "remote", "set-url", "--push", "origin", str(self.tmp / "missing.git"))
         with self.assertRaisesRegex(site.LandingError, "fast-forwarded locally but not pushed"):
             site.land(self.wt, cid, build_command=self.build)
+
+    def test_land_says_landed_and_does_not_ask_for_approval(self):
+        write_and_commit(self.wt, {"docs/change.txt": "text"}, "docs")
+        cid = self.check()["change_id"]
+        out = io.StringIO()
+        with patch.object(site.reference_review, "gate", side_effect=self.gate), contextlib.redirect_stdout(out):
+            result = site.land(self.wt, cid, build_command=self.build,
+                               repo_root=self.tmp, client_factory=Registry)
+        self.assertIn(f"LANDED {result['sha']}", out.getvalue())
+        self.assertNotIn("Ask the user to approve", out.getvalue())
+
+    def test_check_still_asks_for_approval(self):
+        write_and_commit(self.wt, {"docs/change.txt": "text"}, "docs")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cid = self.check()["change_id"]
+        self.assertIn(f"Nothing has been merged or pushed. Ask the user to approve change {cid}.", out.getvalue())
+        self.assertNotIn("LANDED", out.getvalue())
 
 
 if __name__ == "__main__":
