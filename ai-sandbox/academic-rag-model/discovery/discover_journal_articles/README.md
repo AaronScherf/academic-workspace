@@ -253,7 +253,16 @@ on `needs_manual_downloads.md`, labelled `No DOI - <kind> - <issuer> <document n
 one, else the canonical URL; a document already known by key, `aliases` or (issuer, document number) is not
 duplicated, the new URL is added as an alias. `[x]` / `[u]` marks work as for any row, and an `[x]` is confirmed when
 the converted text prints the document number. Reports are never run through the registry identity check and are never
-verified journal articles. OpenAlex works with no DOI were already listed; they now carry the same label.
+verified journal articles. OpenAlex works with no DOI were already listed; they now carry the same label. A rejected
+item is printed with its reason (missing title, missing url, or unknown kind).
+
+**Datasets.** `kind` may also be `dataset`: no DOI, the issuer (and document number) and the source URL, listed for
+manual download like a paywalled report. A dataset is registered, listed and cited, never converted: the file stays
+exactly as downloaded, and no transcript matching applies to it (`reconcile_needs_manual`, the `[x]` check and manual
+identity stamping skip it). Ticking `[x]` on its row flips it to `downloaded` and records the source and the date;
+`python -m discovery.discover_journal_articles.datasets register <source URL> <downloaded file>` records where the
+file lives (relative to `journal-articles/`). `datasets.md`, beside the worklist, lists every dataset: what it is, its
+source, whether and when it was downloaded, and the file's location (or "file location not recorded").
 
 ## Folders: topic and project folders mix
 

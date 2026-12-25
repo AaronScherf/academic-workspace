@@ -12,6 +12,11 @@ duplicated: a new URL for it is added to `aliases`.
 
 items.json is a list of objects: {"title", "url", "kind", "issuer", "issuer_doc_id", "doi", "authors", "year",
 "folder", "access_note"}. Only `title` and `url` are required. `kind` is one of KINDS (default `report`).
+
+A `dataset` is recorded the same way (no DOI; issuer, any document number and the source URL) and listed for manual
+download. Its file stays exactly as downloaded: tick the row, then `python -m discovery.discover_journal_articles.
+datasets register <url> <file>` records where it lives, and datasets.md lists what was downloaded, from where, and
+where. See datasets.py.
 """
 from __future__ import annotations
 
@@ -39,8 +44,19 @@ from discovery.discover_journal_articles.worklist import write_needs_manual_work
 KINDS = PUBLICATION_KINDS
 
 
+def rejection_reason(title: str, url: str, kind: str) -> str:
+    """Why an item cannot be recorded, or "" when it can."""
+    if not title:
+        return "missing title"
+    if not url:
+        return "missing url"
+    if kind not in KINDS:
+        return f"unknown kind {kind!r}; use one of {', '.join(KINDS)}"
+    return ""
+
+
 def add_sources(items: list[dict], articles_dir, folder: str | None = None, project: str | None = None) -> list[dict]:
-    """Records each item; returns one {"title", "key", "outcome"} per item. `folder` is the default for items that
+    """Records each item; returns one {"title", "key", "outcome", "reason"} per item (`reason` says why a rejected item was). `folder` is the default for items that
     name none. `project` is a project slug: entries get `projects: [slug]` (pinned; carried to the sidecar and card),
     and their folders are listed in project_folders.json so audits leave them where they are."""
     manifest_file = manifest_path(articles_dir)
@@ -50,8 +66,9 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
     for item in items:
         title, url = (item.get("title") or "").strip(), (item.get("url") or "").strip()
         kind = item.get("kind") or "report"
-        if not title or not url or kind not in KINDS:
-            results.append({"title": title or "(no title)", "key": None, "outcome": "rejected"})
+        reason = rejection_reason(title, url, kind)
+        if reason:
+            results.append({"title": title or "(no title)", "key": None, "outcome": "rejected", "reason": reason})
             continue
         canonical = canonical_url(url)
         key = item["doi"].strip().lower() if item.get("doi") else canonical
@@ -60,7 +77,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             existing = find_existing(manifest, canonical)
         if existing is not None:
             add_alias(manifest, existing, canonical)
-            results.append({"title": title, "key": existing, "outcome": "already_seen"})
+            results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})
             continue
         folder_name = sanitize_topic_name(item.get("folder") or folder) if (item.get("folder") or folder) else None
         metadata = {
@@ -73,7 +90,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             if folder_name:
                 project_dirs.add(folder_name)
         record_outcome(manifest, key, "needs_manual", folder=folder_name, metadata=metadata)
-        results.append({"title": title, "key": key, "outcome": "needs_manual"})
+        results.append({"title": title, "key": key, "outcome": "needs_manual", "reason": ""})
     save_manifest(manifest_file, manifest)
     if project_dirs:
         write_json_atomic(project_folders_path(articles_dir), sorted(load_project_folders(articles_dir) | project_dirs))
@@ -95,7 +112,7 @@ def main():
         print(check_slug(args.articles_dir, args.project))
     items = json.loads(Path(args.list).read_text(encoding="utf-8"))
     for r in add_sources(items, args.articles_dir, args.folder, args.project):
-        print(f"{r['outcome']:14} {r['title']}")
+        print(f"{r['outcome']:14} {r['title']}" + (f"  ({r['reason']})" if r["reason"] else ""))
 
 
 if __name__ == "__main__":

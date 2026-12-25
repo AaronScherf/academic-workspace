@@ -714,7 +714,7 @@ def reconcile_and_write(
 
 # What a document is, for search filters: "journal_article" when absent on a journal_article card. Distinct from
 # `source_kind` (how the card's text was produced) and `doc_type` (the corpus category).
-PUBLICATION_KINDS = ("journal_article", "working_paper", "report", "evaluation", "web_page")
+PUBLICATION_KINDS = ("journal_article", "working_paper", "report", "evaluation", "web_page", "dataset")
 
 IDENTITY_FIELDS = frozenset({"openalex_id", "doi", "openalex_topics", "publication_year", "publication_kind"})
 

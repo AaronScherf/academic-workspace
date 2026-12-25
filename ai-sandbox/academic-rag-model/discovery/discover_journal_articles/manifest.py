@@ -39,7 +39,7 @@ def manifest_key(work: Work) -> str:
 
 _TRACKING_PARAM_RE = re.compile(r"^(utm_.*|ref|fbclid|gclid)$", re.IGNORECASE)
 _DOI_KEY_RE = re.compile(r"^10\.\S+/")
-_NON_JOURNAL_KINDS = frozenset({"report", "evaluation", "web_page"})
+_NON_JOURNAL_KINDS = frozenset({"report", "evaluation", "web_page", "dataset"})
 
 
 def is_doi_key(key: str) -> bool:
@@ -65,6 +65,12 @@ def entry_kind(key: str, entry: dict) -> str:
     if is_doi_key(key) or key.startswith("https://openalex.org/"):
         return "working_paper" if entry.get("work_type") in ("preprint", "report") else "journal_article"
     return "web_page"
+
+
+def is_dataset_entry(entry: dict) -> bool:
+    """A registered dataset (kind `dataset`): downloaded by hand and kept raw, never matched to a transcript. Not the
+    same as `work_type == "dataset"`, which is how OpenAlex typed a work found by discovery."""
+    return entry.get("kind") == "dataset"
 
 
 def is_journal_like(key: str, entry: dict) -> bool:

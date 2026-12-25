@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
-from discovery.discover_journal_articles.manifest import entry_kind, load_manifest, manifest_path
+from discovery.discover_journal_articles.manifest import entry_kind, is_dataset_entry, load_manifest, manifest_path
 from discovery.discover_journal_articles.text_match import find_converted_md_files, normalize
 
 HEADER_CHARS = 6000
@@ -73,7 +73,7 @@ def unique_entry(text: str, manifest: dict) -> tuple[str, dict] | None:
     """The one needs-manual/downloaded list entry whose DOI or title opens this paper, else None."""
     hits = [(k, e) for k, e in manifest.items()
             if e.get("status") in _MANUAL_STATUSES and e.get("work_type") != "dataset"
-            and header_match(_doi_of(k, e), e.get("title"), text)]
+            and not is_dataset_entry(e) and header_match(_doi_of(k, e), e.get("title"), text)]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -113,7 +113,7 @@ def stamp_manual_downloads(articles_dir, manifest: dict, index_root=None, plan: 
             found = unique_entry(text, manifest)
             if found is None:
                 head_hits = sum(1 for k, e in manifest.items() if e.get("status") in _MANUAL_STATUSES
-                                and header_match(_doi_of(k, e), e.get("title"), text))
+                                and not is_dataset_entry(e) and header_match(_doi_of(k, e), e.get("title"), text))
                 counts["ambiguous" if head_hits > 1 else "unmatched"] += 1
                 continue
             counts["written"] += 1

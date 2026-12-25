@@ -13,7 +13,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from discovery.discover_journal_articles.manifest import entry_kind, is_doi_key, manifest_path, save_manifest
+from discovery.discover_journal_articles.datasets import mark_downloaded, write_datasets_registry
+from discovery.discover_journal_articles.manifest import (
+    entry_kind, is_dataset_entry, is_doi_key, manifest_path, save_manifest)
 from discovery.discover_journal_articles.text_match import find_converted_md_files, is_confirmed_downloaded
 
 _CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[.*?\]\((\S+)\)")
@@ -73,7 +75,7 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
     """Apply the owner's marks on needs_manual_downloads.md to the manifest, and save it when anything changed.
 
     `[u]` -> status skipped_irrelevant (kept in the manifest, so discovery never offers it again).
-    `[x]` confirmed in a converted paper -> status downloaded. An unconfirmed `[x]` stays listed; its link is
+    `[x]` confirmed in a converted paper -> status downloaded (a dataset has no transcript: ticking it is enough). An unconfirmed `[x]` stays listed; its link is
     returned so the row can say so."""
     marks = _read_marks(Path(articles_dir) / "needs_manual_downloads.md")
     unconfirmed: set[str] = set()
@@ -86,6 +88,9 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
         mark = marks.get(link)
         if mark == "u":
             entry["status"] = "skipped_irrelevant"
+            changed = True
+        elif mark == "x" and is_dataset_entry(entry):  # a data file has no transcript to confirm it
+            mark_downloaded(entry, link)
             changed = True
         elif mark == "x":
             if md_files is None:
@@ -156,6 +161,7 @@ def write_needs_manual_worklist(manifest: dict, articles_dir) -> Path:
         "u, the entry leaves this list on the next regeneration.",
     ]
     unconfirmed = _settle_marks(manifest, articles_dir)
+    write_datasets_registry(manifest, articles_dir)
     try:  # sidecars only (no index writes); best effort, never blocks the worklist
         from discovery.discover_journal_articles.manual_identity import stamp_manual_downloads
 

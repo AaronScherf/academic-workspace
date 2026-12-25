@@ -27,7 +27,8 @@ from pathlib import Path
 
 from tools import audit_metadata
 from core.env.gemini_utils import load_dotenv_override
-from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
+from discovery.discover_journal_articles.manifest import (
+    is_dataset_entry, load_manifest, manifest_path, save_manifest)
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.text_match import (  # noqa: F401  (re-exported for callers and tests)
     find_converted_md_files, is_confirmed_downloaded, normalize)
@@ -57,7 +58,8 @@ def reconcile(articles_dir) -> dict:
     confirmed = []
     still_pending = []
     for key, entry in manifest.items():
-        if entry.get("status") != "needs_manual" or entry.get("work_type") == "dataset":
+        if (entry.get("status") != "needs_manual" or entry.get("work_type") == "dataset"
+                or is_dataset_entry(entry)):
             continue
         doi = None if key.startswith("http") else key
         match = is_confirmed_downloaded(doi, entry.get("title", ""), md_files)
