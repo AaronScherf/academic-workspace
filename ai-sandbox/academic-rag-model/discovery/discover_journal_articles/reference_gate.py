@@ -14,6 +14,7 @@ from reference_checker.checker import DEFAULT_CACHE, RegistryClient, check, cita
 
 NO_CITATION_REASON = "no citation text: name the work"
 NO_TITLE_REASON = "no title: name the work"
+NO_YEAR_CAVEAT = "registry gives no publication year; author and title agree"
 _FETCH_TIERS = {"CONFIRMED", "DESCRIBED"}
 _DEFECT_TIERS = {"NOT_FOUND", "WRONG_WORK", "TITLE_WRONG"}
 
@@ -25,6 +26,7 @@ class GateDecision:
     tier: str | None
     reason: str
     registry_title: str
+    caveat: str = ""  # a fetched work's unconfirmed detail, kept in its sidecar so a reader can weigh it
 
 
 def make_client() -> RegistryClient:
@@ -48,6 +50,9 @@ def decide(citation: str, doi: str, client) -> GateDecision:
         return GateDecision(False, "reference_held", None, f"check failed: {type(exc).__name__}: {exc}", "")
     tier, reason = strict_tier([row])
     registry_title = ((row.get("registry_answer") or {}).get("record") or {}).get("title") or ""
+    if tier == "REVIEW" and row.get("identity") == "SAME_WORK" and row.get("text_fidelity") == ["YEAR_UNKNOWN"]:
+        # Author and title agree and the registry simply has no year: fetch it, and say what was not confirmed.
+        return GateDecision(True, "checked", tier, reason, registry_title, NO_YEAR_CAVEAT)
     if tier in _FETCH_TIERS:
         return GateDecision(True, "checked", tier, reason, registry_title)
     if tier in _DEFECT_TIERS:

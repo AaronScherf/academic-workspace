@@ -56,3 +56,13 @@ class TestWriteSidecar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_sidecar_records_a_reference_check_caveat_only_when_there_is_one(tmp_path):
+    work = Work(openalex_id="W1", doi="10.1/x", title="T", authors=["A B"], year=2020, abstract="x")
+    plain, noted = tmp_path / "plain.pdf", tmp_path / "noted.pdf"
+    write_sidecar(plain, work, 0.9, "open_access")
+    write_sidecar(noted, work, 0.9, "open_access", reference_note="registry gives no publication year")
+    assert "reference_check_note" not in json.loads(sidecar_path(plain).read_text(encoding="utf-8"))
+    assert json.loads(sidecar_path(noted).read_text(encoding="utf-8"))["reference_check_note"] == (
+        "registry gives no publication year")

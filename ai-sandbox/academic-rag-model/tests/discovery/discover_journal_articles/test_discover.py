@@ -559,3 +559,19 @@ def test_flag_off_adds_no_reference_counts_and_never_builds_a_client(tmp_path):
     assert counts["fetched"] == 1
     assert not any(key.startswith("reference_") or key == "no_doi_unchecked" for key in counts)
     make.assert_not_called()
+
+
+def test_check_references_writes_the_caveat_into_the_sidecar(tmp_path):
+    import json
+    from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
+         patch(f"{D}.resolve_full_text",
+               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")), \
+         patch(f"{D}.make_client", return_value=NoYearRegistry()):
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
+    assert counts["fetched"] == 1 and counts["reference_held"] == 0
+    sidecars = list(tmp_path.rglob("*.meta.json"))
+    assert len(sidecars) == 1
+    assert "no publication year" in json.loads(sidecars[0].read_text(encoding="utf-8"))["reference_check_note"]

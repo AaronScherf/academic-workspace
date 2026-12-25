@@ -113,6 +113,7 @@ def run(args: argparse.Namespace) -> dict:
         work = scored_work.work
         key = manifest_key(work)
 
+        reference_note = None
         if check_references:
             if work.doi is None:
                 counts["no_doi_unchecked"] += 1
@@ -123,13 +124,14 @@ def run(args: argparse.Namespace) -> dict:
                     counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
                     held.append((citation, work.doi))
                     continue
+                reference_note = decision.caveat or None
 
         result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
         if result.status == "fetched":
             folder = route_to_folder(args.articles_dir, work)
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
-            write_sidecar(pdf_path, work, scored_work.score, result.tier)
+            write_sidecar(pdf_path, work, scored_work.score, result.tier, reference_note=reference_note)
             record_outcome(manifest, key, "fetched", folder=folder.name)
             counts["fetched"] += 1
             counts["fetched_paths"].append(str(pdf_path))

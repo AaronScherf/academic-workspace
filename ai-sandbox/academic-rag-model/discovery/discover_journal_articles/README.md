@@ -231,9 +231,13 @@ README lists.
 | Result | What happens | Report outcome |
 |---|---|---|
 | Registry confirms the citation | fetched as usual | the usual outcome, `Checked: yes` |
+| Author and title agree but the registry record has no year | fetched; the paper's `.meta.json` gets a `reference_check_note` saying the year was not confirmed | the usual outcome, `Checked: yes` |
 | DOI unregistered, or its record is a different work | not fetched, no manifest entry | `reference_defect` |
 | Label without a title (author and year only), no label at all, or a match the checker cannot settle | not fetched, no manifest entry | `reference_held` |
 | OpenAlex work with no DOI (`discover`) | fetched | counted as `no_doi_unchecked` |
+
+A registry that names only an organisation as author is not compared on authors: the title and year decide, and the
+reason says so. A year that disagrees with the registry's is still held.
 
 To fetch an unlabelled list on purpose, run without the flag. Held and
 defective DOIs are listed in `.discovery/reference_check.md`, one per line,

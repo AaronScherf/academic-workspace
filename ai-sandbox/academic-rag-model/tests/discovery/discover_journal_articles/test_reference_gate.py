@@ -138,3 +138,39 @@ def test_decide_holds_when_the_check_itself_raises(monkeypatch):
                            RecordedRegistry())
     assert (decision.fetch, decision.outcome, decision.tier) == (False, "reference_held", None)
     assert decision.reason.startswith("check failed: RuntimeError") and "boom" in decision.reason
+
+
+class NoYearRegistry(RecordedRegistry):
+    """The same Crossref answers with the publication date removed."""
+
+    def get(self, url):
+        answer = super().get(url)
+        if "api.crossref.org/works/" in url and "?" not in url and answer.get("status") == 200:
+            answer["data"]["message"].pop("published", None)
+        return answer
+
+
+def test_a_registry_record_without_a_year_is_fetched_with_a_caveat_when_author_and_title_agree():
+    decision = gate.decide("Smith (2020). Mobile money and household savings in Kenya.", "10.1234/a",
+                           NoYearRegistry())
+    assert (decision.fetch, decision.outcome) == (True, "checked")
+    assert "no publication year" in decision.caveat
+
+
+def test_a_confirmed_work_has_no_caveat():
+    decision = gate.decide("Smith (2020). Mobile money and household savings in Kenya.", "10.1234/a",
+                           RecordedRegistry())
+    assert decision.fetch is True and decision.caveat == ""
+
+
+def test_a_year_that_disagrees_is_still_held():
+    decision = gate.decide("Smith (2014). Mobile money and household savings in Kenya.", "10.1234/a",
+                           RecordedRegistry())
+    assert (decision.fetch, decision.outcome) == (False, "reference_held")
+    assert decision.caveat == ""
+
+
+def test_a_missing_year_does_not_excuse_a_different_title():
+    decision = gate.decide("Smith (2020). Rainfall shocks and conflict in the Sahel.", "10.1234/a",
+                           NoYearRegistry())
+    assert decision.fetch is False

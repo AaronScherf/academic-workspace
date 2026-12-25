@@ -145,6 +145,7 @@ def confirm(args) -> dict:
             counts["confirmed"] -= 1
             continue
 
+        reference_note = None
         if check_references:
             citation = build_citation(work)
             decision = decide(citation, key, client)
@@ -153,6 +154,7 @@ def confirm(args) -> dict:
                 counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
                 held.append((citation, key))
                 continue
+            reference_note = decision.caveat or None
 
         result = resolve_full_text(work, args.mailto, args.core_api_key)
         # Reuse the folder/title/authors/year already recorded at propose
@@ -167,7 +169,7 @@ def confirm(args) -> dict:
         if result.status == "fetched":
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
-            write_sidecar(pdf_path, work, entry.get("relevance_score"), result.tier)
+            write_sidecar(pdf_path, work, entry.get("relevance_score"), result.tier, reference_note=reference_note)
             record_outcome(manifest, key, "fetched", folder=folder.name)
             counts["fetched"] += 1
         else:

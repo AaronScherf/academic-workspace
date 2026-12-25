@@ -18,7 +18,7 @@ def sidecar_path(pdf_path) -> Path:
 
 
 def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_tier: str | None,
-                  projects: list[str] | None = None) -> None:
+                  projects: list[str] | None = None, reference_note: str | None = None) -> None:
     data = {
         "title": work.title,
         "authors": work.authors,
@@ -37,4 +37,6 @@ def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_ti
     projects = merge_projects(projects, [slug] if slug else [])
     if projects:
         data["projects"] = list(projects)
+    if reference_note:
+        data["reference_check_note"] = reference_note
     write_json_atomic(sidecar_path(pdf_path), data)

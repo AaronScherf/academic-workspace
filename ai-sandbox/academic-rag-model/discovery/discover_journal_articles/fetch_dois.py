@@ -121,6 +121,7 @@ def run(args: argparse.Namespace) -> list[dict]:
             rec["outcome"] = "not_attempted_time_budget"
             continue
 
+        reference_note = None
         if check_references:
             decision = decide(label, doi, client)
             rec["checked"] = decision.fetch
@@ -129,6 +130,7 @@ def run(args: argparse.Namespace) -> list[dict]:
                 rec["detail"] = _detail(decision)
                 held.append((label, doi))
                 continue
+            reference_note = decision.caveat or None
 
         work = resolve_work_by_doi(doi, mailto)
         if work is None:
@@ -148,7 +150,7 @@ def run(args: argparse.Namespace) -> list[dict]:
         if result.status == "fetched":
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
-            write_sidecar(pdf_path, work, None, result.tier, projects=projects)
+            write_sidecar(pdf_path, work, None, result.tier, projects=projects, reference_note=reference_note)
             record_outcome(manifest, key, "fetched", folder=folder.name,
                            metadata={"projects": projects} if projects else None)
             rec["outcome"], rec["tier"] = "fetched", result.tier
