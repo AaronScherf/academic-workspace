@@ -7,7 +7,9 @@ from unittest.mock import MagicMock, patch
 from discovery.discover_journal_articles.access import AccessResult
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.relevance import ScoredWork
-from discovery.discover_journal_articles.snowball import confirm, iter_seed_openalex_ids, iter_snowball_candidates, propose
+from discovery.discover_journal_articles.snowball import (
+    confirm, confirm_summary, iter_seed_openalex_ids, iter_snowball_candidates, propose,
+)
 
 
 def _work(idx, doi=None, openalex_id=None):
@@ -343,3 +345,24 @@ def test_confirm_fetches_a_confirmed_candidate(mock_access, mock_by_doi, _client
     mock_access.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
     counts = confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
     assert counts["fetched"] == 1 and counts["reference_held"] == 0 and counts["reference_defect"] == 0
+
+
+def test_confirm_summary_reports_the_reference_check_and_where_the_held_list_is(tmp_path):
+    counts = {"confirmed": 5, "fetched": 2, "needs_manual": 1, "reference_held": 1, "reference_defect": 1}
+    text = confirm_summary(counts, str(tmp_path))
+    assert "Reference check: 1 defective and 1 held (not fetched)." in text
+    assert str(tmp_path / ".discovery" / "reference_check.md") in text
+    assert "Confirmed: 5" in text and "Fetched: 2" in text and "Needs manual download: 1" in text
+
+
+def test_confirm_summary_without_holds_does_not_point_at_a_held_list(tmp_path):
+    counts = {"confirmed": 3, "fetched": 3, "needs_manual": 0, "reference_held": 0, "reference_defect": 0}
+    text = confirm_summary(counts, str(tmp_path))
+    assert "Reference check: 0 defective and 0 held (not fetched)." in text
+    assert "reference_check.md" not in text
+
+
+def test_confirm_summary_without_the_flag_has_no_reference_line(tmp_path):
+    text = confirm_summary({"confirmed": 1, "fetched": 1, "needs_manual": 0}, str(tmp_path))
+    assert "Reference check" not in text
+

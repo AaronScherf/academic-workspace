@@ -903,10 +903,18 @@ def registry_record(doi: str, client: RegistryClient) -> tuple[str, dict | None,
                         if (parts := (m.get(key) or {}).get("date-parts")) and parts[0] and parts[0][0]}
         years = sorted(set(year_sources.values()))
         year = years[0] if years else None
-        authors = [a.get("family") or a.get("literal") or a.get("name") for a in m.get("author") or []]
+        entries = m.get("author") or []
+        authors = [a.get("family") or a.get("literal") or a.get("name") for a in entries]
         authors = [a for a in authors if a]
+        # An institution is not a person's surname, and some publishers type "Surname, Given" into the given-name
+        # field; keep both facts so compare() neither calls the first a wrong work nor misses the second.
+        organisations_only = bool(authors) and not any(a.get("family") or a.get("literal") for a in entries)
+        given_surnames = [str(a["given"]).split(",", 1)[0].strip() for a in entries
+                          if "," in str(a.get("given") or "") and str(a["given"]).split(",", 1)[0].strip()]
         record = {"title": (m.get("title") or [""])[0], "subtitle": (m.get("subtitle") or [""])[0],
                   "author": authors[0] if authors else "", "authors": authors,
+                  **({"authors_are_organisations": True} if organisations_only else {}),
+                  **({"author_given_surnames": given_surnames} if given_surnames else {}),
                   "year": year, "years": years, "year_sources": year_sources,
                   "venue": (m.get("container-title") or [""])[0],
                   "volume": m.get("volume"), "pages": m.get("page"), "doi": m.get("DOI", doi)}
@@ -1024,6 +1032,8 @@ def compare(citation: str, record: dict) -> tuple[str, list[str], str]:
     author_prefix = citation[:year_match.start()].rstrip(" \t([,") if year_match else ""
     cited_authors = _author_tokens(author_prefix)
     registered_authors = set().union(*(_author_tokens(a) for a in record.get("authors") or [record.get("author", "")]))
+    if not cited_authors & registered_authors:
+        registered_authors = registered_authors.union(*(_author_tokens(a) for a in record.get("author_given_surnames") or []))
     overlap = cited_authors & registered_authors
     first_block = re.split(r",|\s+&\s+|\s+and\s+", author_prefix, maxsplit=1)[0]
     first_cited = _author_tokens(first_block)
@@ -1034,7 +1044,8 @@ def compare(citation: str, record: dict) -> tuple[str, list[str], str]:
                          (last_name_token in first_registered or first_cited <= first_registered))
     identity = ("SAME_WORK" if first_matches or len(overlap) >= 2 else
                 "AMBIGUOUS" if overlap else
-                "WRONG_WORK" if cited_authors and registered_authors else "UNCHECKED")
+                "WRONG_WORK" if cited_authors and registered_authors and not record.get("authors_are_organisations")
+                else "UNCHECKED")
     year = fields["year"]
     years = [int(y) for y in (record.get("years") or [record.get("year")]) if y]
     year_detail = ""
@@ -1081,7 +1092,9 @@ def compare(citation: str, record: dict) -> tuple[str, list[str], str]:
         return identity, notes or ["OK"], "insufficient author and title evidence for identity"
     if not years:
         notes.append("YEAR_UNKNOWN")
-    reason = "author overlap; " + (", ".join(notes) if notes else "citation metadata agrees")
+    who = ("registry names an organisation, so authors were not compared; "
+           if record.get("authors_are_organisations") and not overlap else "author overlap; ")
+    reason = who + (", ".join(notes) if notes else "citation metadata agrees")
     if score is not None and "TITLE_DIFFERS" in notes:
         reason += f" (title score {score:.2f})"
     if year_detail:

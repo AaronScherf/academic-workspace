@@ -187,6 +187,19 @@ def confirm(args) -> dict:
     return counts
 
 
+def confirm_summary(counts: dict, articles_dir) -> str:
+    """The lines `confirm` prints. With --check-references it also says how many were held or defective, and where
+    the held list is, as `discover` does."""
+    lines = ["", f"Confirmed: {counts['confirmed']}", f"Fetched: {counts['fetched']}",
+             f"Needs manual download: {counts['needs_manual']}"]
+    if "reference_held" in counts:
+        lines.append(f"Reference check: {counts['reference_defect']} defective and {counts['reference_held']} held "
+                     "(not fetched).")
+        if counts["reference_defect"] or counts["reference_held"]:
+            lines.append(f"Held DOIs: {Path(articles_dir) / '.discovery' / 'reference_check.md'}")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Citation-based snowball sampling: propose candidates from the corpus's own "
@@ -240,10 +253,7 @@ def main():
         if counts["proposed"]:
             print(f"Review: {Path(args.articles_dir) / 'snowball_candidates.md'}")
     else:
-        counts = confirm(args)
-        print(f"\nConfirmed: {counts['confirmed']}")
-        print(f"Fetched: {counts['fetched']}")
-        print(f"Needs manual download: {counts['needs_manual']}")
+        print(confirm_summary(confirm(args), args.articles_dir))
 
 
 if __name__ == "__main__":
