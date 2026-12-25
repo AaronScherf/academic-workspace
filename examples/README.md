@@ -8,6 +8,6 @@
 - The [study](research/independent-research/projects/templates/study/) and
   [evidence review](research/independent-research/projects/templates/evidence/)
   templates were rendered with Copier 9.19.1 from reprokit
-  `v0.4.0-1-g1d4f5f2`. Both use the side-project purpose and public
+  `v0.4.0-4-g692d4a9`. Both use the side-project purpose and public
   confidentiality setting. The study template uses an example.com address
   for its commented source-email setting.
