@@ -48,9 +48,11 @@ import difflib
 import email.utils
 import hashlib
 import html
+import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -499,6 +501,29 @@ def parse_inline_citations(text: str) -> list[dict]:
     return found
 
 
+class _PublicHttpsRedirects(urllib.request.HTTPRedirectHandler):
+    """doi.org hands a DOI to whichever agency registered it, so the redirect target is not known in advance.
+    Follow it only to https hosts that resolve to public addresses, never to localhost or a private network."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parts = urllib.parse.urlsplit(newurl)
+        if parts.scheme != "https" or not parts.hostname or not _is_public_host(parts.hostname):
+            raise urllib.error.HTTPError(newurl, 400, "redirect to a non-public or non-https address refused",
+                                         headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _is_public_host(host: str) -> bool:
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
+    except OSError:
+        return False
+    return bool(addresses) and all(ipaddress.ip_address(str(a).split("%")[0]).is_global for a in addresses)
+
+
+_DOI_OPENER = urllib.request.build_opener(_PublicHttpsRedirects)
+
+
 class RegistryClient:
     def __init__(self, cache: Path, pace: float = 0.2, online: bool = True, refresh: bool = False):
         self.cache, self.pace, self.online, self.refresh = cache, pace, online, refresh
@@ -527,7 +552,8 @@ class RegistryClient:
             try:
                 accept = CSL_ACCEPT if url.startswith("https://doi.org/10.") else "application/json"
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
-                with urllib.request.urlopen(req, timeout=15) as response:
+                opener = _DOI_OPENER.open if url.startswith("https://doi.org/10.") else urllib.request.urlopen
+                with opener(req, timeout=15) as response:
                     result = {"status": response.status, "data": json.load(response)}
                 break
             except urllib.error.HTTPError as error:
@@ -806,6 +832,9 @@ def _negotiated_record(doi: str, encoded: str, client: RegistryClient) -> dict |
         return None
     if answer.get("status") != 200 or not isinstance(answer.get("data"), dict):
         return None
+    returned = answer["data"].get("DOI")
+    if returned and str(returned).strip().lower() != doi.strip().lower():
+        return None  # an answer about some other work is never this DOI's record
     return _csl_record(answer["data"], doi)
 
 

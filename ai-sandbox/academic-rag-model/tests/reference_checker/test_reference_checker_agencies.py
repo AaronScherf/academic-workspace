@@ -3,6 +3,7 @@ negotiation, and an agency we have not seen before is announced once."""
 import json
 import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,29 @@ def test_jalc_doi_resolves_through_doi_org_without_an_alert(capsys):
     assert record["title"] == TITLE and record["authors"] == ["Maryono"] and record["author"] == "Maryono"
     assert record["year"] == 2015 and record["years"] == [2015] and record["doi"] == JALC_DOI
     assert capsys.readouterr().err == ""
+
+
+def test_an_answer_about_a_different_doi_is_not_this_dois_record():
+    other = {"status": 200, "data": {**OTHER_CSL["data"], "DOI": "10.9999/something-else"}}
+    registry, record, status = registry_record(OTHER_DOI, NegotiatingClient("mEDRA", OTHER_DOI, other))
+    assert record is None and status.startswith("unsupported registration agency")
+
+
+@pytest.mark.parametrize("target", ["http://data.example.org/x", "https://localhost/x", "https://127.0.0.1/x",
+                                    "https://10.0.0.5/x", "https://169.254.169.254/latest/meta-data"])
+def test_doi_org_redirects_to_non_public_or_non_https_targets_are_refused(target):
+    handler = checker._PublicHttpsRedirects()
+    request = urllib.request.Request("https://doi.org/" + OTHER_DOI)
+    with pytest.raises(urllib.error.HTTPError):
+        handler.redirect_request(request, None, 302, "Found", {}, target)
+
+
+def test_doi_org_redirect_to_a_public_https_host_is_followed(monkeypatch):
+    monkeypatch.setattr(checker, "_is_public_host", lambda host: True)
+    request = urllib.request.Request("https://doi.org/" + OTHER_DOI)
+    followed = checker._PublicHttpsRedirects().redirect_request(
+        request, None, 302, "Found", {}, "https://data.example.org/csl")
+    assert followed is not None and followed.full_url == "https://data.example.org/csl"
 
 
 def test_a_new_agency_is_read_through_doi_org_and_announced_once(tmp_path, capsys):
