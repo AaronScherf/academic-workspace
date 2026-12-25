@@ -27,20 +27,35 @@ def find_converted_md_files(articles_dir) -> list[Path]:
     return sorted(Path(articles_dir).glob("**/processed_outputs/*.md"))
 
 
+_PAGE_MARKER_RE = re.compile(r"<!--\s*page\s+\d+\s*-->", re.IGNORECASE)
+FRONT_MATTER_PAGES = 2
+FRONT_MATTER_CHARS = 6000  # for a transcript with no page markers
+
+
+def front_matter_text(content: str) -> str:
+    """The part of a transcript that says what the document is: its frontmatter and first two pages. A title
+    or DOI further in is a citation of another work (reference lists, footnotes), not the document itself."""
+    markers = list(_PAGE_MARKER_RE.finditer(content))
+    if not markers:
+        return content[:FRONT_MATTER_CHARS]
+    if len(markers) <= FRONT_MATTER_PAGES:
+        return content
+    return content[:markers[FRONT_MATTER_PAGES].start()]
+
+
 def is_confirmed_downloaded(doi: str | None, title: str, md_files: list[Path],
                             doc_ids: tuple[str, ...] = ()) -> Path | None:
-    """Returns the matching .md path if this paper's real content is
-    found among the converted files -- a DOI substring match first
-    (unambiguous when present), a normalized-title substring match as
-    fallback for papers that don't print their DOI in the visible text.
-    `doc_ids` are issuer document numbers (e.g. "GAO-21-140") for entries with no DOI; one printed in the text
-    counts like a DOI. None means still needs a manual download."""
+    """Returns the matching .md path if a converted file IS this paper: its front matter (frontmatter plus the
+    first two pages, see `front_matter_text`) carries the DOI, or an issuer document number, or the normalized
+    title. Matching anywhere in the text confirmed papers that another paper merely cites. `doc_ids` are issuer
+    document numbers (e.g. "GAO-21-140") for entries with no DOI. None means still needs a manual download."""
     normalized_title = normalize(title) if title else None
     for md_path in md_files:
-        content = md_path.read_text(encoding="utf-8", errors="ignore")
-        if doi and doi.lower() in content.lower():
+        content = front_matter_text(md_path.read_text(encoding="utf-8", errors="ignore"))
+        lowered = content.lower()
+        if doi and doi.lower() in lowered:
             return md_path
-        if any(d and d.lower() in content.lower() for d in doc_ids):
+        if any(d and d.lower() in lowered for d in doc_ids):
             return md_path
         if normalized_title and normalized_title in normalize(content):
             return md_path
