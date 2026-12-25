@@ -525,7 +525,8 @@ class RegistryClient:
             time.sleep(max(0, pace - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+                accept = CSL_ACCEPT if url.startswith("https://doi.org/10.") else "application/json"
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
                 with urllib.request.urlopen(req, timeout=15) as response:
                     result = {"status": response.status, "data": json.load(response)}
                 break
@@ -770,36 +771,73 @@ def same_team_guard(doi: str, record: dict, year: int, client: RegistryClient) -
     return SameTeamGuardResult(True, siblings[:5], count)
 
 
-REGISTRY_DOI_URLS = {"Crossref": "https://api.crossref.org/works/", "DataCite": "https://api.datacite.org/dois/",
-                     "JaLC": "https://api.japanlinkcenter.org/dois/"}
+CSL_ACCEPT = "application/vnd.citationstyles.csl+json"
+# Agencies that need no alert: Crossref and DataCite have their own clients, JaLC is served through doi.org.
+KNOWN_AGENCIES = ("crossref", "datacite", "jalc")
+_ALERTED_AGENCIES: set[str] = set()
 
 
-def _jalc_record(raw: dict, doi: str) -> dict:
-    """The registry record fields from a Japan Link Center answer (English entries first, else the first)."""
-    m = raw.get("data") or {}
+def _csl_record(raw: dict, doi: str) -> dict:
+    """Registry record fields from a doi.org content-negotiation answer (CSL JSON)."""
+    def text(value):
+        return (value[0] if isinstance(value, list) and value else value) or ""
 
-    def pick(entries, key):
-        entries = [e for e in entries or [] if e.get(key)]
-        english = [e for e in entries if e.get("lang") == "en"]
-        return (english or entries or [{}])[0].get(key, "")
-
-    authors = []
-    for creator in m.get("creator_list") or []:
-        names = [n for n in creator.get("names") or [] if n.get("last_name") or n.get("first_name") or n.get("name")]
-        english = [n for n in names if n.get("lang") == "en"]
-        name = (english or names or [{}])[0]
-        surname = name.get("last_name") or name.get("name") or name.get("first_name")
-        if surname:
-            authors.append(surname)
-    year_text = str((m.get("publication_date") or {}).get("publication_year") or "")
-    year = int(year_text) if year_text.isdigit() else None
-    first, last = m.get("first_page"), m.get("last_page")
-    return {"title": pick(m.get("title_list"), "title"), "subtitle": "", "author": authors[0] if authors else "",
+    authors = [a.get("family") or a.get("literal") or a.get("name") or a.get("given")
+               for a in raw.get("author") or []]
+    authors = [a for a in authors if a]
+    parts = ((raw.get("issued") or {}).get("date-parts") or [[None]])[0]
+    year = parts[0] if parts and isinstance(parts[0], int) else None
+    return {"title": text(raw.get("title")), "subtitle": "", "author": authors[0] if authors else "",
             "authors": authors, "year": year, "years": [year] if year else [],
-            "year_sources": {"publication": year} if year else {},
-            "venue": pick(m.get("journal_title_name_list"), "journal_title_name"),
-            "volume": m.get("volume"), "pages": f"{first}-{last}" if first and last else first,
-            "doi": m.get("doi", doi)}
+            "year_sources": {"issued": year} if year else {}, "venue": text(raw.get("container-title")),
+            "volume": raw.get("volume"), "pages": raw.get("page"), "doi": raw.get("DOI", doi)}
+
+
+def _negotiated_record(doi: str, encoded: str, client: RegistryClient) -> dict | None:
+    """Ask doi.org for the work's metadata, which it serves for agencies other than Crossref and DataCite.
+    None means doi.org could not describe this DOI; a server error is raised, never read as 'unsupported'."""
+    try:
+        answer = client.get("https://doi.org/" + encoded)
+    except urllib.error.HTTPError as error:
+        if 400 <= error.code < 500 and error.code != 429:
+            return None
+        raise
+    except ValueError:  # doi.org answered with something other than JSON
+        return None
+    if answer.get("status") != 200 or not isinstance(answer.get("data"), dict):
+        return None
+    return _csl_record(answer["data"], doi)
+
+
+def _note_new_agency(agency: str, doi: str, resolved: bool, client: RegistryClient) -> None:
+    """Tell the person running the check, once, about a registration agency we have not seen before, and keep a
+    ledger (agencies_seen.json in the checker's cache folder) so a later run does not repeat the alert."""
+    key = agency.lower()
+    if key in KNOWN_AGENCIES or key in _ALERTED_AGENCIES:
+        return
+    _ALERTED_AGENCIES.add(key)
+    cache = getattr(client, "cache", None)
+    ledger = Path(cache) / "agencies_seen.json" if cache else None
+    seen: dict = {}
+    if ledger is not None and ledger.exists():
+        try:
+            seen = json.loads(ledger.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            seen = {}
+    if key in seen:
+        return
+    if ledger is not None:
+        seen[key] = {"agency": agency, "first_doi": doi, "resolved_through_doi_org": resolved,
+                     "first_seen": time.strftime("%Y-%m-%d")}
+        try:
+            ledger.parent.mkdir(parents=True, exist_ok=True)
+            ledger.write_text(json.dumps(seen, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
+        except OSError:
+            pass
+    outcome = ("its metadata was read through doi.org content negotiation" if resolved
+               else "doi.org could not describe it, so it stays unresolved")
+    print(f"NEW DOI REGISTRATION AGENCY: {agency} (first seen on {doi}); {outcome}. "
+          "Tell the owner so a dedicated client can be considered.", file=sys.stderr)
 
 
 def registry_record(doi: str, client: RegistryClient) -> tuple[str, dict | None, str]:
@@ -807,14 +845,19 @@ def registry_record(doi: str, client: RegistryClient) -> tuple[str, dict | None,
     agency = client.get("https://doi.org/doiRA/" + encoded)
     agency_row = (agency.get("data") or [{}])[0]
     ra = (agency_row.get("RA") or "").lower()
-    if ra and ra not in ("crossref", "datacite", "jalc"):
-        return ra, None, "unsupported registration agency: " + ra
+    if ra and ra not in ("crossref", "datacite"):
+        record = _negotiated_record(doi, encoded, client)
+        _note_new_agency(agency_row.get("RA") or ra, doi, record is not None, client)
+        if record is None:
+            return ra, None, "unsupported registration agency: " + ra
+        return agency_row.get("RA") or ra, record, "resolved"
     choices = (["Crossref"] if ra == "crossref" else ["DataCite"] if ra == "datacite"
-               else ["JaLC"] if ra == "jalc" else ["Crossref", "DataCite"])
+               else ["Crossref", "DataCite"])
     answer = None
     registry = ""
     for candidate in choices:
-        url = REGISTRY_DOI_URLS[candidate] + encoded
+        url = ("https://api.crossref.org/works/" if candidate == "Crossref" else
+               "https://api.datacite.org/dois/") + encoded
         answer = client.get(url)
         if answer["status"] != 404:
             registry = candidate
@@ -838,8 +881,6 @@ def registry_record(doi: str, client: RegistryClient) -> tuple[str, dict | None,
                   "year": year, "years": years, "year_sources": year_sources,
                   "venue": (m.get("container-title") or [""])[0],
                   "volume": m.get("volume"), "pages": m.get("page"), "doi": m.get("DOI", doi)}
-    elif registry == "JaLC":
-        record = _jalc_record(raw, doi)
     else:
         m = raw.get("data", {}).get("attributes", {})
         authors = [c.get("familyName") or c.get("name", "").split(",")[0] for c in m.get("creators") or []]

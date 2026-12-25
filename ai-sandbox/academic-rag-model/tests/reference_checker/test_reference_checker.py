@@ -840,8 +840,10 @@ def test_clean_v2_citations_have_no_parser_artifact_flags():
 def test_unsupported_agency_and_offline_miss_remain_unresolved(tmp_path):
     class OtherAgency:
         def get(self, url):
-            assert "/doiRA/" in url
-            return {"status": 200, "data": [{"RA": "mEDRA"}]}
+            if "/doiRA/" in url:
+                return {"status": 200, "data": [{"RA": "mEDRA"}]}
+            assert url == "https://doi.org/10.9999%2Fexample"  # doi.org cannot describe it either
+            return {"status": 404, "data": None}
     row = {"citation": "Someone (2020)", "identifier": "10.9999/example", "kind": "doi"}
     unsupported = check(row, OtherAgency())
     assert unsupported["classification"] == "UNRESOLVED"
