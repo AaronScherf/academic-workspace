@@ -79,3 +79,18 @@ def test_summary_counts_the_owners_decision_not_the_models_value():
         review.record_decision(root, "z1", "report_type", "journal_article", "owner")
         assert summarize([card], index_root=root)["report_type"] == {"journal_article": 1}
         assert summarize([card])["report_type"] == {"notes": 1}
+
+
+def test_summary_skips_tags_the_owners_applicability_ruling_excludes():
+    import tempfile
+    from agent.literature.profile import review
+    tags = [{"term_id": "intervention.l1", "level": 3}]
+    with tempfile.TemporaryDirectory() as root:
+        cards = [_card("r1", report_type="journal_article", applicability="both", intervention_tags=tags, outcome_tags=[]),
+                 _card("r2", report_type="journal_article", applicability="both", intervention_tags=tags, outcome_tags=[])]
+        review.record_decision(root, "r1", "applicability", "not_applicable", "owner")
+        review.record_decision(root, "r2", "applicability", "outcome_only", "owner")
+        out = summarize(cards, vocabs={"intervention": _vocab()}, index_root=root)
+        assert out["intervention_terms"] == {}
+        assert out["applicability"] == {"not_applicable": 1, "outcome_only": 1}
+        assert summarize(cards, vocabs={"intervention": _vocab()})["intervention_terms"]["intervention.l1"] == 2

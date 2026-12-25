@@ -19,8 +19,8 @@ from core.indexer.index_card import find_card_by_file_id
 from core.indexer.research_profile import RESEARCH_REPORT_TYPES, derive_applicability, set_research_profile
 
 STAGE = "tag"
-PROMPT_VERSION = "tag-v3"  # levels 3 and 4: the strict test
-GATE_PROMPT_VERSION = "tag-v4"  # levels 1 and 2: the permissive gate wording
+PROMPT_VERSION = "tag-v5"  # levels 3 and 4: the strict test (v5: ruling-note rules, locator wording)
+GATE_PROMPT_VERSION = "tag-v6"  # levels 1 and 2: the permissive gate wording (v6: same additions as v5)
 KINDS = ("intervention", "outcome")
 
 INSTRUCTIONS = """\
@@ -30,11 +30,12 @@ itself evaluates, models or reports that {kind} (not when it is merely mentioned
 review). Choose nothing when nothing fits; do not stretch a definition to fit.
 A paper that reviews or synthesises the evidence on a {kind} (a systematic review, meta-analysis or evidence synthesis) counts as reporting it: tag the {kind}s it synthesises, but not ones it only lists as background.
 Tag each kind on its own. A paper that measures an outcome without evaluating or modelling any intervention still gets its outcome tags (an outcome-only paper is a valid and common case), and a paper that evaluates or models an intervention without measuring an outcome still gets its intervention tags. Never leave a kind empty just because the other kind is absent.
+A management or planning method (a way of running or organising programs) is not an {kind} in this taxonomy unless the paper evaluates it as one, and statistics quoted only to describe the context (a poverty rate, a population count) are not outcomes the paper reports.
 Give a `## Result` YAML block:
 tags:
   - term_id: <an id from the list>
     quote: <exact words copied from the page, 8 to 300 characters>
-    locator: <page number the quote is on>
+    locator: <the card's page ref for the page the quote is on, not the page number printed on the document>
 An empty list (`tags: []`) is a valid answer."""
 
 GATE_INSTRUCTIONS = """\

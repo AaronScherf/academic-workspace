@@ -233,7 +233,7 @@ def test_gate_wording_only_on_levels_1_and_2_and_versioned():
         e3 = tagging.make_round_tasks(target, [_card(root)], "intervention", 3, {"f1": [iids["b1"]]})[0][0]
         assert "leave a term out only when you" in e1.instructions and "leave a term out only when you" in e2.instructions
         assert "leave a term out only when you" not in e3.instructions
-        assert (e1.subject["prompt_version"], e3.subject["prompt_version"]) == ("tag-v4", "tag-v3")
+        assert (e1.subject["prompt_version"], e3.subject["prompt_version"]) == ("tag-v6", "tag-v5")
 
 
 def test_synthesized_definition_fills_a_blank_but_never_replaces_a_3ie_one():
@@ -257,3 +257,17 @@ def test_applied_card_records_the_prompt_version_it_was_collected_with():
         entry["subject"]["prompt_version"] = "tag-v3"
         assert tagging.apply_result(target, entry, {"tags": []}, {}) is None
         assert _card(root)["research_profile"]["provenance"]["tag_intervention_L1"]["prompt_version"] == "tag-v3"
+
+
+def test_prompt_carries_the_ruling_note_rules_and_the_page_ref_wording():
+    from agent.literature.profile.tagging import instructions_for
+    for level in (1, 3):
+        text = instructions_for("intervention", level)
+        assert "management or planning method" in text and "statistics quoted only to describe the context" in text
+        assert "card's page ref" in text
+
+
+def test_classify_prompt_requires_an_intervention_that_was_carried_out():
+    from agent.literature.profile import classify
+    assert "actually carried out" in classify.INSTRUCTIONS_A
+    assert classify._already_ran({"classify_a": {"prompt_version": classify.PROMPT_VERSION_A_OLD}}, "a")

@@ -23,7 +23,8 @@ from core.indexer.research_profile import (
 
 STAGE = "classify"
 PROMPT_VERSION = "classify-v1"  # variant b, and variant a as first run
-PROMPT_VERSION_A = "classify-v2"
+PROMPT_VERSION_A = "classify-v3"  # v3: primary_evaluation needs an intervention that was carried out
+PROMPT_VERSION_A_OLD = "classify-v2"  # still counts as already run; redo to apply the v3 rule
 TYPE_VERSION = "type-v2"
 CARD_PAGES = 3
 FALLBACK_CHARS = 12_000
@@ -58,7 +59,7 @@ Give a `## Result` YAML block with these keys:
 - country: list of countries where the studied intervention or population is (empty if none); admin1: first-level regions if stated.
 - method_class: quantitative, qualitative, mixed_methods or other. study_design: a study design from the list below, if any.
 - orientation: retrospective (reports what happened) or prospective (plans, designs or simulates what would happen).
-- evidence_role: primary_evaluation (evaluates a program, policy or practice itself), synthesis (reviews several studies) or other.
+- evidence_role: primary_evaluation (evaluates a program, policy or practice that was actually carried out; a simulation of a real program counts, a projection of proposed programs does not), synthesis (reviews several studies) or other.
 - intervention_start_year: the year the studied intervention began, if stated.
 Leave out method_class, study_design, orientation, evidence_role and intervention_start_year for notes, essays and other non-research documents."""
 
@@ -131,8 +132,8 @@ def _already_ran(ran: dict, variant: str) -> bool:
     """A first-round `a` reading still counts as classified; `type` is also covered by a current `a` reading."""
     version = ran.get(f"classify_{variant}", {}).get("prompt_version")
     if variant == "a":
-        return version in (PROMPT_VERSION, PROMPT_VERSION_A)
-    if variant == "type" and ran.get("classify_a", {}).get("prompt_version") == PROMPT_VERSION_A:
+        return version in (PROMPT_VERSION, PROMPT_VERSION_A, PROMPT_VERSION_A_OLD)
+    if variant == "type" and ran.get("classify_a", {}).get("prompt_version") in (PROMPT_VERSION_A, PROMPT_VERSION_A_OLD):
         return True
     if variant == "type" and version == "type-v1":
         return True

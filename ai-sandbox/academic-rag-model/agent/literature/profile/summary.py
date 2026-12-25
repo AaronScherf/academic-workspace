@@ -23,6 +23,17 @@ def _flags(profile: dict) -> list[str]:
     return reasons
 
 
+def _kind_applies(applicability: str | None, kind: str) -> bool:
+    """False when the (possibly owner-ruled) applicability excludes this kind of tag, so ruled-out tags are not counted."""
+    if applicability == "not_applicable":
+        return False
+    if applicability == "intervention_only":
+        return kind == "intervention"
+    if applicability == "outcome_only":
+        return kind == "outcome"
+    return True
+
+
 def summarize(cards: list[dict], profile: InclusionProfile | None = None, vocabs: dict | None = None,
               index_root: str | None = None) -> dict:
     """`index_root` lets the owner's decisions override the model's values; without it the raw profile is counted."""
@@ -34,7 +45,8 @@ def summarize(cards: list[dict], profile: InclusionProfile | None = None, vocabs
     for kind, vocab in (vocabs or {}).items():
         counts: Counter = Counter()
         for _, p in research:
-            counts.update(covered_terms(vocab, p.get(f"{kind}_tags", [])))
+            if _kind_applies(p.get("applicability"), kind):
+                counts.update(covered_terms(vocab, p.get(f"{kind}_tags", [])))
         out[f"{kind}_terms"] = dict(counts)
     out["flagged"] = [{"file_id": c["file_id"], "title": c.get("title"), "reasons": r}
                       for c, p in research if (r := _flags(p))]
