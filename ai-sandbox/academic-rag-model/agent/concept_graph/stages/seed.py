@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from core.course_materials import Catalog, load_catalog
+from core.course_materials import Catalog, Material, load_catalog
 
 from ..ipguard import check_meta, check_prose
 from ..schema import SLUG, SeedConfig
@@ -200,8 +200,9 @@ def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {i}" for i in items)
 
 
-# Upper bounds on passages per kind of material, so a large role (34 TA notes) cannot crowd out the slides.
-ROLE_CAPS = {"instructor": 30, "student_notes": 30, "recitation": 25, "prior": 30}  # prior: per earlier offering
+MAX_SYLLABUS_CHARS = 12_000
+# Upper bounds on passages per kind of material, so one role cannot crowd out the rest.
+ROLE_CAPS = {"instructor": 60, "student_notes": 60, "recitation": 50, "prior": 30}  # prior: per earlier offering
 _CHAPTER_FILE = re.compile(r"/chapters/(\d+)_[^/]*$")
 
 
@@ -223,7 +224,8 @@ def outline_context(hub_root: str, course: str, *, config: SeedConfig | None = N
     Offered passages: the syllabus excerpt (contact details removed); the statements and section headings of the
     instructor's slides and notes; recitation headings; earlier offerings' slide statements; each textbook's contents
     and the headings of the chapters the config puts in scope; and last, the statements and headings of the student's
-    lecture notes. The context text carries the lecture dates and teaching order and points to the passages."""
+    lecture notes. The context text carries the lecture dates and teaching order and points to the passages.
+    Size-limit warnings go to the collect output."""
     config = config or SeedConfig()
     catalog = catalog if catalog is not None else load_catalog(hub_root, course)
     hub = Path(hub_root)
@@ -242,14 +244,26 @@ def outline_context(hub_root: str, course: str, *, config: SeedConfig | None = N
         source, default_ref = classify_passage(m.path, "", catalog)
         passages.append(Passage(id="", source=source, ref=ref or default_ref, text=text, path=str(hub / m.path)))
 
+    def capped_materials(role: str, offering: str | None = None) -> list[Material]:
+        materials = catalog.by_role(role, offering=offering)
+        cap = ROLE_CAPS["prior" if offering is not None else role]
+        if len(materials) > cap:
+            label = f"prior {role} ({offering})" if offering is not None else role
+            dropped = ", ".join(m.path for m in materials[cap:])
+            print(f"WARNING: seed {label} limit ({cap} files) dropped {dropped}")
+        return materials[:cap]
+
     for m in catalog.by_role("syllabus"):
-        text = _clean_syllabus(read(m))[:3000].strip()
+        text = _clean_syllabus(read(m))
+        if len(text) > MAX_SYLLABUS_CHARS:
+            cut = len(text) - MAX_SYLLABUS_CHARS
+            print(f"WARNING: seed syllabus limit ({MAX_SYLLABUS_CHARS} characters) cut {cut} characters from {m.path}")
         if text:
-            add(m, text)
+            add(m, text[:MAX_SYLLABUS_CHARS].strip())
 
     titles: list[str] = []
     lecture_dates: set[str] = set()
-    for m in catalog.by_role("instructor")[: ROLE_CAPS["instructor"]]:
+    for m in capped_materials("instructor"):
         label = classify_passage(m.path, "", catalog)[1]
         evidence = _evidence(read(m), statements=25, headings=20)
         handwritten = m.format == "handwritten"
@@ -261,7 +275,7 @@ def outline_context(hub_root: str, course: str, *, config: SeedConfig | None = N
         if label not in titles:
             titles.append(label)
 
-    for m in catalog.by_role("recitation")[: ROLE_CAPS["recitation"]]:
+    for m in capped_materials("recitation"):
         evidence = _evidence(read(m), statements=25, headings=15)
         if evidence:
             add(m, evidence)
@@ -269,7 +283,7 @@ def outline_context(hub_root: str, course: str, *, config: SeedConfig | None = N
     prior_lines: list[str] = []
     for label in catalog.offerings():
         decks: list[str] = []
-        for m in catalog.by_role("instructor", offering=label)[: ROLE_CAPS["prior"]]:
+        for m in capped_materials("instructor", offering=label):
             title = classify_passage(m.path, "", catalog)[1]
             anchors = statement_anchors(read(m))
             if anchors:
@@ -305,7 +319,12 @@ def outline_context(hub_root: str, course: str, *, config: SeedConfig | None = N
     for m in catalog.by_role("student_notes"):
         if m.date:
             by_date.setdefault(m.date, []).append(m)
-    for date in sorted(by_date)[: ROLE_CAPS["student_notes"]]:
+    dates = sorted(by_date)
+    cap = ROLE_CAPS["student_notes"]
+    if len(dates) > cap:
+        dropped = ", ".join(dates[cap:])
+        print(f"WARNING: seed student_notes limit ({cap} dates) dropped {dropped}")
+    for date in dates[:cap]:
         evidence = "\n\n".join(e for e in (_evidence(read(m), statements=12, headings=12) for m in by_date[date]) if e)
         if evidence:
             add(by_date[date][0], f"Found in the student's lecture notes of {date}:\n\n{evidence}", ref=date)
@@ -320,7 +339,10 @@ def outline_context(hub_root: str, course: str, *, config: SeedConfig | None = N
               "the textbook contents and section headings are under 'Offered passages' below."]
     context = "\n".join(lines).strip()
     if len(context) > max_chars:
-        context = context[:max_chars] + "\n[context truncated]"
+        truncated = context[:max_chars]
+        cut = len(context) - len(truncated)
+        print(f"WARNING: seed outline context limit (max_chars={max_chars}) cut {cut} characters")
+        context = truncated
     return context, passages
 
 

@@ -1,7 +1,13 @@
 """Seed evidence built from the course-materials catalog: headings, instructor notes, caps, decisions, authority."""
+from collections import Counter
+from datetime import date, timedelta
+
+from agent.concept_graph import drivers
+from agent.concept_graph.scaffold import scaffold
 from agent.concept_graph.schema import SeedConfig
 from agent.concept_graph.stages import seed
-from core.course_materials import record_decision
+from agent.concept_graph.store import GraphStore
+from core.course_materials import Catalog, Material, record_decision
 
 ECON = "econometrics"
 
@@ -58,13 +64,24 @@ def test_recitation_material_offers_its_statements_and_headings(tmp_path):
     assert "Matrix algebra review" in rec and "Definition 4 (Statistic). A statistic is a function of a sample." in rec
 
 
-def test_recitation_is_capped_at_twenty_five_files(tmp_path):
-    # econometrics has 19 TA notes and counting; the appendices (A1-A4: convergence, MDS) sort last.
-    hub = econ_hub(tmp_path)
+def test_seed_offers_a_long_syllabus_and_both_halves_of_the_course(tmp_path, capsys):
+    hub = tmp_path / "hub"
+    course = hub / "academic_notes" / ECON
+    syllabus = "# Syllabus\n\n" + "Topics for the course. " * 200 + "\n\nFinal lecture schedule"
+    write(course / "syllabus/syllabus.md", syllabus)
+    dates = [(date(2026, 9, 1) + timedelta(days=i)).isoformat() for i in range(32)]
+    for i, stamp in enumerate(dates):
+        write(course / f"lecture_notes/processed_outputs/Econometrics {stamp} 10.19.22.excalidraw.rag.md",
+              f"---\nsource_excalidraw: x\n---\n\n# Lecture topic {i}\n")
     for i in range(30):
-        write(hub / "academic_notes" / ECON / f"ta_notes/processed_outputs/{i:02d}-topic.md", f"# Distinct topic number {i}\n")
+        write(course / f"ta_notes/processed_outputs/TA{i:02d}.md", f"# Recitation topic {i}\n")
+
     _, passages = seed.outline_context(str(hub), ECON)
-    assert len([p for p in passages if p.source == "recitation"]) == 25
+
+    assert [p.text for p in passages if p.source == "syllabus"] == [syllabus]
+    assert [p.ref for p in passages if p.source == "lecture"] == dates
+    assert len([p for p in passages if p.source == "recitation"]) == 30
+    assert capsys.readouterr().out == ""
 
 
 def test_a_near_duplicate_syllabus_is_offered_once(tmp_path):
@@ -93,13 +110,59 @@ def test_an_earlier_offerings_deck_that_repeats_this_years_is_listed_but_not_off
     assert "2024 offering slide sets (in order): slides1" in context
 
 
-def test_role_caps_limit_instructor_passages(tmp_path, monkeypatch):
-    hub = econ_hub(tmp_path)
-    for i in range(5):
-        write(hub / "academic_notes" / ECON / f"professor_notes/processed_outputs/{i}.Deck.md", f"# Topic {i}\n")
-    monkeypatch.setitem(seed.ROLE_CAPS, "instructor", 2)
-    _, passages = seed.outline_context(str(hub), ECON)
-    assert len([p for p in passages if p.source in ("slides", "notes")]) == 2
+def test_collect_warns_about_each_material_limit_outside_the_card(tmp_path, capsys):
+    hub = tmp_path / "hub"
+    materials = []
+    expected_warnings = []
+    for role, count, offering, source in (
+        ("instructor", 60, None, "slides"),
+        ("recitation", 50, None, "recitation"),
+        ("instructor", 30, "2025", "slides-2025"),
+        ("student_notes", 60, None, "lecture"),
+    ):
+        for i in range(count + 1):
+            rel = f"academic_notes/{ECON}/{source}/{i:02d}.md"
+            stamp = (date(2026, 9, 1) + timedelta(days=i)).isoformat() if role == "student_notes" else None
+            write(hub / rel, f"# Topic {i}\n\nDefinition {i} (Topic). A course idea.\n")
+            materials.append(Material(path=rel, role=role, offering=offering, date=stamp, order=[i, "", rel]))
+        if stamp:
+            expected_warnings.append(f"seed student_notes limit ({count} dates) dropped {stamp}")
+        else:
+            label = f"prior {role} ({offering})" if offering else role
+            expected_warnings.append(f"seed {label} limit ({count} files) dropped {rel}")
+
+    for part in (1, 2):
+        rel = f"academic_notes/{ECON}/part_{part}/syllabus.md"
+        write(hub / rel, str(part) * 12_000 + "tail")
+        materials.append(Material(path=rel, role="syllabus"))
+        expected_warnings.append(f"seed syllabus limit (12000 characters) cut 4 characters from {rel}")
+
+    root = tmp_path / "graph"
+    scaffold(root, "someone/g", "Some One", 2026, fetch_text=lambda url: "license")
+    run = drivers.collect("seed", GraphStore(root), None, tmp_path / "work", hub_root=str(hub), course=ECON,
+                          catalog=Catalog(course=ECON, materials=materials))
+    card = run.card_path("seed").read_text(encoding="utf-8")
+    warnings = capsys.readouterr().out.splitlines()
+
+    assert sorted(warnings) == sorted(f"WARNING: {warning}" for warning in expected_warnings)
+    assert Counter(p["source"] for p in run.task("seed")["passages"]) == {
+        "syllabus": 2, "slides": 60, "recitation": 50, "slides-2025": 30, "lecture": 60,
+    }
+    assert "WARNING:" not in card
+    assert "1" * 12_000 in card and "2" * 12_000 in card
+    assert "1tail" not in card and "2tail" not in card
+
+
+def test_outline_context_warns_when_max_chars_cuts_the_summary(tmp_path, capsys):
+    hub = str(econ_hub(tmp_path))
+    full_context, full_passages = seed.outline_context(hub, ECON)
+    context, passages = seed.outline_context(hub, ECON, max_chars=20)
+
+    assert context == full_context[:20]
+    assert passages == full_passages
+    assert capsys.readouterr().out == (
+        f"WARNING: seed outline context limit (max_chars=20) cut {len(full_context) - 20} characters\n"
+    )
 
 
 def test_a_book_key_decision_scopes_textbook_chapters(tmp_path):
@@ -121,9 +184,6 @@ def test_class_material_comes_before_the_students_notes(tmp_path):
 
 
 def test_the_seed_card_says_class_material_outranks_the_students_notes(tmp_path):
-    from agent.concept_graph.scaffold import scaffold
-    from agent.concept_graph.store import GraphStore
-
     root = tmp_path / "g"
     scaffold(root, "someone/g", "Some One", 2026, fetch_text=lambda url: "license")
     task = seed.make_tasks(GraphStore(root), None, hub_root=str(econ_hub(tmp_path)), course=ECON)[0]
@@ -134,8 +194,6 @@ def test_the_seed_card_says_class_material_outranks_the_students_notes(tmp_path)
 def test_an_earlier_offering_keeps_its_late_topics(tmp_path):
     # microecon 2024 has pre- and post-lecture versions of each deck plus proofs (about 21 decks); the late topics
     # (risk and uncertainty) are why earlier offerings are offered at all, so a cap must not cut them off.
-    from core.course_materials import Catalog, Material
-
     hub = tmp_path / "hub"
     mats = []
     for i in range(1, 12):
@@ -151,8 +209,6 @@ def test_an_earlier_offering_keeps_its_late_topics(tmp_path):
 def test_an_earlier_offering_offers_instructor_material_of_any_format(tmp_path):
     # microecon's 2024/2025 "Course Intro" and "Failures Of Rationality" decks have portrait pages (format typeset):
     # page shape must not decide which instructor material reaches the card.
-    from core.course_materials import Catalog, Material
-
     hub = tmp_path / "hub"
     rel = f"academic_notes/{ECON}/class_2024/deck/processed_outputs/1.Course_Intro.md"
     write(hub / rel, "Definition\nA course is a sequence of lectures on one subject\n")
