@@ -1,12 +1,22 @@
+from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import io
 import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import threading
+import unicodedata
 import unittest
 from unittest.mock import MagicMock
 
 from pypdf import PdfWriter
+import pytest
 
+from pipelines.convert_textbook import split_chapters as cli, split_publish as sp
 from pipelines.convert_textbook.split_chapters import (
     _locate_source_pdf,
     _manual_chapter_list_path,
@@ -605,3 +615,417 @@ class TestDiscoverBookDirs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.fixture
+def verified_cli(tmp_path, monkeypatch):
+    hub = tmp_path / "hub"
+    subdir = "academic_resources/math-camp/textbooks"
+    book = hub / subdir / "processed_outputs" / "Fixturé"
+    notes = hub / "academic_notes/math-camp/textbooks/processed_outputs" / book.name
+    book.mkdir(parents=True)
+    notes.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(hub)], check=True)
+    subprocess.run(["git", "init", "-q", str(hub / "academic_notes")], check=True)
+    monkeypatch.setattr(cli, "_hub_directory", lambda: hub)
+    lock = cli.corpus_write_lock
+    lock_state = tmp_path / "locks"
+
+    def lease(roots, action):
+        assert list(roots) == [hub, hub / "academic_notes"]
+        assert action == "textbook split"
+        return lock(roots, action, state_dir=lock_state)
+
+    monkeypatch.setattr(cli, "corpus_write_lock", lease)
+
+    def invoke(*flags, name=book.name, verified=True):
+        monkeypatch.setattr(sys, "argv", [
+            "split_chapters", "--textbook-subdir", subdir, "--book", name,
+            "--boundaries", "verified" if verified else "auto", *map(str, flags),
+        ])
+        return cli.main()
+
+    def inputs(data, rows, *, source_dir=book):
+        (source_dir / f"{book.name}.rag.md").write_bytes(data)
+        (book / "chapter_boundaries.txt").write_text(
+            f"# verified: fixture\n# page-base: index\n# source-sha256: {sp.sha256(data)}\n"
+            + "\n".join(f"{title} | {tag}" for title, tag in rows), encoding="utf-8",
+        )
+
+    return hub, book, notes, lock_state, invoke, inputs
+
+
+def _fixture_pages(tags):
+    return b"".join(f"<!-- page {tag} -->\nFixture page {tag}.\n".encode() for tag in tags)
+
+
+def _snapshot_tree(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
+
+
+def test_verified_discovery_unicode_reports_and_publish(verified_cli, tmp_path, capsys):
+    hub, book, notes, _, invoke, inputs = verified_cli
+    data = _fixture_pages(range(5))
+    inputs(data, [("Contents", 0), ("1 Fixture", 2)])
+    before = _snapshot_tree(hub)
+    assert invoke("--report", verified=False) == 0
+    assert "SKIP" in capsys.readouterr().out
+    assert invoke("--report", name=unicodedata.normalize("NFD", book.name)) == 0
+    assert "Read-only snapshot" in capsys.readouterr().out
+    assert before == _snapshot_tree(hub)
+    report = tmp_path / "report.json"
+    assert invoke("--report", "--report-json", report) == 0
+    preview = sp.read_json(report)
+    assert preview["source_sha256"] == sp.sha256(data)
+    assert before == _snapshot_tree(hub)
+    assert invoke() == 0
+    run, = (book / ".split_runs").iterdir()
+    result = sp.read_json(run / "result.json")
+    assert result["schema"] == "split-result-v1"
+    assert result["status"] == "ok"
+    assert result["cuts"] == preview["cuts"]
+    assert result["source_kind"] == "resources"
+    assert list(sorted(p.name for p in (notes / "chapters").iterdir())) == [
+        "00a_contents.rag.md", "01_fixture.rag.md",
+    ]
+    assert (book / f"{book.name}.rag.md").read_bytes() == data
+
+
+def test_verified_source_candidate_rules(verified_cli):
+    _, book, notes, _, invoke, inputs = verified_cli
+    data = _fixture_pages(range(2))
+    assert invoke("--report") == 0
+    inputs(data, [("1 Fixture", 0)], source_dir=notes)
+    assert cli.find_merged_source(book).kind == "notes"
+    target = book / f"{book.name}.rag.md"
+    target.write_bytes(b"different")
+    assert invoke() == 2
+    assert not (book / ".split_runs").exists()
+    target.write_bytes(data)
+    assert cli.find_merged_source(book).kind == "resources"
+    assert invoke() == 0
+    assert target.read_bytes() == (notes / target.name).read_bytes() == data
+
+
+def test_verified_scaffold_and_report_destinations(verified_cli, tmp_path):
+    hub, book, notes, _, invoke, inputs = verified_cli
+    assert invoke("--init-template") == 0
+    template = book / "chapter_boundaries.txt"
+    initial = template.read_bytes()
+    assert b"# source-sha256:" in initial
+    assert invoke("--init-template") == 0
+    assert template.read_bytes() == initial
+    assert not (book / ".split_runs").exists()
+    with pytest.raises(SystemExit, match="2"):
+        invoke("--init-template", "--report")
+    inputs(_fixture_pages(range(2)), [("1 Fixture", 0)])
+    existing = tmp_path / "existing.json"
+    existing.write_text("existing")
+    for folder in (notes, book, tmp_path / "chapters", tmp_path / ".split_runs"):
+        folder.mkdir(exist_ok=True)
+        with pytest.raises(SystemExit, match="2"):
+            invoke("--report", "--report-json", folder / "report.json")
+    with pytest.raises(SystemExit, match="2"):
+        invoke("--report", "--report-json", existing)
+    assert existing.read_text() == "existing"
+
+
+def test_hayashi_shaped_anchors_gaps_and_pin(verified_cli, tmp_path):
+    _, book, _, _, invoke, inputs = verified_cli
+    rows = list(zip(
+        ["Table of Contents", "Preface", *[f"{i} Fixture" for i in range(1, 11)]],
+        [0, 14, 19, 104, 202, 274, 339, 381, 461, 523, 573, 639],
+    ))
+    original = _fixture_pages(t for t in range(650) if not (215 <= t <= 319 or t in {461, 573}))
+    inputs(original, rows)
+    report = tmp_path / "missing.json"
+    assert invoke("--report", "--report-json", report) == 2
+    reasons = sp.read_json(report)["reasons"][0]
+    assert "tag 274 missing; nearest below 214, above 320" in reasons
+    assert "tag 461 missing" in reasons and "tag 573 missing" in reasons
+    assert not (book / ".split_runs").exists()
+    recovered = _fixture_pages([0, *range(12, 650)])
+    inputs(recovered, rows)
+    target = book / f"{book.name}.rag.md"
+    target.write_bytes(recovered + b"pin failure")
+    assert invoke() == 2
+    assert not (book / ".split_runs").exists()
+    inputs(recovered, rows)
+    assert invoke() == 0
+    run, = (book / ".split_runs").iterdir()
+    result = sp.read_json(run / "result.json")
+    assert result["status"] == "ok"
+    assert result["non_boundary_gaps"] == [[1, 11]]
+    assert result["warnings"]
+    assert [c["filename"] for c in result["cuts"][:3]] == [
+        "00a_table_of_contents.rag.md", "00b_preface.rag.md", "01_fixture.rag.md",
+    ]
+
+
+def test_live_contention_explicit_retry_and_lock_order(verified_cli, monkeypatch, capsys):
+    hub, book, notes, lock_state, invoke, inputs = verified_cli
+    inputs(_fixture_pages(range(3)), [("1 Fixture", 0)], source_dir=notes)
+    trace = []
+    scan = sp.unfinished_runs
+    journal = sp._journal
+    lease = cli.corpus_write_lock
+
+    @contextmanager
+    def traced_lease(roots, action):
+        with lease(roots, action):
+            trace.append("acquire")
+            yield
+
+    def traced_scan(path):
+        trace.append("scan")
+        return scan(path)
+
+    def traced_journal(*args, **kwargs):
+        trace.append("journal")
+        return journal(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "corpus_write_lock", traced_lease)
+    monkeypatch.setattr(sp, "unfinished_runs", traced_scan)
+    monkeypatch.setattr(sp, "_journal", traced_journal)
+    from core.env.corpus_write_lock import corpus_write_lock
+
+    with corpus_write_lock([hub, hub / "academic_notes"], "fixture image description", state_dir=lock_state):
+        before = _snapshot_tree(hub)
+        assert invoke(verified=False) == invoke() == 2
+        out = capsys.readouterr().out
+        assert "fixture image description" in out and str(os.getpid()) in out
+        assert before == _snapshot_tree(hub)
+        assert trace == []
+        assert invoke("--report") == 0
+    trace.clear()
+    assert invoke() == 0
+    assert trace[:3] == ["acquire", "scan", "journal"]
+    trace.clear()
+    assert invoke(verified=False) == 0
+    assert trace == ["acquire", "scan"]
+    assert "SKIP" in capsys.readouterr().out
+
+
+def test_mid_run_contender_and_retry(verified_cli, monkeypatch):
+    hub, book, _, _, _, inputs = verified_cli
+    inputs(_fixture_pages(range(3)), [("1 Fixture", 0)])
+    args = Namespace(
+        report=False, audit_index=False, init_template=False, abandon_run=None,
+        textbook_subdir="academic_resources/math-camp/textbooks", book=book.name,
+        boundaries="verified", source=None, allow_gemini_repair=False, report_json=None,
+    )
+    entered, resume = threading.Event(), threading.Event()
+    scan = sp.unfinished_runs
+
+    def pause(path):
+        entered.set()
+        assert resume.wait(10)
+        return scan(path)
+
+    monkeypatch.setattr(sp, "unfinished_runs", pause)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(cli._run, args, hub)
+        try:
+            assert entered.wait(10)
+            contender = Namespace(**vars(args))
+            contender.boundaries = "auto"
+            assert cli._run(contender, hub)[0] == 2
+        finally:
+            resume.set()
+        assert first.result(10)[0] == 0
+    run, = (book / ".split_runs").iterdir()
+    assert sp.journal_state(run) == "done"
+    assert cli._run(contender, hub)[0] == 0
+
+
+def test_audit_paths_and_unavailable(verified_cli, capsys):
+    from core.indexer import index_card
+
+    hub, book, notes, _, invoke, inputs = verified_cli
+    data = _fixture_pages(range(2))
+    inputs(data, [("1 Fixture", 0)])
+    chapters = notes / "chapters"
+    chapters.mkdir()
+    (chapters / "old.rag.md").write_bytes(b"old")
+    assert invoke() == 0
+    capsys.readouterr()
+    assert invoke("--audit-index") == 3
+    out = capsys.readouterr().out
+    assert "AUDIT-UNAVAILABLE" in out and "STALE-CARDS" not in out
+    prefix = chapters.relative_to(hub).as_posix()
+    old, missing = f"{prefix}/old.rag.md", f"{prefix}/missing.rag.md"
+    cards = [{"path": old}, {"rag_md_path": missing}, {"path": "old.rag.md"},
+             {"path": f"{prefix}/01_fixture.rag.md", "content_hash": "stale"},
+             {"path": prefix.replace(book.name, "Other") + "/old.rag.md"}]
+    index_card.save_shard(str(hub), "math-camp", cards)
+    before = _snapshot_tree(hub)
+    assert invoke("--audit-index") == 2
+    out = capsys.readouterr().out
+    assert "STALE-CARDS 2" in out and old in out and missing in out
+    assert "CONTENT-CHANGED" in out and "/Other/" not in out
+    assert before == _snapshot_tree(hub)
+    index_card.save_shard(str(hub), "math-camp", cards[2:])
+    assert invoke("--audit-index") == 0
+    assert "STALE-CARDS 0" in capsys.readouterr().out
+    Path(index_card.shard_path(str(hub), "math-camp")).write_text("{corrupt")
+    assert invoke("--audit-index") == 3
+    assert "STALE-CARDS" not in capsys.readouterr().out
+
+
+def test_wrong_auto_precedence_and_golden_first_split(verified_cli, tmp_path, monkeypatch, capsys):
+    _, book, notes, _, invoke, inputs = verified_cli
+    data = _CONFIDENT_BOOK_TEXT.replace(
+        "<!-- page 4 -->", "<!-- page 3 -->\nVerified opening.\n<!-- page 4 -->"
+    ).encode()
+    inputs(data, [("1 Sets", 3), ("2 Logic", 35)], source_dir=notes)
+    from core.env import gemini_utils
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("verified mode attempted to construct a Gemini client")
+
+    monkeypatch.setattr(gemini_utils, "get_gemini_client", unexpected)
+    assert invoke("--init-template") == 0
+    assert "Kept existing" in capsys.readouterr().out
+    report = tmp_path / "cuts.json"
+    assert invoke("--report", "--report-json", report, "--allow-gemini-repair") == 0
+    preview = sp.read_json(report)
+    assert preview["auto_comparison"]["method"] == "folio tags"
+    assert preview["auto_comparison"]["differing_entries"] == [
+        {"title": "1 Sets", "tag": 3, "auto_offset": data.index(b"<!-- page 4 -->")}
+    ]
+    assert invoke(verified=False) == 0
+    chapters = notes / "chapters"
+    golden = {
+        "00_front_matter.rag.md": data[:data.index(b"<!-- page 4 -->")],
+        "01_sets.rag.md": data[data.index(b"<!-- page 4 -->"):data.index(b"<!-- page 35 -->")],
+        "02_logic.rag.md": data[data.index(b"<!-- page 35 -->"):],
+    }
+    assert sorted(p.name for p in chapters.iterdir()) == sorted(golden)
+    for name, content in golden.items():
+        assert (chapters / name).read_bytes() == content.replace(b"\n", os.linesep.encode())
+    assert not (notes / f"{book.name}.rag.md").exists()
+    assert (book / f"{book.name}.rag.md").read_bytes() == data
+    assert invoke("--allow-gemini-repair") == 0
+    assert (chapters / "01_sets.rag.md").read_bytes().startswith(b"<!-- page 3 -->")
+
+
+def test_auto_refuses_active_run_and_pointer_but_not_aborted(verified_cli, capsys):
+    _, book, notes, _, invoke, inputs = verified_cli
+    data = _CONFIDENT_BOOK_TEXT.encode()
+    inputs(data, [("1 Sets", 4), ("2 Logic", 35)], source_dir=notes)
+    run = book / ".split_runs" / "fixture-run"
+    run.mkdir(parents=True)
+    sp._journal(run, "swapping")
+    assert invoke(verified=False) == 2
+    assert "REFUSED unfinished" in capsys.readouterr().out
+    assert not (notes / "chapters").exists()
+    sp._journal(run, "aborted")
+    pointer = book / "split_source.json"
+    sp._write_json(pointer, {"promoted": False})
+    assert invoke(verified=False) == 2
+    assert "REFUSED derivative pointer" in capsys.readouterr().out
+    pointer.unlink()
+    assert invoke(verified=False) == 0
+    assert (notes / "chapters" / "01_sets.rag.md").is_file()
+
+
+def test_audit_classification_and_walkers(verified_cli, capsys):
+    from core.course_materials.classify import discover
+    from core.indexer import index_card, index_search, markdown_sources, reconcile
+
+    hub, book, notes, _, invoke, inputs = verified_cli
+    inputs(_fixture_pages(range(4)), [("1 Fixture", 0), ("2 Fixture", 2)])
+    chapters = notes / "chapters"
+    chapters.mkdir()
+    (chapters / "stale.rag.md").write_bytes(b"previous")
+    sibling = notes.with_name(notes.name + ".backup-fixture") / "chapters"
+    sibling.mkdir(parents=True)
+    (sibling / "outside.rag.md").write_bytes(b"outside")
+    assert invoke() == 0
+    run, = (book / ".split_runs").iterdir()
+    result = sp.read_json(run / "result.json")
+    assert result["removed"] == ["stale.rag.md"]
+    assert result["external_backups"] == [str(sibling.parent)]
+    root = str(hub)
+    course = "math-camp"
+    index_card.save_shard(root, course, [{
+        "doc_type": "textbook", "file_id": "fixture",
+        "rag_md_path": (notes / f"{book.name}.rag.md").relative_to(hub).as_posix(),
+    }])
+    classification = markdown_sources.classify_markdown(root, course)
+    rows = {row["path"]: row["classification"] for row in classification}
+    assert all(rows[p.relative_to(hub).as_posix()] == "generated_companion"
+               for p in chapters.iterdir())
+    assert rows[(sibling / "outside.rag.md").relative_to(hub).as_posix()] == "unknown_origin"
+    walkers = [
+        markdown_sources._iter_notes(root, course, None),
+        (item[-1] for item in index_search._textbook_book_dirs(root, course)),
+        reconcile.snapshot(root),
+        discover(root, course),
+    ]
+    for paths in walkers:
+        items = list(paths)
+        assert items
+        assert all(".split_runs" not in str(path) for path in items)
+    assert invoke("--audit-index") == 0
+    assert "UNKNOWN-ORIGIN-BACKUPS 1" in capsys.readouterr().out
+
+
+def test_cameron_verified_cuts_ignore_outline_decoy(verified_cli, tmp_path, monkeypatch):
+    _, _, notes, _, invoke, inputs = verified_cli
+    data = _fixture_pages(range(381)).replace(b"Fixture page 379.\n", b"\n")
+    rows = [("1 Overview", 26), ("10 Numerical Optimization", 359),
+            ("Part III Simulation Based Methods", 378), ("11 Bootstrap Methods", 380)]
+    inputs(data, rows)
+    pdf = tmp_path / "decoy.pdf"
+    _write_pdf_with_outline(pdf, [("1 Overview", 28), ("10 Numerical Optimization", 359),
+                                  ("11 Bootstrap Methods", 380)], num_pages=381)
+    monkeypatch.setattr(cli, "_locate_source_pdf", lambda book: str(pdf))
+    report = tmp_path / "outline.json"
+    assert invoke("--report", "--report-json", report) == 0
+    result = sp.read_json(report)
+    comparison = result["auto_comparison"]
+    assert comparison["method"] == "PDF outline"
+    assert comparison["differing_entries"][0] == {
+        "title": "1 Overview", "tag": 26, "auto_offset": data.index(b"<!-- page 28 -->"),
+    }
+    assert invoke() == 0
+    chapters = notes / "chapters"
+    assert (chapters / "01_overview.rag.md").read_bytes().startswith(b"<!-- page 26 -->")
+    chapter_10 = (chapters / "10_numerical_optimization.rag.md").read_bytes()
+    assert chapter_10 == data[data.index(b"<!-- page 359 -->"):data.index(b"<!-- page 378 -->")]
+    divider = (chapters / "10a_part_iii_simulation_based_methods.rag.md").read_bytes()
+    assert divider.endswith(b"<!-- page 379 -->\n\n")
+    assert (chapters / "11_bootstrap_methods.rag.md").read_bytes().startswith(b"<!-- page 380 -->")
+    assert b"".join(p.read_bytes() for p in sorted(chapters.iterdir())) == data
+
+
+def test_verified_derivative_leaves_card_and_metadata_bytes_alone(verified_cli, tmp_path, monkeypatch):
+    hub, book, notes, _, invoke, inputs = verified_cli
+    data = _fixture_pages(range(2))
+    inputs(data, [("1 Fixture", 0)])
+    scratch = tmp_path / "recovered.rag.md"
+    scratch.write_bytes(data)
+    canonical = book / f"{book.name}.rag.md"
+    metadata = book / "metadata.json"
+    metadata.write_bytes(b'{"fixture": true}\n')
+    shard = hub / ".index" / "math-camp.json"
+    shard.parent.mkdir()
+    shard.write_bytes(b"[]\n")
+    preserved = {p: p.read_bytes() for p in (canonical, metadata, shard)}
+    canonical.write_bytes(b"superseded fixture")
+    preserved[canonical] = canonical.read_bytes()
+    run = subprocess.run
+    git_commands = []
+
+    def trace_git(command, *args, **kwargs):
+        git_commands.append(command)
+        return run(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", trace_git)
+    assert invoke("--source", scratch) == 0
+    assert git_commands and all(cmd[0] == "git" and "rev-parse" in cmd for cmd in git_commands)
+    assert {p: p.read_bytes() for p in preserved} == preserved
+    assert scratch.read_bytes() == data
+    assert invoke(verified=False) == 2
+    assert (notes / "chapters" / "01_fixture.rag.md").read_bytes() == data

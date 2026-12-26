@@ -4,7 +4,11 @@ import unittest
 from pypdf import PdfReader, PdfWriter
 
 from pipelines.convert_textbook.chapter_index import ChapterEntry
+import pytest
+
 from pipelines.convert_textbook.toc_identify import (
+    identify_chapters_from_verified_list,
+    parse_verified_list,
     _dedupe_by_increasing_folio,
     generate_chapter_template,
     identify_chapters,
@@ -284,3 +288,40 @@ class TestDedupeByIncreasingFolio(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("base,pages", [("viewer", (1, 3)), ("index", (0, 2))])
+def test_verified_numbering(base, pages):
+    text = "<!-- page 0 -->\nfirst\n<!-- page 2 -->\nlast\n"
+    verified = parse_verified_list(
+        f"# verified: fixture\n# page-base: {base}\n# source-sha256: {'a' * 64}\n"
+        f"First | {pages[0]}\nLast | {pages[1]}\n"
+    )
+    assert [e.tag for e in verified.entries] == [0, 2]
+    assert identify_chapters_from_verified_list(text, verified) == [0, text.index("<!-- page 2")]
+
+
+@pytest.mark.parametrize("body", ["bad row", "| 3", "Title | -1", "A | 2\nB | 2", "A | 2\nB | 1"])
+def test_verified_strict_body(body):
+    with pytest.raises(ValueError):
+        parse_verified_list(f"# verified: test\n# page-base: index\n# source-sha256: {'a' * 64}\n{body}")
+
+
+@pytest.mark.parametrize("missing", ["verified", "page-base", "source-sha256"])
+def test_verified_required_headers(missing):
+    headers = {"verified": "fixture", "page-base": "index", "source-sha256": "a" * 64}
+    text = "\n".join(f"# {key}: {value}" for key, value in headers.items() if key != missing)
+    with pytest.raises(ValueError, match=missing):
+        parse_verified_list(text + "\nOne | 0\n")
+
+
+def test_verified_match_lists_all_failures():
+    verified = parse_verified_list(
+        f"# verified: test\n# page-base: index\n# source-sha256: {'a' * 64}\n"
+        "Missing | 1\nRepeated | 2\nBeyond | 9"
+    )
+    with pytest.raises(ValueError) as exc:
+        identify_chapters_from_verified_list("<!-- page 0 -->\n<!-- page 2 -->\n<!-- page 2 -->\n", verified)
+    assert "tag 1 missing; nearest below 0, above 2" in str(exc.value)
+    assert "tag 2 occurs 2 times" in str(exc.value)
+    assert "tag 9 missing; nearest below 2, above none" in str(exc.value)

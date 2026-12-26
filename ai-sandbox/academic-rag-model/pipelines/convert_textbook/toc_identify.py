@@ -51,6 +51,7 @@ still never touches the filesystem or network directly.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 
 from pipelines.convert_textbook.chapter_index import ChapterEntry, get_all_outline_entries, parse_printed_toc
@@ -281,10 +282,7 @@ _CHAPTER_TEMPLATE = """\
 #
 #   Title | PageNumber
 #
-# PageNumber counts from the very first page of the PDF as page 1 --
-# the same number your PDF viewer's own page counter shows (not the
-# printed page number in the book, which is often offset by the
-# front matter).
+# PageNumber is the zero-based page tag value (viewer page minus 1).
 #
 # Example:
 # Introduction | 12
@@ -348,3 +346,102 @@ def identify_chapters_from_manual_list(text: str, manual_text: str) -> TocIdenti
 
     matches, reason = _match_forward(chapters, "physical_page", page_positions, "page")
     return TocIdentification(toc_chapters=chapters, matches=matches, confident=not reason, reason=reason)
+
+
+@dataclass(frozen=True)
+class VerifiedEntry:
+    title: str
+    declared_page: int
+    tag: int
+
+
+@dataclass(frozen=True)
+class VerifiedList:
+    verified: str
+    page_base: str
+    source_sha256: str
+    entries: tuple[VerifiedEntry, ...]
+
+
+def generate_verified_template(book: str) -> str:
+    return (
+        f"# Verified chapter boundaries for {book}\n"
+        "# verified:\n# page-base:\n# source-sha256:\n"
+        "# Set page-base to viewer (one-based) or index (zero-based).\n"
+        "# Pin the exact merged source SHA-256 shown by --report.\n"
+        "# Add one Title | Page line per entry, in book order.\n"
+    )
+
+
+def parse_verified_list(text: str) -> VerifiedList:
+    """Parse an attested list, reporting malformed or ambiguous declarations."""
+    headers = {}
+    required = ("verified", "page-base", "source-sha256")
+    rows = []
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            key, sep, value = line[1:].strip().partition(":")
+            if sep and key in required:
+                if key in headers:
+                    raise ValueError(f"line {number}: duplicate {key}:")
+                headers[key] = value.strip()
+            continue
+        match = re.fullmatch(r"([^|]+)\|\s*([0-9]+)", line)
+        if not match or not match[1].strip():
+            raise ValueError(f"line {number}: expected Title | Page")
+        rows.append((number, match[1].strip(), int(match[2])))
+    missing = [key for key in required if not headers.get(key)]
+    if missing:
+        raise ValueError("missing or empty headers: " + ", ".join(key + ":" for key in missing))
+    base = headers["page-base"]
+    if base not in {"viewer", "index"}:
+        raise ValueError("page-base: expected viewer or index")
+    digest = headers["source-sha256"].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("source-sha256: expected 64 hex digits")
+    if not rows:
+        raise ValueError("verified list has no entries")
+    entries = []
+    previous = -1
+    for number, title, page in rows:
+        tag = page - (base == "viewer")
+        if tag < 0:
+            raise ValueError(f"line {number}: viewer pages start at 1")
+        if tag <= previous:
+            raise ValueError(f"line {number}: pages must be strictly increasing")
+        entries.append(VerifiedEntry(title, page, tag))
+        previous = tag
+    return VerifiedList(headers["verified"], base, digest, tuple(entries))
+
+
+def identify_chapters_from_verified_list(
+    text: str, boundaries: VerifiedList,
+) -> list[int]:
+    """Return exact tag-line offsets, or report every ambiguous/missing anchor."""
+    positions: dict[int, list[int]] = {}
+    for offset, tag in _page_positions(text):
+        positions.setdefault(tag, []).append(offset)
+    tags = sorted(positions)
+    offsets, errors = [], []
+    for entry in boundaries.entries:
+        matches = positions.get(entry.tag, [])
+        if len(matches) == 1:
+            offsets.append(matches[0])
+            continue
+        lower = bisect_left(tags, entry.tag)
+        upper = bisect_right(tags, entry.tag)
+        below = tags[lower - 1] if lower else "none"
+        above = tags[upper] if upper < len(tags) else "none"
+        why = "missing" if not matches else f"occurs {len(matches)} times"
+        errors.append(
+            f"{entry.title}: declared page {entry.declared_page} ({boundaries.page_base}), "
+            f"tag {entry.tag} {why}; nearest below {below}, above {above}"
+        )
+    if errors:
+        raise ValueError("\n".join(errors))
+    if any(a >= b for a, b in zip(offsets, offsets[1:])):
+        raise ValueError("verified tag lines are not strictly increasing in the source")
+    return offsets

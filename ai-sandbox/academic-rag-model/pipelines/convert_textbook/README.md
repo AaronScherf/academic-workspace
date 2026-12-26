@@ -726,3 +726,66 @@ Note: this step depends on `run_config.json` being present in the book's output 
 - **Costs** — GPU compute, storage and optional Gemini usage.
 - **Input data** — Textbook PDFs.
 - **Cloud resources** — Google Cloud project, GPU compute and storage.
+
+## Local textbook splitting
+
+Use `python -m pipelines.convert_textbook.split_chapters` with
+`--textbook-subdir academic_resources/<course>/<textbook-category>`.
+For verified publication use `--boundaries verified --book <exact-folder>`.
+`--boundaries auto` is the default for first splits from notes-side sources.
+`--init-template --boundaries verified` creates a blank
+`chapter_boundaries.txt` alongside the book's resources and preserves any
+existing list. Fill its `verified:` attestation, `page-base:` (`viewer` for
+one-based or `index` for zero-based), and `source-sha256:` from the report.
+Declare each cut as `Title | Page` in book order. Every anchor must occur on
+exactly one source tag line. Missing tags between valid cuts appear as
+`non_boundary_gaps` warnings.
+
+Verified numbered-chapter filenames use the printed number in a two-digit
+`NN_` prefix and a slug from the title after the number. A non-chapter entry
+uses the preceding chapter number (00 before the first chapter) with the next
+letter a–z before the underscore. For example, `10_numerical_optimization.rag.md`,
+`10a_part_iii.rag.md`, and `11_bootstrap_methods.rag.md` sort in book order.
+Numbering gaps are valid. Duplicate, decreasing, and out-of-range chapter
+numbers, over 26 non-chapter entries per gap, and empty non-chapter slugs are
+errors. Slugs have a 60-character limit. Any unassigned bytes before the first
+anchor are saved as `00_front_matter.rag.md`.
+
+`--report` prints a read-only snapshot. `--report-json -` sends JSON to stdout.
+With an explicit path, choose a new file outside `academic_notes`, `chapters`,
+`.split_runs`, and `processed_outputs`. Verified publishes also store a
+`result.json` in their run folder.
+
+`--source PATH` selects an explicitly pinned recovered source. Verified
+publication retains it in `.derivatives/` and records its provenance in
+`split_source.json` after the chapter swap. Use the retained file explicitly
+for subsequent verified runs. Promotion of the retained derivative is a
+separate operation.
+
+Both live modes and template creation acquire the hub and notes repository
+locks before inspecting unfinished runs. Contending invocations immediately
+exit 2 with the holder's PID and action. Explicitly retry after the holder
+releases the lock. Run live operations while Obsidian and sync are idle.
+
+| Recovery evidence | Next action under the lock |
+| --- | --- |
+| Staging without a journal or recorded intent without a live rename | Reject staging and record an abort. Rerun to start a fresh split. |
+| Previous chapters moved out and staging verifies | Move staging into place and finish the publish. |
+| Previous chapters moved out and staging fails verification | Restore the previous chapters and retain rejected staging. |
+| New live chapters verify after the swap | Finish the pending source move or derivative pointer and write the result. |
+| Source already moved or both copies match the pin | Record completion and keep any identical duplicate. |
+| Missing or invalid manifest or journal | Restore the backup if the live folder is absent and a backup is present. Otherwise report the blocked evidence. |
+| Live chapters or pending source cannot be verified | Report the blocked run for inspection. |
+
+Run folders are under the resources book's `.split_runs/`. Recovery keeps
+previous chapters, rejected staging, and the journal. A normal recovery
+invocation exits after handling the previous run. `--abandon-run RUN_ID`
+requires an exact book and closes a blocked run only when every live chapter
+matches the manifest.
+
+After an approved publication, use the read-only Markdown classification
+preview to confirm the chapters are generated companions. Separately,
+`--audit-index --book <exact-folder>` checks the published book's exact chapter
+paths against existing cards. Exit 2 indicates stale cards, and exit 3 reports
+unavailable evidence. `CONTENT-CHANGED` identifies cards requiring a content
+refresh. Index changes require a separate decision.
