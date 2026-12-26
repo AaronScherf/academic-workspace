@@ -3,7 +3,8 @@ add_sources.py
 Route 5: record documents you name that are not (or may not be) journal articles with a DOI: evaluation reports,
 World Bank ICRs, GAO reports, policy pages. python -m discovery.discover_journal_articles.add_sources --list items.json
 
-This is a list reader, not a crawler: nothing is searched or downloaded. Each item becomes a `needs_manual` entry,
+This is a list reader, not a crawler: nothing is searched or downloaded. Each item becomes a `needs_manual` entry
+(one a search had recorded as `relevant`, not yet fetched, is moved there with the list's fields),
 so it appears on needs_manual_downloads.md labelled "No DOI", with its kind, issuer and document number, and the
 owner saves the file into the listed folder by hand (as DECfinder and similar sites require). Entries use the same
 manifest as every other route; the key is the item's DOI when it has one, else the canonical URL
@@ -26,16 +27,16 @@ from pathlib import Path
 
 from core.indexer.index_card import PUBLICATION_KINDS
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
+from discovery.discover_journal_articles.candidate import Candidate
+from discovery.discover_journal_articles.identity import record_relevant, transition
 from discovery.discover_journal_articles.manifest import (
     add_alias,
     canonical_url,
     find_by_ids,
-    free_key,
     load_manifest,
     load_project_folders,
     manifest_path,
     project_folders_path,
-    record_outcome,
     save_manifest,
 )
 from discovery.discover_journal_articles.projects import check_slug
@@ -72,25 +73,36 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             results.append({"title": title or "(no title)", "key": None, "outcome": "rejected", "reason": reason})
             continue
         canonical = canonical_url(url)
-        key = item["doi"].strip().lower() if item.get("doi") else canonical
+        doi = item["doi"].strip().lower() if item.get("doi") else None
+        key = doi or canonical
         existing = find_by_ids(manifest, [key, canonical], item.get("issuer"), item.get("issuer_doc_id"))
         if existing is not None:
             add_alias(manifest, existing, canonical)
-            results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})
-            continue
+            if manifest[existing].get("status") != "relevant":
+                results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})
+                continue
+        old = manifest.get(existing) or {}  # a search found it; what the list leaves out is kept
         folder_name = sanitize_topic_name(item.get("folder") or folder) if (item.get("folder") or folder) else None
         metadata = {
-            "title": title, "authors": item.get("authors") or [], "year": item.get("year"), "doi_url": canonical,
-            "url": canonical, "kind": kind,
+            "title": title, "authors": item.get("authors") or old.get("authors") or [],
+            "year": item.get("year") or old.get("year"), "doi_url": canonical, "url": canonical,
+            "kind": item.get("kind") or old.get("kind") or kind,
             **{k: item[k] for k in ("issuer", "issuer_doc_id", "access_note") if item.get(k)},
         }
         if project:
             metadata["projects"] = [project]
-            if folder_name:
-                project_dirs.add(folder_name)
-        key = free_key(manifest, key, item.get("issuer"), item.get("issuer_doc_id"))
-        record_outcome(manifest, key, "needs_manual", folder=folder_name, metadata=metadata)
-        results.append({"title": title, "key": key, "outcome": "needs_manual", "reason": ""})
+        if existing is None:
+            candidate = Candidate(
+                title=title, authors=metadata["authors"], year=metadata["year"], doi=doi,
+                urls=[canonical or url], source="manual_list", issuer=item.get("issuer"),
+                issuer_doc_id=item.get("issuer_doc_id"), kind=kind,
+            )
+            existing = record_relevant(manifest, candidate, None, "none", key=key)
+        folder_name = folder_name or old.get("folder")
+        if project and folder_name:
+            project_dirs.add(folder_name)
+        transition(manifest, existing, "needs_manual", folder=folder_name, metadata=metadata)
+        results.append({"title": title, "key": existing, "outcome": "needs_manual", "reason": ""})
     save_manifest(manifest_file, manifest)
     if project_dirs:
         write_json_atomic(project_folders_path(articles_dir), sorted(load_project_folders(articles_dir) | project_dirs))

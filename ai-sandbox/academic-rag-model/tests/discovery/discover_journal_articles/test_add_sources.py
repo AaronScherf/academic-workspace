@@ -1,7 +1,10 @@
 import json
+import socket
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 from discovery.discover_journal_articles.add_sources import add_sources
 from discovery.discover_journal_articles.manifest import (
@@ -13,6 +16,21 @@ from discovery.discover_journal_articles.worklist import write_needs_manual_work
 GAO = {"title": "Benefit-Cost Practice at Federal Agencies", "url": "https://www.gao.gov/products/gao-21-140/?utm_source=x",
        "kind": "report", "issuer": "GAO", "issuer_doc_id": "GAO-21-140", "folder": "abca-benefit-cost",
        "access_note": "open PDF on the product page"}
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Fails any test that tries to reach the network, even where the code swallows the error."""
+    attempts = []
+
+    def refuse(*args, **kwargs):
+        attempts.append(args)
+        raise OSError("network blocked in tests")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    yield
+    assert not attempts, f"live network call attempted: {attempts}"
 
 
 class TestKeys(unittest.TestCase):
@@ -140,6 +158,46 @@ class TestMixedList(unittest.TestCase):
             manifest["https://gao.gov/products/gao-21-140"]["status"] = "skipped_irrelevant"
             save_manifest(manifest_path(tmp), manifest)
             self.assertEqual(add_sources([GAO], tmp)[0]["outcome"], "already_seen")
+
+
+def test_add_sources_two_urls_one_report_is_one_entry(tmp_path):
+    out = add_sources([GAO, {**GAO, "url": "https://gao.gov/assets/gao-21-140.pdf"}], tmp_path)
+    assert [r["outcome"] for r in out] == ["needs_manual", "already_seen"]
+    assert len(load_manifest(manifest_path(tmp_path))) == 1
+
+
+def test_add_sources_return_shape_unchanged(tmp_path):
+    out = add_sources([GAO, {"title": "No url"}], tmp_path)
+    assert out == [
+        {"title": GAO["title"], "key": "https://gao.gov/products/gao-21-140", "outcome": "needs_manual", "reason": ""},
+        {"title": "No url", "key": None, "outcome": "rejected", "reason": "missing url"},
+    ]
+    entry = load_manifest(manifest_path(tmp_path))["https://gao.gov/products/gao-21-140"]
+    assert entry["url"] == entry["doi_url"] == "https://gao.gov/products/gao-21-140"
+    assert (entry["kind"], entry["issuer"], entry["issuer_doc_id"]) == ("report", "GAO", "GAO-21-140")
+    assert entry["access_note"] == GAO["access_note"] and entry["folder"] == "abca-benefit-cost"
+    assert entry["status"] == "needs_manual" and entry["entry_id"] and entry["candidate"]["source"] == "manual_list"
+
+
+def test_a_doi_item_keeps_its_listed_url(tmp_path):
+    add_sources([{"title": "T", "url": "https://issuer.org/a", "doi": "10.1234/ABC"}], tmp_path)
+    entry = load_manifest(manifest_path(tmp_path))["10.1234/abc"]
+    assert entry["doi_url"] == entry["url"] == "https://issuer.org/a"
+
+
+def test_a_relevant_entry_named_in_a_list_moves_to_needs_manual(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"10.1234/a": {
+        "status": "relevant", "title": "Found by search", "authors": ["Ada Smith"], "year": 2020,
+        "relevance_score": 0.8, "kind": "journal_article", "candidate": {"title": "Found by search"}}})
+    out = add_sources([{"title": "Listed title", "url": "https://issuer.org/a", "doi": "10.1234/a",
+                        "access_note": "library", "folder": "reports"}], tmp_path, project="abca")
+    assert out == [{"title": "Listed title", "key": "10.1234/a", "outcome": "needs_manual", "reason": ""}]
+    entry = load_manifest(manifest_path(tmp_path))["10.1234/a"]
+    assert entry["status"] == "needs_manual" and entry["title"] == "Listed title"
+    assert (entry["authors"], entry["year"], entry["relevance_score"]) == (["Ada Smith"], 2020, 0.8)
+    assert entry["kind"] == "journal_article" and entry["url"] == "https://issuer.org/a"
+    assert (entry["access_note"], entry["folder"], entry["projects"]) == ("library", "reports", ["abca"])
+    assert load_project_folders(tmp_path) == {"reports"}
 
 
 if __name__ == "__main__":

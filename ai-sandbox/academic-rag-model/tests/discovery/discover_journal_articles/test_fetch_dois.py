@@ -1,13 +1,48 @@
 import argparse
+import socket
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from discovery.discover_journal_articles.access import AccessResult
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.fetch_dois import _clean_doi, parse_doi_text, run
 from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, record_outcome, save_manifest
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Fails any test that tries to reach the network, even where the code swallows the error."""
+    attempts = []
+
+    def refuse(*args, **kwargs):
+        attempts.append(args)
+        raise OSError("network blocked in tests")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    yield
+    assert not attempts, f"live network call attempted: {attempts}"
+
+
+class UnknownRegistry:
+    """A registry that holds no DOI."""
+
+    def get(self, url):
+        return {"status": 404, "data": None}
+
+
+class OneRecordRegistry:
+    def get(self, url):
+        if "doiRA" in url:
+            return {"status": 200, "data": [{"RA": "Crossref"}]}
+        return {"status": 200, "data": {"message": {
+            "title": ["A Registry Only Paper"], "author": [{"family": "Smith", "given": "Ada"}],
+            "issued": {"date-parts": [[2020]]}, "DOI": "10.1234/zz"}}}
 
 
 def _args(tmp, **overrides):
@@ -19,7 +54,8 @@ def _args(tmp, **overrides):
     return argparse.Namespace(**defaults)
 
 
-def _work(doi, idx=1, is_oa=True):
+def _work(doi, idx=None, is_oa=True):
+    idx = idx or zlib.crc32(doi.lower().encode())  # one OpenAlex id per DOI
     return Work(
         openalex_id=f"W{idx}", doi=doi.lower(), title=f"Paper {idx}", authors=["A"], year=2024,
         abstract=None, concepts=["Economics"], is_oa=is_oa,
@@ -50,9 +86,10 @@ class TestParsing(unittest.TestCase):
 
 
 class TestRun(unittest.TestCase):
-    @patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text")
+    @patch("discovery.discover_journal_articles.fetch_dois.make_client", return_value=UnknownRegistry())
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi")
-    def test_fetched_needs_manual_and_not_in_openalex(self, mock_resolve, mock_access):
+    def test_fetched_needs_manual_and_not_in_openalex(self, mock_resolve, mock_access, _client):
         works = {"10.1234/a": _work("10.1234/a", 1), "10.1234/b": _work("10.1234/b", 2)}
         mock_resolve.side_effect = lambda doi, mailto: works.get(doi)
         mock_access.side_effect = [
@@ -76,7 +113,7 @@ class TestRun(unittest.TestCase):
             self.assertIn("10.1234/b", (Path(tmp) / "needs_manual_downloads.md").read_text(encoding="utf-8"))
             self.assertIn("not_in_openalex", (Path(tmp) / ".discovery" / "doi_fetch_report.md").read_text(encoding="utf-8"))
 
-    @patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi")
     def test_already_fetched_skipped_but_needs_manual_retried(self, mock_resolve, mock_access):
         mock_resolve.return_value = _work("10.1234/b", 2)
@@ -92,7 +129,7 @@ class TestRun(unittest.TestCase):
             mock_resolve.assert_called_once()  # no network lookup for the DOI already on disk
             self.assertEqual(load_manifest(manifest_path(tmp))["10.1234/b"]["status"], "fetched")
 
-    @patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi")
     def test_dry_run_downloads_and_writes_nothing(self, mock_resolve, mock_access):
         mock_resolve.return_value = _work("10.1234/a", 1, is_oa=False)
@@ -103,8 +140,9 @@ class TestRun(unittest.TestCase):
             mock_access.assert_not_called()
             self.assertEqual(list(Path(tmp).rglob("*")), [])
 
+    @patch("discovery.discover_journal_articles.fetch_dois.make_client", return_value=UnknownRegistry())
     @patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi")
-    def test_doi_file_and_rejected_lines_reported(self, mock_resolve):
+    def test_doi_file_and_rejected_lines_reported(self, mock_resolve, _client):
         mock_resolve.return_value = None
         with tempfile.TemporaryDirectory() as tmp:
             doi_file = Path(tmp) / "list.txt"
@@ -118,8 +156,6 @@ if __name__ == "__main__":
 
 
 # --- --check-references -----------------------------------------------------------------------------------------
-
-import pytest
 
 from discovery.discover_journal_articles.fetch_dois import render_report
 from reference_checker import review as ledger
@@ -148,7 +184,7 @@ def _run_with_mocks(tmp_path, text, client=None, access_result=None, **overrides
     articles.mkdir(exist_ok=True)
     with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
                side_effect=lambda doi, mailto: _work(doi)) as resolve, \
-         patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text",
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                return_value=access_result or AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")
                ) as access, \
          patch(GATE_CLIENT, return_value=client or RecordedRegistry()):
@@ -262,7 +298,7 @@ def test_report_footer_ignores_a_check_file_left_by_an_earlier_run(tmp_path, mon
                                      str(articles)])
     with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
                side_effect=lambda doi, mailto: _work(doi)), \
-         patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text",
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")):
         fetch_dois.main()
     assert "reference_check.md" not in capsys.readouterr().out
@@ -278,3 +314,58 @@ def test_the_caveat_stays_on_the_manifest_entry(tmp_path, access_result, status)
         client=NoYearRegistry(), access_result=access_result, check_references=True)
     entry = load_manifest(manifest_path(articles))["10.1234/a"]
     assert entry["status"] == status and "no publication year" in entry["reference_check_note"]
+
+
+# --- DOIs OpenAlex does not know, and the shared acquire step ----------------------------------------------------
+
+
+def _run_unknown(tmp_path, registry, access_result, **overrides):
+    with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi", return_value=None), \
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text", return_value=access_result) as access, \
+         patch("discovery.discover_journal_articles.acquire.load_topic_index", side_effect=OSError("no index")), \
+         patch(GATE_CLIENT, return_value=registry):
+        results = run(_args(str(tmp_path), doi=["10.1234/zz"], **overrides))
+    return results, access
+
+
+def test_fetch_dois_unknown_to_openalex_is_recorded_not_dropped(tmp_path):
+    results, access = _run_unknown(tmp_path, OneRecordRegistry(), AccessResult(status="needs_manual", reason="http_403"))
+    assert (results[0]["outcome"], results[0]["reason"]) == ("needs_manual", "not_in_openalex")
+    assert results[0]["folder"] == "misc"  # no topic index in this folder
+    entry = load_manifest(manifest_path(tmp_path))["10.1234/zz"]
+    assert entry["status"] == "needs_manual" and entry["failure_reason"] == "http_403"
+    assert entry["candidate"]["source"] == "crossref_registry"
+    assert (entry["title"], entry["authors"], entry["year"]) == ("A Registry Only Paper", ["Smith"], 2020)
+    assert access.call_args.kwargs["untrusted_urls"] is True
+
+
+def test_registry_paper_is_fetched_into_the_named_folder(tmp_path):
+    results, _ = _run_unknown(tmp_path, OneRecordRegistry(),
+                              AccessResult(status="fetched", content=b"%PDF-1.4", tier="core"),
+                              folder="Check", project="abca")
+    assert (results[0]["outcome"], results[0]["tier"], results[0]["folder"]) == ("fetched", "core", "check")
+    assert len(list((tmp_path / "check").glob("*.pdf"))) == 1
+    assert load_manifest(manifest_path(tmp_path))["10.1234/zz"]["projects"] == ["abca"]
+
+
+def test_dry_run_of_a_registry_only_doi_writes_nothing(tmp_path):
+    results, access = _run_unknown(tmp_path, OneRecordRegistry(), None, dry_run=True)
+    assert (results[0]["outcome"], results[0]["reason"]) == ("would_try", "not_in_openalex")
+    assert access.call_count == 0 and list(tmp_path.rglob("*")) == []
+
+
+def test_a_cut_off_download_leaves_the_entry_relevant(tmp_path):
+    results, _ = _run_unknown(tmp_path, OneRecordRegistry(), AccessResult(status="needs_manual", cut_off=True))
+    assert results[0]["outcome"] == "not_attempted_time_budget"
+    assert load_manifest(manifest_path(tmp_path))["10.1234/zz"]["status"] == "relevant"
+
+
+def test_a_paper_already_on_disk_under_another_key_is_not_refetched(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"W1": {"status": "fetched", "folder": "economics",
+                                                    "identifiers": ["10.1234/a"]}})
+    with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
+               return_value=_work("10.1234/a")), \
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text") as access:
+        results = run(_args(str(tmp_path), doi=["10.1234/a"]))
+    assert (results[0]["outcome"], results[0]["folder"]) == ("already_seen", "economics")
+    access.assert_not_called()

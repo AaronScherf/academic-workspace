@@ -70,6 +70,7 @@ def test_acquire_fetches_relevant_entry_and_marks_fetched(tmp_path):
 
     pdf = tmp_path / "economics" / "10-1-1.pdf"
     assert counts == {"fetched": 1, "needs_manual": 0, "skipped_no_url": 0, "fetched_paths": [str(pdf)],
+                      "fetched_tiers": ["open_access"],
                       "stopped_reason": None}
     assert pdf.read_bytes() == b"%PDF-1.4"
     entry = manifest[key]

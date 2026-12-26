@@ -5,20 +5,22 @@ route seeded from papers already in the corpus, using OpenAlex's own
 forward-citation graph ("papers that cite this one") -- no bibliography
 text-parsing needed. Deliberately never auto-fetched: propose() records
 candidates as a checkbox worklist for human review; confirm() fetches
-only what's checked. Reuses the existing relevance/access/manifest/
-worklist machinery unchanged.
+only what's checked, through the same acquire step as discover.py. Reuses
+the existing relevance/access/manifest/worklist machinery unchanged.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
-from discovery.discover_journal_articles.access import resolve_full_text
-from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
-from discovery.discover_journal_articles.discovery import doi_url, iter_citing_works, resolve_work_by_doi
+from discovery.discover_journal_articles.acquire import acquire
+from discovery.discover_journal_articles.candidate import Candidate
+from discovery.discover_journal_articles.discovery import doi_url, resolve_work_by_doi
+from discovery.discover_journal_articles.identity import transition
 from discovery.discover_journal_articles.manifest import (
     load_manifest,
     is_title_key,
@@ -28,12 +30,13 @@ from discovery.discover_journal_articles.manifest import (
     save_manifest,
     skip_already_seen,
 )
-from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
 from discovery.discover_journal_articles.reference_gate import (
     build_citation, decide, make_client, write_reference_check_file,
 )
+from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.relevance import load_relevance_model, select_relevant_works
-from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
+from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
+from discovery.discover_journal_articles.topic_routing import route_to_folder
 from discovery.discover_journal_articles.worklist import (
     _read_checked_links,
     write_needs_manual_worklist,
@@ -50,7 +53,7 @@ def iter_seed_openalex_ids(manifest: dict, mailto: str, seed_dois: list[str] | N
     """Yields (seed_key, openalex_id) pairs. seed_key is what a
     downstream proposed candidate records as its cites_seed metadata
     (the seed's own DOI when known, else its OpenAlex id); openalex_id
-    is what iter_citing_works() actually queries against."""
+    is what the forward-citation search actually queries against."""
     if seed_dois:
         for doi in seed_dois:
             work = resolve_work_by_doi(doi, mailto)
@@ -77,8 +80,9 @@ def iter_snowball_candidates(
     manifest: dict, mailto: str, batch_size: int, counts: dict, seed_map: dict,
     seed_dois: list[str] | None = None,
 ):
+    adapter = OpenAlexAdapter(mailto)
     for seed_key, openalex_id in iter_seed_openalex_ids(manifest, mailto, seed_dois):
-        citing = iter_citing_works(openalex_id, mailto, batch_size)
+        citing = adapter.search(Query(seeds=[openalex_id], label=seed_key), batch_size)
         for work in skip_already_seen(citing, manifest, counts):
             seed_map.setdefault(manifest_key(work), seed_key)
             yield work
@@ -130,6 +134,7 @@ def confirm(args) -> dict:
     check_references = bool(getattr(args, "check_references", False))
     client = make_client() if check_references else None
     held: list[tuple[str, str]] = []
+    confirmed: list[str] = []
     if check_references:
         counts.update({"reference_held": 0, "reference_defect": 0})
     for key, entry in list(manifest.items()):
@@ -138,12 +143,9 @@ def confirm(args) -> dict:
         link = entry.get("doi_url") or (key if key.startswith("http") else f"https://doi.org/{key}")
         if link not in checked_links:
             continue
-        counts["confirmed"] += 1
-
         work = resolve_work_by_doi(key, args.mailto) if not key.startswith("http") else None
         if work is None:
             print(f"WARNING: could not re-resolve {key!r}; leaving as proposed.")
-            counts["confirmed"] -= 1
             continue
 
         reference_note = None
@@ -151,40 +153,35 @@ def confirm(args) -> dict:
             citation = build_citation(work)
             decision = decide(citation, key, client)
             if not decision.fetch:
+                counts["confirmed"] += 1
                 # Stays "proposed" (no manifest change), so the next confirm checks it again.
                 counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
                 held.append((citation, key))
                 continue
             reference_note = decision.caveat or None
 
-        result = resolve_full_text(work, args.mailto, args.core_api_key)
-        # Reuse the folder/title/authors/year already recorded at propose
-        # time rather than re-deriving from `work` here -- confirmed real
-        # 2026-09-02 that re-resolving by DOI can hand back a work with
-        # different (or empty) concepts than what propose() saw, silently
-        # rerouting the PDF and rewriting metadata the user already
-        # reviewed in the worklist.
-        folder_name = entry.get("folder") or route_to_folder(args.articles_dir, work).name
-        folder = Path(args.articles_dir) / folder_name
-        folder.mkdir(parents=True, exist_ok=True)
-        if result.status == "fetched":
-            pdf_path = folder / pdf_filename(work)
-            write_bytes_atomic(pdf_path, result.content)
-            write_sidecar(pdf_path, work, entry.get("relevance_score"), result.tier, reference_note=reference_note)
-            record_outcome(manifest, key, "fetched", folder=folder.name,
-                           metadata={"reference_check_note": reference_note} if reference_note else None)
-            counts["fetched"] += 1
-        else:
-            record_outcome(manifest, key, "needs_manual", folder=folder.name, metadata={
-                "title": entry.get("title", work.title),
-                "authors": entry.get("authors", work.authors),
-                "year": entry.get("year", work.year),
-                "doi_url": entry.get("doi_url") or doi_url(work),
-                **({"reference_check_note": reference_note} if reference_note else {}),
-            })
-            counts["needs_manual"] += 1
+        # The title, authors and year are the ones reviewed in the worklist, and the folder is the one recorded at
+        # propose time: resolving the DOI again can hand back different metadata and concepts (seen 2026-09-02).
+        reviewed = {name: entry[name] for name in ("title", "authors", "year") if entry.get(name)}
+        candidate = replace(Candidate.from_work(work), **reviewed)
+        transition(manifest, key, "relevant",
+                   folder=entry.get("folder") or route_to_folder(args.articles_dir, work).name,
+                   metadata={
+                       "candidate": candidate.to_dict(),
+                       "title": candidate.title,
+                       "authors": candidate.authors,
+                       "year": candidate.year,
+                       "doi_url": entry.get("doi_url") or doi_url(work),
+                       **({"reference_check_note": reference_note} if reference_note else {}),
+                   })
+        confirmed.append(key)
+        counts["confirmed"] += 1
 
-    save_manifest(manifest_file, manifest)
+    try:
+        acquired = acquire(args.articles_dir, manifest, confirmed, args.mailto, args.core_api_key)
+    finally:
+        save_manifest(manifest_file, manifest)  # files already written stay recorded
+    counts["fetched"], counts["needs_manual"] = acquired["fetched"], acquired["needs_manual"]
     write_snowball_candidates_worklist(manifest, args.articles_dir)
     write_needs_manual_worklist(manifest, args.articles_dir)
     if check_references:

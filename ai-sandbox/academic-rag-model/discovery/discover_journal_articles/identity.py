@@ -99,10 +99,11 @@ def _merge_identifiers(entry: dict, identifiers: list[str]) -> None:
 
 def record_relevant(
     manifest: dict, candidate: Candidate, score: float | None, scored_from: str,
-    reference_check_note: str | None = None,
+    reference_check_note: str | None = None, key: str | None = None,
 ) -> str:
     """Records a candidate that passed relevance, and returns its key. An entry already holding the document only
-    gains identifiers (and the note): its status is never changed."""
+    gains identifiers (and the note): its status is never changed. `key` is the preferred key for a new entry,
+    for a route that names its documents differently from key_for."""
     identifiers = identifiers_of(candidate)
     existing = find_by_identifiers(manifest, candidate)
     if existing is not None:
@@ -112,7 +113,7 @@ def record_relevant(
             manifest[existing]["reference_check_note"] = reference_check_note
         return existing
 
-    key = free_key(manifest, key_for(candidate), candidate.issuer, candidate.issuer_doc_id)
+    key = free_key(manifest, key or key_for(candidate), candidate.issuer, candidate.issuer_doc_id)
     link = doi_url(candidate) or _first_url(candidate)
     optional = {"doi_url": link, "kind": candidate.kind, "issuer": candidate.issuer,
                 "issuer_doc_id": candidate.issuer_doc_id, "reference_check_note": reference_check_note}

@@ -1,4 +1,5 @@
 import argparse
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,21 @@ from discovery.discover_journal_articles.relevance import ScoredWork
 from discovery.discover_journal_articles.snowball import (
     confirm, confirm_summary, iter_seed_openalex_ids, iter_snowball_candidates, propose,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Fails any test that tries to reach the network, even where the code swallows the error."""
+    attempts = []
+
+    def refuse(*args, **kwargs):
+        attempts.append(args)
+        raise OSError("network blocked in tests")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    yield
+    assert not attempts, f"live network call attempted: {attempts}"
 
 
 def _work(idx, doi=None, openalex_id=None):
@@ -66,12 +82,12 @@ class TestIterSeedOpenalexIds(unittest.TestCase):
 
 
 class TestIterSnowballCandidates(unittest.TestCase):
-    @patch("discovery.discover_journal_articles.snowball.iter_citing_works")
+    @patch("discovery.discover_journal_articles.discovery.iter_citing_works")
     @patch("discovery.discover_journal_articles.snowball.iter_seed_openalex_ids")
     def test_chains_seeds_and_populates_seed_map(self, mock_seeds, mock_citing):
-        mock_seeds.return_value = iter([("10.1/seed-a", "OA-A"), ("10.1/seed-b", "OA-B")])
+        mock_seeds.return_value = iter([("10.1/seed-a", "W1"), ("10.1/seed-b", "W2")])
         mock_citing.side_effect = lambda openalex_id, mailto, batch_size: iter(
-            [_work(1, doi="10.1/citer-a")] if openalex_id == "OA-A" else [_work(2, doi="10.1/citer-b")]
+            [_work(1, doi="10.1/citer-a")] if openalex_id == "W1" else [_work(2, doi="10.1/citer-b")]
         )
         manifest = {}
         counts = {"already_seen": 0}
@@ -83,10 +99,10 @@ class TestIterSnowballCandidates(unittest.TestCase):
         self.assertEqual(seed_map["10.1/citer-a"], "10.1/seed-a")
         self.assertEqual(seed_map["10.1/citer-b"], "10.1/seed-b")
 
-    @patch("discovery.discover_journal_articles.snowball.iter_citing_works")
+    @patch("discovery.discover_journal_articles.discovery.iter_citing_works")
     @patch("discovery.discover_journal_articles.snowball.iter_seed_openalex_ids")
     def test_already_seen_candidates_filtered_and_counted(self, mock_seeds, mock_citing):
-        mock_seeds.return_value = iter([("10.1/seed-a", "OA-A")])
+        mock_seeds.return_value = iter([("10.1/seed-a", "W1")])
         mock_citing.return_value = iter([_work(1, doi="10.1/already-seen")])
         manifest = {"10.1/already-seen": {"status": "fetched"}}
         counts = {"already_seen": 0}
@@ -216,7 +232,7 @@ def _confirm_args(**overrides):
 
 class TestConfirm(unittest.TestCase):
     @patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
-    @patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_fetches_checked_proposed_entry(self, mock_resolve_full_text, mock_resolve_by_doi):
         with tempfile.TemporaryDirectory() as tmp:
             from discovery.discover_journal_articles.manifest import manifest_path, load_manifest, save_manifest, record_outcome
@@ -248,7 +264,7 @@ class TestConfirm(unittest.TestCase):
             self.assertEqual(len(pdfs), 1)
 
     @patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
-    @patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_unchecked_proposed_entry_left_untouched(self, mock_resolve_full_text, mock_resolve_by_doi):
         with tempfile.TemporaryDirectory() as tmp:
             from discovery.discover_journal_articles.manifest import manifest_path, load_manifest, save_manifest, record_outcome
@@ -270,7 +286,7 @@ class TestConfirm(unittest.TestCase):
             self.assertEqual(manifest["10.1/citer"]["status"], "proposed")
 
     @patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
-    @patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_confirmed_but_unfetchable_lands_in_needs_manual_worklist(self, mock_resolve_full_text, mock_resolve_by_doi):
         with tempfile.TemporaryDirectory() as tmp:
             from discovery.discover_journal_articles.manifest import manifest_path, load_manifest, save_manifest, record_outcome
@@ -323,7 +339,7 @@ def _ticked_proposal(tmp, doi):
 
 @patch("discovery.discover_journal_articles.snowball.make_client", return_value=RecordedRegistry())
 @patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
-@patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+@patch("discovery.discover_journal_articles.acquire.resolve_full_text")
 def test_confirm_checks_the_doi_before_fetching(mock_access, mock_by_doi, _client, tmp_path):
     from discovery.discover_journal_articles.manifest import load_manifest
     path = _ticked_proposal(str(tmp_path), "10.1234/b")
@@ -338,7 +354,7 @@ def test_confirm_checks_the_doi_before_fetching(mock_access, mock_by_doi, _clien
 
 @patch("discovery.discover_journal_articles.snowball.make_client", return_value=RecordedRegistry())
 @patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
-@patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+@patch("discovery.discover_journal_articles.acquire.resolve_full_text")
 def test_confirm_fetches_a_confirmed_candidate(mock_access, mock_by_doi, _client, tmp_path):
     _ticked_proposal(str(tmp_path), "10.1234/a")
     work = _work(1, doi="10.1234/a")
@@ -371,7 +387,7 @@ def test_confirm_summary_without_the_flag_has_no_reference_line(tmp_path):
 
 @patch("discovery.discover_journal_articles.snowball.make_client")
 @patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
-@patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+@patch("discovery.discover_journal_articles.acquire.resolve_full_text")
 @pytest.mark.parametrize("status,content", [("needs_manual", None), ("fetched", b"%PDF-1.4")])
 def test_confirm_keeps_the_caveat_on_the_manifest_entry(mock_access, mock_by_doi, mock_client, status, content, tmp_path):
     from discovery.discover_journal_articles.manifest import load_manifest
@@ -385,3 +401,44 @@ def test_confirm_keeps_the_caveat_on_the_manifest_entry(mock_access, mock_by_doi
     confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
     entry = load_manifest(path)["10.1234/a"]
     assert entry["status"] == status and "no publication year" in entry["reference_check_note"]
+
+
+# --- confirm goes through acquire -------------------------------------------------------------------------------
+
+
+@patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
+@patch("discovery.discover_journal_articles.acquire.resolve_full_text")
+def test_snowball_confirm_uses_acquire_and_records_failure_reason(mock_access, mock_by_doi, tmp_path):
+    from discovery.discover_journal_articles.manifest import load_manifest, save_manifest
+    path = _ticked_proposal(str(tmp_path), "10.1234/a")
+    manifest = load_manifest(path)
+    manifest["10.1234/a"].update(folder="reviewed-folder", authors=["Ada Smith"], year=2020, cites_seed="10.1/seed",
+                                 scored_from="abstract")
+    save_manifest(path, manifest)
+    work = _work(1, doi="10.1234/a")
+    work.title, work.concepts = "A different title on re-resolve", ["Other"]
+    mock_by_doi.return_value = work
+    mock_access.return_value = AccessResult(status="needs_manual", reason="http_403")
+
+    counts = confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+
+    assert counts == {"confirmed": 1, "fetched": 0, "needs_manual": 1}
+    entry = load_manifest(path)["10.1234/a"]
+    assert entry["status"] == "needs_manual" and entry["failure_reason"] == "http_403"
+    assert entry["folder"] == "reviewed-folder"
+    assert (entry["title"], entry["authors"], entry["year"]) == ("A Candidate", ["Ada Smith"], 2020)
+    assert entry["doi_url"] == "https://doi.org/10.1234/a"
+    assert (entry["relevance_score"], entry["cites_seed"]) == (0.7, "10.1/seed")
+    assert entry["candidate"]["title"] == "A Candidate"
+
+
+@patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
+@patch("discovery.discover_journal_articles.acquire.resolve_full_text", side_effect=RuntimeError("boom"))
+def test_confirm_saves_the_manifest_when_acquire_raises(_access, mock_by_doi, tmp_path):
+    from discovery.discover_journal_articles.manifest import load_manifest
+    path = _ticked_proposal(str(tmp_path), "10.1234/a")
+    mock_by_doi.return_value = _work(1, doi="10.1234/a")
+    with pytest.raises(RuntimeError):
+        confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    entry = load_manifest(path)["10.1234/a"]
+    assert entry["status"] == "relevant" and entry["folder"] == "business" and entry["title"] == "A Candidate"

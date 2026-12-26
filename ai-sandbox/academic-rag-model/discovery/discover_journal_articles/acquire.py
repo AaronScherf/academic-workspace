@@ -30,8 +30,9 @@ def acquire(
     """Takes every "relevant" entry, or those among `keys`. `deadline` is a time.monotonic() timestamp checked
     before each entry and before each download; an entry not reached, or not tried in full, stays "relevant". `zotero`, when given, is called with
     (candidate, pdf_path, folder_name) after a fetch. `skipped_no_url` counts the needs_manual entries that had
-    nothing to try."""
-    counts = {"fetched": 0, "needs_manual": 0, "skipped_no_url": 0, "fetched_paths": [], "stopped_reason": None}
+    nothing to try. `fetched_tiers` names the source of each file in `fetched_paths`, in the same order."""
+    counts = {"fetched": 0, "needs_manual": 0, "skipped_no_url": 0, "fetched_paths": [], "fetched_tiers": [],
+              "stopped_reason": None}
 
     def count(candidate: Candidate, stage: str) -> None:
         if funnel is not None:
@@ -104,6 +105,7 @@ def acquire(
             transition(manifest, key, "fetched", folder=folder.name, metadata=metadata)
             counts["fetched"] += 1
             counts["fetched_paths"].append(str(pdf_path))
+            counts["fetched_tiers"].append(result.tier)
             count(candidate, "fetched")
             if zotero is not None:
                 zotero(candidate, pdf_path, folder.name)
