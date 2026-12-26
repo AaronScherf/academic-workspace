@@ -15,6 +15,10 @@ Almost all work happens in `ai-sandbox/academic-rag-model/` (Python pipelines) o
 - For broad multi-directory searches, use an Explore subagent (model: haiku) and bring back conclusions, not file dumps.
 - If a task will need very large reads or a long debug loop, say so in one line before starting.
 
+## Python
+
+Never run workspace code with the bare system `python`: it lacks the project's packages, and a landing check run with it fails on unrelated tests. Use `ai-sandbox\academic-rag-model\.venv\Scripts\python.exe` (from `ai-sandbox/academic-rag-model/`, also when working in a worktree) for pipelines, `tools.*`, tests and landing. A project repository under `research/independent-research/projects/` has its own `.venv`. Full rule: [shared rules, Python](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace).
+
 ## Git
 
 This section is for the public repository (and, with `tools.land_website`, the website). The private docs, hub and research repositories take direct commits on `main`, which agents may push; see [Repositories in this workspace](docs/AGENT_ROUTING.md#repositories-in-this-workspace-since-2026-12-06).
@@ -25,7 +29,7 @@ and keep shell and IDE edits inside it. Main is for the designated integrator.
 - Stage explicit task paths only, never `git add -A` / `git add .`. Preserve unrelated changes encountered during handoff; one writer per worktree still applies.
 - Treat this repository as public. Never commit secrets (`ai-sandbox/.env`) or copyrighted source material; the root `.gitignore` comments explain the IP-driven exclusions.
 - Landing is blocked when another open branch changes the same tracked file (the check reports "Overlaps"; the overlap is symmetric). Keep one set of shared docs (specs, plans, handoffs) on exactly one branch; never copy another branch's docs into yours. Run `tools.active_work` before starting and before asking to land, and resolve any overlap first.
-- Start each task branch from the latest `main`, and install `requirements.txt` into the shared `.venv` (`.venv\Scripts\python.exe -m pip install -r requirements.txt`) before the first landing check; a missing package fails the whole check.
+- Start each task branch from the latest `main`, and install `requirements.txt` into the project venv (`ai-sandbox\academic-rag-model\.venv\Scripts\python.exe -m pip install -r ai-sandbox\academic-rag-model\requirements.txt`, see [Python](#python)) before the first landing check; a missing package fails the whole check.
 - A landing check that fails on a test unrelated to the branch: run that test alone on `main` and on the branch, and report both results; do not land on a failed check or work around `land`. Re-run the check (a clean re-run is the only way to a passing change ID). Approval covers one change ID, so name the ID, paths, overlaps and the `git push origin main` in a single ask.
 
 ## Pending to-dos

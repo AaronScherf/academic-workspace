@@ -150,6 +150,18 @@ direct commits on `main` instead (see the table above).
   guides, tutoring hints, audits, synthesized notes, and generated files) must
   be persisted to their proper repository or vault destination (e.g.
   `academic_notes/`), not left solely in temporary agent session storage.
+- **Python.** Never run workspace code with the bare system `python`: it has only what was installed globally and
+  lacks the project's packages (for example `pypdfium2`), so a landing check run with it fails on tests unrelated
+  to the change. A venv is a separate set of packages for one project; call the right interpreter by its full path.
+  - Pipelines, `tools.*`, tests and landing (`tools.active_work`, `tools.land_branch`):
+    `ai-sandbox\academic-rag-model\.venv\Scripts\python.exe`, run from `ai-sandbox/academic-rag-model/`. There is one
+    venv, in the main checkout; use it from a worktree as well (the commands in
+    [the landing procedure](WORKTREE_LANDING.md) already do).
+  - A project repository under `ai-sandbox/research/independent-research/projects/<name>/` (reprokit and repos
+    generated from it) has its own `.venv`, created by `uv sync --locked`; that venv holds `copier` and reprokit.
+    `uv` may not be on the PATH in agent sessions, so call `.venv\Scripts\python.exe -m pytest` (and
+    `.venv\Scripts\ruff.exe check`) directly.
+  - If a venv is missing or lacks a package, say so and ask; do not install into the system Python.
 - **Parallel Gemini handoffs.** Waiting on Gemini runs is the usual bottleneck. When a task needs several handoffs
   to Gemini and it is safe to do so, write the prompts so they can run at the same time in separate Gemini sessions
   (one session per run, so no session sees another's answers). Safe means the runs touch different run folders and

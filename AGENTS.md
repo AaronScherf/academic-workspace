@@ -136,6 +136,10 @@ When explicitly asked to plan or design a project change:
   findings with the underlying files or records. Record false positives and
   correct classification rules before treating aggregate counts as reliable.
 
+## Python
+
+Never run workspace code with the bare system `python`: it lacks the project's packages. Use `ai-sandbox\academic-rag-model\.venv\Scripts\python.exe` (from `ai-sandbox/academic-rag-model/`, also from a worktree); a project repository has its own `.venv`. Full rule: [shared rules, Python](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace).
+
 ## Git
 
 This section is for the public repository and the website. The private docs, hub and research repositories take

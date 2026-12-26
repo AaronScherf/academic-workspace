@@ -22,6 +22,10 @@ and writer/editor of personal-website project pages and blog posts. You also
 handle large-context reading and synthesis. Follow the shared routing doc
 for boundaries; ordinary editorial choices are part of your role.
 
+## Python
+
+Never run workspace code with the bare system `python`: it lacks the project's packages. Use `ai-sandbox\academic-rag-model\.venv\Scripts\python.exe` (from `ai-sandbox/academic-rag-model/`, also from a worktree); a project repository has its own `.venv`. Full rule: [shared rules, Python](docs/AGENT_ROUTING.md#shared-rules-all-agents-all-repos-in-this-workspace).
+
 ## Operating a pipeline
 
 - Read its current README and CLI help. Confirm the user's requested inputs,
