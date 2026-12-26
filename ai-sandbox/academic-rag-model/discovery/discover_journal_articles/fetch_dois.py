@@ -21,10 +21,11 @@ import os
 import re
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
-from discovery.discover_journal_articles.acquire import acquire
+from discovery.discover_journal_articles.acquire import acquire, lazy_topic_matcher
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import doi_url, resolve_work_by_doi
 from discovery.discover_journal_articles.funnel import scrub
@@ -103,21 +104,44 @@ def _target_folder(args: argparse.Namespace, candidate: Candidate) -> str | None
     return None
 
 
-def _record_and_acquire(args, manifest: dict, candidate: Candidate, reference_note: str | None,
-                        mailto: str, core_api_key: str | None, deadline: float | None, rec: dict) -> None:
-    """Records one paper as "relevant" and fetches it, filling in its report row."""
-    key = record_relevant(manifest, candidate, None, "none", reference_note)
+# Entry fields that describe the last attempt, so a new one does not carry them over.
+_ATTEMPT_FIELDS = ("status", "fetched_at", "folder", "failure_reason")
+
+
+def _record_and_acquire(args, manifest: dict, candidate: Candidate, reference_note: str | None, mailto: str,
+                        core_api_key: str | None, deadline: float | None, rec: dict, topic_matcher) -> None:
+    """Records one paper as "relevant" and fetches it, filling in its report row. A registry-only candidate for a
+    paper already recorded changes nothing about it (OpenAlex may only be unavailable): the entry is retried with
+    its own candidate, metadata and folder."""
+    existing = find_by_identifiers(manifest, candidate)
+    keep = existing is not None and candidate.source == "crossref_registry"
+    key = existing if keep else record_relevant(manifest, candidate, None, "none", reference_note)
+    old = dict(manifest[key])
+    kept: dict = {}
+    if keep:
+        kept = {k: v for k, v in old.items() if k not in _ATTEMPT_FIELDS}
+        if old.get("candidate"):
+            candidate = Candidate.from_dict(old["candidate"])
+        candidate = replace(candidate, **{k: old[k] for k in ("title", "authors", "year") if old.get(k)})
+        folder = sanitize_topic_name(args.folder) if getattr(args, "folder", None) else old.get("folder")
+    else:
+        folder = _target_folder(args, candidate)
     project = getattr(args, "project", None)
-    transition(manifest, key, "relevant", folder=_target_folder(args, candidate), metadata={
-        "candidate": candidate.to_dict(),
+    projects = list(dict.fromkeys([*(old.get("projects") or []), *([project] if project else [])]))
+    transition(manifest, key, "relevant", folder=folder, metadata={
         "title": candidate.title,
         "authors": candidate.authors,
         "year": candidate.year,
         "doi_url": doi_url(candidate),
-        **({"projects": [project]} if project else {}),
+        **kept,
+        "candidate": candidate.to_dict(),
+        **({"projects": projects} if projects else {}),
         **({"reference_check_note": reference_note} if reference_note else {}),
     })
-    acquired = acquire(args.articles_dir, manifest, [key], mailto, core_api_key, deadline=deadline)
+    acquired = acquire(args.articles_dir, manifest, [key], mailto, core_api_key, deadline=deadline,
+                       topic_matcher=topic_matcher)
+    for name, value in kept.items():  # such as access_note and url, which a status change drops
+        manifest[key].setdefault(name, value)
     rec["folder"] = manifest[key].get("folder")
     if acquired["fetched"]:
         rec["outcome"], rec["tier"] = "fetched", acquired["fetched_tiers"][0]
@@ -140,6 +164,7 @@ def run(args: argparse.Namespace) -> list[dict]:
     manifest = load_manifest(manifest_file)
     budget = getattr(args, "time_budget_seconds", None)
     deadline = time.monotonic() + budget if budget else None
+    topic_matcher = lazy_topic_matcher(args.articles_dir)
 
     results: list[dict] = [
         {"doi": line, "label": "", "outcome": "not_a_doi", "tier": None, "folder": None} for line in rejected
@@ -171,6 +196,7 @@ def run(args: argparse.Namespace) -> list[dict]:
         if work is not None:
             candidate = Candidate.from_work(work)
         else:
+            print(f"WARNING: {doi}: OpenAlex returned no record (unknown or unavailable); trying its registry.")
             client = client or make_client()
             candidate = _registry_candidate(doi, client)
             if candidate is None:
@@ -188,7 +214,8 @@ def run(args: argparse.Namespace) -> list[dict]:
             rec["outcome"], rec["folder"] = "already_seen", manifest[key].get("folder")
             continue
         try:
-            _record_and_acquire(args, manifest, candidate, reference_note, mailto, core_api_key, deadline, rec)
+            _record_and_acquire(args, manifest, candidate, reference_note, mailto, core_api_key, deadline, rec,
+                                topic_matcher)
         finally:
             save_manifest(manifest_file, manifest)  # per DOI: an interrupted run keeps what it fetched
 

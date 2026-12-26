@@ -369,3 +369,53 @@ def test_a_paper_already_on_disk_under_another_key_is_not_refetched(tmp_path):
         results = run(_args(str(tmp_path), doi=["10.1234/a"]))
     assert (results[0]["outcome"], results[0]["folder"]) == ("already_seen", "economics")
     access.assert_not_called()
+
+
+# --- an OpenAlex outage must not damage what is already recorded -------------------------------------------------
+
+
+@pytest.mark.parametrize("status", ["needs_manual", "relevant", "proposed"])
+def test_registry_fallback_keeps_the_existing_entry_and_retries_it(tmp_path, status, capsys):
+    candidate = {"title": "Good title", "authors": ["Ada Smith"], "year": 2019, "abstract": "An abstract",
+                 "doi": "10.1234/zz", "openalex_id": "https://openalex.org/W5", "source": "openalex",
+                 "oa_url": "https://example.org/a.pdf", "arxiv_id": "1901.00001"}
+    save_manifest(manifest_path(tmp_path), {"10.1234/zz": {
+        "status": status, "folder": "reviewed", "title": "Good title", "authors": ["Ada Smith"], "year": 2019,
+        "doi_url": "https://issuer.org/listed", "access_note": "library", "relevance_score": 0.8,
+        "projects": ["one"], "candidate": candidate}})
+
+    results, access = _run_unknown(tmp_path, OneRecordRegistry(),
+                                   AccessResult(status="needs_manual", reason="http_403"), project="two")
+
+    assert (results[0]["outcome"], results[0]["folder"]) == ("needs_manual", "reviewed")
+    tried = access.call_args.args[0]
+    assert (tried.oa_url, tried.arxiv_id, tried.source) == ("https://example.org/a.pdf", "1901.00001", "openalex")
+    assert access.call_args.kwargs["untrusted_urls"] is False
+    entry = load_manifest(manifest_path(tmp_path))["10.1234/zz"]
+    kept = entry["candidate"]
+    assert (kept["abstract"], kept["year"], kept["source"]) == ("An abstract", 2019, "openalex")
+    assert (entry["title"], entry["authors"], entry["year"]) == ("Good title", ["Ada Smith"], 2019)
+    assert (entry["doi_url"], entry["access_note"]) == ("https://issuer.org/listed", "library")
+    assert entry["relevance_score"] == 0.8 and entry["projects"] == ["one", "two"]
+    assert "OpenAlex returned no record (unknown or unavailable)" in capsys.readouterr().out
+
+
+def test_registry_fallback_with_a_folder_flag_moves_the_existing_entry(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"10.1234/zz": {"status": "needs_manual", "folder": "reviewed",
+                                                           "title": "Good title"}})
+    results, _ = _run_unknown(tmp_path, OneRecordRegistry(), AccessResult(status="needs_manual"), folder="Check")
+    assert results[0]["folder"] == "check"
+    assert load_manifest(manifest_path(tmp_path))["10.1234/zz"]["title"] == "Good title"
+
+
+def test_the_topic_index_and_model_load_once_per_run(tmp_path):
+    with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi", return_value=None), \
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text",
+               return_value=AccessResult(status="needs_manual")), \
+         patch("discovery.discover_journal_articles.acquire.load_topic_index") as index, \
+         patch("discovery.discover_journal_articles.acquire.load_relevance_model") as model, \
+         patch("discovery.discover_journal_articles.topic_match.nearest_topic", return_value=("topic", 0.9)), \
+         patch(GATE_CLIENT, return_value=OneRecordRegistry()):
+        results = run(_args(str(tmp_path), doi=["10.1234/x", "10.1234/y", "10.1234/z"]))
+    assert [r["folder"] for r in results] == ["topic"] * 3
+    assert index.call_count == 1 and model.call_count == 1

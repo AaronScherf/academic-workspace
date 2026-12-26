@@ -3,6 +3,7 @@ import socket
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -198,6 +199,21 @@ def test_a_relevant_entry_named_in_a_list_moves_to_needs_manual(tmp_path):
     assert entry["kind"] == "journal_article" and entry["url"] == "https://issuer.org/a"
     assert (entry["access_note"], entry["folder"], entry["projects"]) == ("library", "reports", ["abca"])
     assert load_project_folders(tmp_path) == {"reports"}
+
+
+def test_an_entry_record_relevant_finds_is_never_downgraded(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"10.1234/a": {"status": "fetched", "folder": "economics", "title": "Had"}})
+    with patch("discovery.discover_journal_articles.add_sources.find_by_ids", return_value=None):
+        out = add_sources([{"title": "T", "url": "https://issuer.org/a", "doi": "10.1234/a"}], tmp_path)
+    assert (out[0]["outcome"], out[0]["key"]) == ("already_seen", "10.1234/a")
+    entry = load_manifest(manifest_path(tmp_path))["10.1234/a"]
+    assert (entry["status"], entry["folder"], entry["title"]) == ("fetched", "economics", "Had")
+
+
+def test_project_tags_are_merged_on_an_existing_entry(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"10.1234/a": {"status": "relevant", "title": "Found", "projects": ["one"]}})
+    add_sources([{"title": "T", "url": "https://issuer.org/a", "doi": "10.1234/a"}], tmp_path, project="two")
+    assert load_manifest(manifest_path(tmp_path))["10.1234/a"]["projects"] == ["one", "two"]
 
 
 if __name__ == "__main__":

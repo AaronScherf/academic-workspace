@@ -76,12 +76,19 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
         doi = item["doi"].strip().lower() if item.get("doi") else None
         key = doi or canonical
         existing = find_by_ids(manifest, [key, canonical], item.get("issuer"), item.get("issuer_doc_id"))
-        if existing is not None:
-            add_alias(manifest, existing, canonical)
-            if manifest[existing].get("status") != "relevant":
-                results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})
-                continue
-        old = manifest.get(existing) or {}  # a search found it; what the list leaves out is kept
+        if existing is None or manifest[existing].get("status") == "relevant":
+            candidate = Candidate(
+                title=title, authors=item.get("authors") or [], year=item.get("year"), doi=doi,
+                urls=[canonical or url], source="manual_list", issuer=item.get("issuer"),
+                issuer_doc_id=item.get("issuer_doc_id"), kind=kind,
+            )
+            existing = record_relevant(manifest, candidate, None, "none", key=key)
+        add_alias(manifest, existing, canonical)
+        old = manifest[existing]
+        if old.get("status") != "relevant":  # never downgraded
+            results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})
+            continue
+        # A search may have found it first: what the list leaves out is kept.
         folder_name = sanitize_topic_name(item.get("folder") or folder) if (item.get("folder") or folder) else None
         metadata = {
             "title": title, "authors": item.get("authors") or old.get("authors") or [],
@@ -90,14 +97,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             **{k: item[k] for k in ("issuer", "issuer_doc_id", "access_note") if item.get(k)},
         }
         if project:
-            metadata["projects"] = [project]
-        if existing is None:
-            candidate = Candidate(
-                title=title, authors=metadata["authors"], year=metadata["year"], doi=doi,
-                urls=[canonical or url], source="manual_list", issuer=item.get("issuer"),
-                issuer_doc_id=item.get("issuer_doc_id"), kind=kind,
-            )
-            existing = record_relevant(manifest, candidate, None, "none", key=key)
+            metadata["projects"] = list(dict.fromkeys([*(old.get("projects") or []), project]))
         folder_name = folder_name or old.get("folder")
         if project and folder_name:
             project_dirs.add(folder_name)

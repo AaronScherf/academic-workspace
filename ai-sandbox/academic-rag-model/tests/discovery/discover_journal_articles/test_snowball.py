@@ -442,3 +442,13 @@ def test_confirm_saves_the_manifest_when_acquire_raises(_access, mock_by_doi, tm
         confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com"))
     entry = load_manifest(path)["10.1234/a"]
     assert entry["status"] == "relevant" and entry["folder"] == "business" and entry["title"] == "A Candidate"
+
+
+@patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
+@patch("discovery.discover_journal_articles.acquire.resolve_full_text", return_value=AccessResult(status="needs_manual"))
+def test_confirm_keeps_the_propose_time_doi_url(_access, mock_by_doi, tmp_path):
+    from discovery.discover_journal_articles.manifest import load_manifest
+    path = _ticked_proposal(str(tmp_path), "10.1234/A")
+    mock_by_doi.return_value = _work(1, doi="10.1234/a")
+    confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    assert load_manifest(path)["10.1234/A"]["doi_url"] == "https://doi.org/10.1234/A"

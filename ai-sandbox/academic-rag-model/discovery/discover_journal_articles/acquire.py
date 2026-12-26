@@ -23,9 +23,26 @@ from discovery.discover_journal_articles.topic_match import load_topic_index, to
 from discovery.discover_journal_articles.topic_routing import needs_topic_index, pdf_filename, route_with_score
 
 
+def lazy_topic_matcher(articles_dir):
+    """A callable returning (topic index, model), loaded on the first call only; (None, None) when unavailable.
+    A caller that runs acquire() more than once shares one, so both load once."""
+    loaded: list[tuple] = []
+
+    def matcher() -> tuple:
+        if not loaded:
+            try:
+                loaded.append((load_topic_index(topic_index_path(articles_dir)), load_relevance_model()))
+            except Exception as err:
+                print(scrub(f"WARNING: the OpenAlex topic index is unavailable ({err})"))
+                loaded.append((None, None))
+        return loaded[0]
+
+    return matcher
+
+
 def acquire(
     articles_dir, manifest: dict, keys: list[str] | None, mailto: str, core_api_key: str | None,
-    deadline: float | None = None, funnel: Funnel | None = None, zotero=None,
+    deadline: float | None = None, funnel: Funnel | None = None, zotero=None, topic_matcher=None,
 ) -> dict:
     """Takes every "relevant" entry, or those among `keys`. `deadline` is a time.monotonic() timestamp checked
     before each entry and before each download; an entry not reached, or not tried in full, stays "relevant". `zotero`, when given, is called with
@@ -39,16 +56,7 @@ def acquire(
             funnel.count(source_of(candidate), stage)
 
     project_folders = load_project_folders(articles_dir)
-    topics: list[tuple] = []  # (index, model) once a paper has needed them
-
-    def topic_matcher() -> tuple:
-        if not topics:
-            try:
-                topics.append((load_topic_index(topic_index_path(articles_dir)), load_relevance_model()))
-            except Exception as err:
-                print(scrub(f"WARNING: the OpenAlex topic index is unavailable ({err})"))
-                topics.append((None, None))
-        return topics[0]
+    topic_matcher = topic_matcher or lazy_topic_matcher(articles_dir)
 
     for key in list(manifest) if keys is None else keys:
         entry = manifest.get(key)
@@ -64,7 +72,7 @@ def acquire(
             "title": candidate.title,
             "authors": candidate.authors,
             "year": candidate.year,
-            "doi_url": doi_url(candidate) or entry.get("doi_url"),
+            "doi_url": entry.get("doi_url") or doi_url(candidate),
             **({"reference_check_note": note} if note else {}),
         }
 
