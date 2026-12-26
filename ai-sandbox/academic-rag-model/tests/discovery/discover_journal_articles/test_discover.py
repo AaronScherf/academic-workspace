@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 from discovery.discover_journal_articles.access import AccessResult
 from discovery.discover_journal_articles.discover import run
 from discovery.discover_journal_articles.discovery import Work
-from discovery.discover_journal_articles.relevance import ScoredWork
+from discovery.discover_journal_articles.relevance import ScoredCandidate
 
 
 def _args(**overrides):
@@ -30,14 +30,14 @@ def _work(idx, doi="10.1/abc"):
 class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_fetched_work_writes_pdf_and_sidecar_and_updates_manifest(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(1)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
             counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
@@ -56,14 +56,14 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_needs_manual_work_recorded_without_pdf(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(2)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
             counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
@@ -74,7 +74,7 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_needs_manual_work_still_gets_a_folder_and_link(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
@@ -85,7 +85,7 @@ class TestRun(unittest.TestCase):
         # the user has somewhere obvious to drop the file by hand.
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(2)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
             run(_args(articles_dir=tmp, mailto="me@example.com"))
@@ -100,14 +100,14 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_run_writes_needs_manual_worklist(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(2)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
 
             run(_args(articles_dir=tmp, mailto="me@example.com"))
@@ -120,16 +120,16 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works")
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_already_seen_work_is_filtered_before_relevance_scoring(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
         # Confirmed real 2026-09-02: filtering already-seen candidates
-        # AFTER select_relevant_works (the old design) wastes a
+        # AFTER select_relevant (the old design) wastes a
         # --max-results slot re-selecting the same already-seen DOI on
         # every rerun of the same author/topic query, before any new
-        # candidate is even considered. select_relevant_works must never
+        # candidate is even considered. select_relevant must never
         # see an already-seen work at all -- forward whatever it's given
         # so this test proves the filtering happened upstream of it, not
         # inside it.
@@ -140,7 +140,7 @@ class TestRun(unittest.TestCase):
                 # works may be a one-shot generator -- materialize once,
                 # not twice, or the second pass sees an exhausted iterator.
                 materialized = list(works)
-                return [ScoredWork(work=w, score=1.0) for w in materialized], len(materialized)
+                return materialized, len(materialized)
 
             mock_select.side_effect = _select_side_effect
 
@@ -158,7 +158,7 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     @patch("discovery.discover_journal_articles.discover.sync_to_zotero")
     def test_zotero_sync_called_only_when_flag_set_and_configured(
@@ -166,7 +166,7 @@ class TestRun(unittest.TestCase):
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(4)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
             run(_args(
@@ -178,7 +178,7 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     @patch("discovery.discover_journal_articles.discover.sync_to_zotero")
     def test_zotero_sync_skipped_without_flag(
@@ -186,7 +186,7 @@ class TestRun(unittest.TestCase):
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(5)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
             run(_args(articles_dir=tmp, mailto="me@example.com", zotero=False))
@@ -195,14 +195,14 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_examined_and_accepted_are_reported_separately(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(6)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 5)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 5)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
             counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
@@ -212,7 +212,7 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works")
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_retrieved_counts_every_candidate_before_dedup(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
@@ -230,7 +230,7 @@ class TestRun(unittest.TestCase):
 
             def _select_side_effect(works, *a, **kw):
                 materialized = list(works)
-                return [ScoredWork(work=w, score=1.0) for w in materialized], len(materialized)
+                return materialized, len(materialized)
 
             mock_select.side_effect = _select_side_effect
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
@@ -250,14 +250,14 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.time.monotonic")
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_stops_cleanly_when_time_budget_is_exhausted(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model, mock_monotonic
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work_a, work_b = _work(7), _work(8, doi="10.1/def")
-            mock_select.return_value = ([ScoredWork(work=work_a, score=0.9), ScoredWork(work=work_b, score=0.9)], 2)
+            mock_select.return_value = ([ScoredCandidate(candidate=work_a, score=0.9), ScoredCandidate(candidate=work_b, score=0.9)], 2)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
             # Deadline check happens once before the loop (sets the
             # deadline) and once per iteration: 0.0 establishes the
@@ -272,20 +272,47 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
-    @patch("discovery.discover_journal_articles.discover.select_relevant_works")
+    @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")
     def test_no_time_budget_means_stopped_reason_is_none(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
         with tempfile.TemporaryDirectory() as tmp:
             work = _work(9)
-            mock_select.return_value = ([ScoredWork(work=work, score=0.9)], 1)
+            mock_select.return_value = ([ScoredCandidate(candidate=work, score=0.9)], 1)
             mock_resolve_full_text.return_value = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
             counts = run(_args(articles_dir=tmp, mailto="me@example.com"))
 
             self.assertIsNone(counts["stopped_reason"])
             mock_resolve_full_text.assert_called_once()
+
+    @patch("discovery.discover_journal_articles.discover.load_relevance_model")
+    @patch("discovery.discover_journal_articles.discover.resolve_works")
+    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    def test_rerun_does_not_spend_ceiling_on_known_papers(
+        self, mock_resolve_full_text, mock_resolve_works, mock_load_model
+    ):
+        # Fake embedder: everything is on topic, so only the ceilings and the known filter decide.
+        model = MagicMock()
+        model.encode.return_value.tolist.return_value = [1.0, 0.0]
+        mock_load_model.return_value = model
+        mock_resolve_works.return_value = iter([_work(i, doi=f"10.1/{i}") for i in range(1, 6)])
+        mock_resolve_full_text.return_value = AccessResult(status="needs_manual")
+        with tempfile.TemporaryDirectory() as tmp:
+            from discovery.discover_journal_articles.manifest import (
+                load_manifest, manifest_path, record_outcome, save_manifest)
+            manifest = {}
+            for i in (1, 2, 4):
+                record_outcome(manifest, f"10.1/{i}", "fetched", folder="climate-change")
+            save_manifest(manifest_path(tmp), manifest)
+
+            counts = run(_args(articles_dir=tmp, mailto="me@example.com", max_results=2, max_examined=2))
+
+            self.assertEqual((counts["already_seen"], counts["examined"], counts["accepted"]), (3, 2, 2))
+            after = load_manifest(manifest_path(tmp))
+            self.assertEqual(after["10.1/3"]["status"], "needs_manual")
+            self.assertEqual(after["10.1/5"]["status"], "needs_manual")
 
 
 class TestDefaultTimeBudget(unittest.TestCase):
@@ -518,7 +545,7 @@ def _real_work(idx, doi, title=RIGHT_TITLE, authors=("Ada Smith",), year=2020):
 def _run_checked(tmp_path, works, **overrides):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
-         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=w, score=0.9) for w in works], len(works))), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=w, score=0.9) for w in works], len(works))), \
          patch(f"{D}.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")) as access, \
          patch(f"{D}.make_client", return_value=RecordedRegistry()):
@@ -552,7 +579,7 @@ def test_flag_off_adds_no_reference_counts_and_never_builds_a_client(tmp_path):
     with patch(f"{D}.make_client") as make:
         with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
              patch(f"{D}.resolve_works", return_value=iter([])), \
-             patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_real_work(1, "10.1234/b"), score=0.9)], 1)), \
+             patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/b"), score=0.9)], 1)), \
              patch(f"{D}.resolve_full_text",
                    return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")):
             counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
@@ -566,7 +593,7 @@ def test_check_references_writes_the_caveat_into_the_sidecar(tmp_path):
     from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
-         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
          patch(f"{D}.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")), \
          patch(f"{D}.make_client", return_value=NoYearRegistry()):
@@ -581,7 +608,7 @@ def _run_no_year(tmp_path, access):
     from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
-         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
          patch(f"{D}.resolve_full_text", return_value=access), \
          patch(f"{D}.make_client", return_value=NoYearRegistry()):
         run(_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))

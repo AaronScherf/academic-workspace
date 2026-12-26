@@ -1,12 +1,15 @@
 import unittest
 from unittest.mock import MagicMock
 
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
+from discovery.discover_journal_articles.funnel import Funnel
 from discovery.discover_journal_articles.relevance import (
-    ScoredWork,
     cosine_similarity,
     embed_text,
+    score_candidates,
     score_work,
+    select_relevant,
     select_relevant_works,
 )
 
@@ -202,6 +205,103 @@ class TestSelectRelevantWorks(unittest.TestCase):
 
         self.assertEqual(len(selected), 1)
         self.assertEqual(examined, 3)
+
+
+def _fake_model(on_topic=("prompt", "on topic")):
+    model = MagicMock()
+
+    def encode(text, normalize_embeddings=True):
+        encoded = MagicMock()
+        encoded.tolist.return_value = [1.0, 0.0] if text in on_topic else [0.0, 1.0]
+        return encoded
+
+    model.encode.side_effect = encode
+    return model
+
+
+class _Stream:
+    """An iterator that remembers how many items were pulled from it."""
+
+    def __init__(self, items):
+        self._items = iter(items)
+        self.pulled = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        item = next(self._items)
+        self.pulled += 1
+        return item
+
+
+class TestScoreCandidates(unittest.TestCase):
+    def test_score_candidates_yields_below_threshold_items_too(self):
+        works = [_work(1, "on topic"), _work(2, "off topic"), _work(3, "on topic", title="Paper 1")]
+
+        scored = list(score_candidates(works, _fake_model(), "prompt"))
+
+        self.assertEqual([s.candidate for s in scored], works)
+        self.assertEqual([s.score for s in scored], [1.0, 0.0, 1.0])
+
+    def test_title_only_candidate_is_scored_with_scored_from_title(self):
+        [scored] = score_candidates([Candidate(title="on topic")], _fake_model(), "prompt")
+
+        self.assertEqual(scored.scored_from, "title")
+        self.assertAlmostEqual(scored.score, 1.0)
+
+
+class TestSelectRelevant(unittest.TestCase):
+    def _select(self, candidates, threshold=0.5, max_results=10, max_examined=10, funnel=None):
+        stream = _Stream(candidates)
+        selected, examined = select_relevant(
+            score_candidates(stream, _fake_model(), "prompt"), threshold, max_results, max_examined, funnel=funnel,
+        )
+        return stream, [s.candidate.title for s in selected], examined
+
+    def test_select_relevant_stops_pulling_at_max_examined(self):
+        stream, titles, examined = self._select(
+            [Candidate(title=f"T{i}", abstract="on topic") for i in range(5)], max_examined=3)
+
+        self.assertEqual((stream.pulled, examined, len(titles)), (3, 3, 3))
+
+    def test_select_relevant_stops_pulling_at_max_results(self):
+        stream, titles, examined = self._select(
+            [Candidate(title=f"T{i}", abstract="on topic") for i in range(5)], max_results=2)
+
+        self.assertEqual((stream.pulled, examined, titles), (2, 2, ["T0", "T1"]))
+
+    def test_zero_ceiling_pulls_nothing(self):
+        stream, titles, examined = self._select([Candidate(title="T", abstract="on topic")], max_examined=0)
+
+        self.assertEqual((stream.pulled, examined, titles), (0, 0, []))
+
+    def test_below_threshold_scores_reach_funnel(self):
+        funnel = Funnel("r1", None)
+        self._select([
+            Candidate(title="Kept", abstract="on topic", source="file", doi="10.1/k"),
+            Candidate(title="Low", abstract="off topic", source="file", urls=["https://www.example.org/low/"]),
+        ], funnel=funnel)
+
+        self.assertEqual(funnel.record()["below_threshold"], [
+            {"source": "file", "key": "https://example.org/low", "title": "Low", "score": 0.0},
+        ])
+
+    def test_duplicate_of_an_accepted_title_takes_no_slot(self):
+        _, titles, examined = self._select([
+            Candidate(title="Same Title", abstract="on topic"),
+            Candidate(title="same title!", abstract="on topic"),
+            Candidate(title="Other", abstract="on topic"),
+        ], max_results=2)
+
+        self.assertEqual((titles, examined), (["Same Title", "Other"], 3))
+
+    def test_empty_normalised_titles_are_never_duplicates(self):
+        _, titles, _ = self._select([
+            Candidate(title="\u2014", abstract="on topic"), Candidate(title="???", abstract="on topic"),
+        ])
+
+        self.assertEqual(len(titles), 2)
 
 
 if __name__ == "__main__":

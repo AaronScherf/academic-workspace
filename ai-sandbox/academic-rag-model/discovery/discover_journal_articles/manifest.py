@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 
 
@@ -138,6 +139,22 @@ def record_outcome(
     manifest[key] = entry
 
 
+def _known_urls(manifest: dict) -> set[str]:
+    names = (name for key, entry in manifest.items() for name in (key, *(entry.get("aliases") or [])))
+    return {canonical_url(name) for name in names if name.startswith("http")}
+
+
+def is_known(manifest: dict, candidate: Candidate | Work) -> bool:
+    """True if the manifest already holds this document under its DOI, OpenAlex id, (issuer, document number)
+    or one of its URLs. A candidate may have none of the first two."""
+    issuer, doc_id = getattr(candidate, "issuer", None), getattr(candidate, "issuer_doc_id", None)
+    ids = [i for i in (candidate.doi, candidate.openalex_id) if i] or [""]
+    if any(find_existing(manifest, i, issuer, doc_id) is not None for i in ids):
+        return True
+    urls = {canonical_url(u) for u in getattr(candidate, "urls", []) if u.strip().lower().startswith("http")}
+    return bool(urls) and not urls.isdisjoint(_known_urls(manifest))
+
+
 def skip_already_seen(works, manifest: dict, counts: dict):
     """Filters out already-seen candidates (fetched/needs_manual/
     downloaded/proposed) BEFORE they reach relevance scoring. Shared by
@@ -146,7 +163,7 @@ def skip_already_seen(works, manifest: dict, counts: dict):
     --max-results slots re-selecting already-seen candidates on a
     rerun."""
     for work in works:
-        if is_seen(manifest, manifest_key(work)):
+        if is_known(manifest, work):
             counts["already_seen"] += 1
             continue
         yield work

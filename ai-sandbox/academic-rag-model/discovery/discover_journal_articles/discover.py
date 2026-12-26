@@ -40,7 +40,7 @@ from discovery.discover_journal_articles.reference_gate import (
     build_citation, decide, make_client, write_reference_check_file,
 )
 from discovery.discover_journal_articles.relevance import (
-    _DEFAULT_MODEL_NAME, load_relevance_model, select_relevant_works,
+    _DEFAULT_MODEL_NAME, load_relevance_model, score_candidates, select_relevant, source_of,
 )
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
@@ -52,15 +52,16 @@ _DEFAULT_MAX_EXAMINED = 300
 _DEFAULT_RELEVANCE_THRESHOLD = 0.5
 
 
-def _source_of(work) -> str:
-    """A Candidate names its source; a Work from resolve_works came from OpenAlex."""
-    return getattr(work, "source", "") or "openalex"
-
-
 def _count_stage(works, funnel: Funnel, stage: str):
     for work in works:
-        funnel.count(_source_of(work), stage)
+        funnel.count(source_of(work), stage)
         yield work
+
+
+def _count_scored(scored, funnel: Funnel):
+    for item in scored:
+        funnel.count(source_of(item.candidate), "scored")
+        yield item
 
 
 def _count_retrieved(works, counts: dict):
@@ -116,29 +117,16 @@ def run(args: argparse.Namespace) -> dict:
         model=_DEFAULT_MODEL_NAME, threshold=args.relevance_threshold,
     )
 
-    def record_rejected(work, score):
-        funnel.below_threshold(_source_of(work), manifest_key(work), work.title, score)
-
     model = load_relevance_model()
     works = resolve_works(args.faculty, args.topic, mailto, args.batch_size)
     found_works = _count_stage(_count_retrieved(works, counts), funnel, "found")
     unseen_works = _count_stage(skip_already_seen(found_works, manifest, counts), funnel, "new")
-    # "scored" counts what the scorer pulled and examined, not the one extra it reads to hit its ceiling.
-    examined_sources: list[str] = []
-
-    def note_sources(stream):
-        for work in stream:
-            examined_sources.append(_source_of(work))
-            yield work
-
-    scored, examined = select_relevant_works(
-        note_sources(unseen_works), model, args.relevance_prompt, args.relevance_threshold,
-        args.max_results, args.max_examined, on_rejected=record_rejected,
+    scored_stream = _count_scored(score_candidates(unseen_works, model, args.relevance_prompt), funnel)
+    scored, examined = select_relevant(
+        scored_stream, args.relevance_threshold, args.max_results, args.max_examined, funnel=funnel,
     )
-    for source in examined_sources[:examined]:
-        funnel.count(source, "scored")
     for scored_work in scored:
-        funnel.count(_source_of(scored_work.work), "relevant")
+        funnel.count(source_of(scored_work.candidate), "relevant")
     counts["examined"] = examined
     counts["accepted"] = len(scored)
 
@@ -147,7 +135,7 @@ def run(args: argparse.Namespace) -> dict:
             counts["stopped_reason"] = "time_budget_exhausted"
             break
 
-        work = scored_work.work
+        work = scored_work.candidate
         key = manifest_key(work)
 
         reference_note = None
@@ -160,7 +148,7 @@ def run(args: argparse.Namespace) -> dict:
                 if not decision.fetch:
                     counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
                     held.append((citation, work.doi))
-                    funnel.count(_source_of(work), "identity_held")
+                    funnel.count(source_of(work), "identity_held")
                     continue
                 reference_note = decision.caveat or None
 
@@ -173,7 +161,7 @@ def run(args: argparse.Namespace) -> dict:
             record_outcome(manifest, key, "fetched", folder=folder.name,
                            metadata={"reference_check_note": reference_note} if reference_note else None)
             counts["fetched"] += 1
-            funnel.count(_source_of(work), "fetched")
+            funnel.count(source_of(work), "fetched")
             counts["fetched_paths"].append(str(pdf_path))
             if args.zotero:
                 _sync_zotero_if_configured(work, pdf_path, folder.name, args)
@@ -187,7 +175,7 @@ def run(args: argparse.Namespace) -> dict:
                 **({"reference_check_note": reference_note} if reference_note else {}),
             })
             counts["needs_manual"] += 1
-            funnel.count(_source_of(work), "needs_manual")
+            funnel.count(source_of(work), "needs_manual")
 
     save_manifest(manifest_file, manifest)
     write_needs_manual_worklist(manifest, args.articles_dir)

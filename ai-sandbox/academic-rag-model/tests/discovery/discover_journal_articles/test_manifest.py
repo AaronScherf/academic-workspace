@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.manifest import (
     is_seen,
@@ -104,6 +105,35 @@ class TestSkipAlreadySeen(unittest.TestCase):
         result = list(skip_already_seen(works, manifest, counts))
         self.assertEqual(result, [])
         self.assertEqual(counts["already_seen"], 1)
+
+    def _unseen(self, manifest, *candidates):
+        counts = {"already_seen": 0}
+        return [c.title for c in skip_already_seen(candidates, manifest, counts)]
+
+    def test_matches_openalex_id_even_when_the_candidate_also_has_a_doi(self):
+        manifest = {"W1": {"status": "fetched"}}
+        self.assertEqual(self._unseen(manifest, _work(doi="10.1/abc", openalex_id="W1")), [])
+
+    def test_candidate_without_ids_matches_issuer_and_document_number(self):
+        manifest = {"https://example.org/a": {"issuer": "World Bank", "issuer_doc_id": "WPS1"}}
+        self.assertEqual(self._unseen(
+            manifest,
+            Candidate(title="known", issuer="world bank", issuer_doc_id="wps1"),
+            Candidate(title="new", issuer="world bank", issuer_doc_id="wps2"),
+        ), ["new"])
+
+    def test_candidate_urls_match_keys_and_aliases_canonically(self):
+        manifest = {
+            "https://example.org/report": {"status": "fetched"},
+            "10.1/x": {"aliases": ["https://example.org/copy?utm_source=a"]},
+        }
+        self.assertEqual(self._unseen(
+            manifest,
+            Candidate(title="by key", urls=["http://www.example.org/report/"]),
+            Candidate(title="by alias", urls=["https://example.org/copy"]),
+            Candidate(title="new", urls=["https://example.org/other", ""]),
+            Candidate(title="no ids at all"),
+        ), ["new", "no ids at all"])
 
 
 if __name__ == "__main__":

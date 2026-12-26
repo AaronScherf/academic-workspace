@@ -8,7 +8,7 @@ from discovery.discover_journal_articles.discover import run
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.funnel import STAGES, Funnel, format_report, load_runs
 from discovery.discover_journal_articles.query import Query
-from discovery.discover_journal_articles.relevance import ScoredWork, select_relevant_works
+from discovery.discover_journal_articles.relevance import ScoredCandidate, select_relevant_works
 
 D = "discovery.discover_journal_articles.discover"
 
@@ -120,34 +120,41 @@ def _work(idx, title):
     return Work(openalex_id=f"W{idx}", doi=f"10.1/{idx}", title=title, authors=[], year=2024, abstract=None)
 
 
-def test_select_relevant_works_reports_rejected_works():
-    rejected = []
+def test_select_relevant_works_records_rejected_works_in_the_funnel():
+    funnel = _funnel()
     with patch("discovery.discover_journal_articles.relevance.embed_text", return_value=[1.0]), \
          patch("discovery.discover_journal_articles.relevance.score_work",
                side_effect=[(0.9, "title"), (0.1, "title"), (None, None)]):
         select_relevant_works(
-            [_work(1, "a"), _work(2, "b"), _work(3, "c")], MagicMock(), "p", 0.5, 100, 100,
-            on_rejected=lambda work, score: rejected.append((work.title, score)),
+            [_work(1, "a"), _work(2, "b"), _work(3, "c")], MagicMock(), "p", 0.5, 100, 100, funnel=funnel,
         )
-    assert rejected == [("b", 0.1), ("c", None)]
+    assert [(b["source"], b["key"], b["score"]) for b in funnel.record()["below_threshold"]] == [
+        ("openalex", "10.1/2", 0.1), ("openalex", "10.1/3", None),
+    ]
+
+
+def _fake_model(on_topic):
+    model = MagicMock()
+
+    def encode(text, normalize_embeddings=True):
+        encoded = MagicMock()
+        encoded.tolist.return_value = [1.0, 0.0] if text in on_topic else [0.0, 1.0]
+        return encoded
+
+    model.encode.side_effect = encode
+    return model
 
 
 def test_run_appends_its_funnel_to_the_log(tmp_path):
     works = [_work(1, "Kept"), _work(2, "Dropped"), _work(3, "Manual")]
-
-    def fake_select(stream, *args, on_rejected=None):
-        seen = list(stream)
-        on_rejected(seen[1], 0.1)
-        return [ScoredWork(work=seen[0], score=0.9), ScoredWork(work=seen[2], score=0.8)], len(seen)
 
     args = argparse.Namespace(
         faculty=[], topic=["cash"], relevance_prompt="savings", relevance_threshold=0.5, batch_size=25,
         max_results=100, max_examined=300, zotero=False, time_budget_seconds=None,
         articles_dir=str(tmp_path), mailto="me@example.com",
     )
-    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+    with patch(f"{D}.load_relevance_model", return_value=_fake_model({"savings", "Kept", "Manual"})), \
          patch(f"{D}.resolve_works", return_value=iter(works)), \
-         patch(f"{D}.select_relevant_works", side_effect=fake_select), \
          patch(f"{D}.resolve_full_text", side_effect=[
              AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access"),
              AccessResult(status="needs_manual"),
@@ -163,7 +170,7 @@ def test_run_appends_its_funnel_to_the_log(tmp_path):
     assert record["query"]["topics"] == ["cash"] and record["query"]["relevance_prompt"] == "savings"
     assert record["model"] == "all-MiniLM-L6-v2" and record["threshold"] == 0.5
     assert record["below_threshold"] == [
-        {"source": "openalex", "key": "10.1/2", "title": "Dropped", "score": 0.1},
+        {"source": "openalex", "key": "10.1/2", "title": "Dropped", "score": 0.0},
     ]
 
 
@@ -204,7 +211,7 @@ def _args(tmp_path, **overrides):
 def test_run_logs_why_it_stopped_early(tmp_path):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
-         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_work(1, "a"), score=0.9)], 0)), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_work(1, "a"), score=0.9)], 0)), \
          patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]):
         run(_args(tmp_path, time_budget_seconds=1))
 
@@ -216,7 +223,7 @@ def test_run_counts_works_the_reference_gate_holds(tmp_path):
     held = MagicMock(fetch=False, outcome="reference_defect")
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
-         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_work(1, "a"), score=0.9)], 0)), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_work(1, "a"), score=0.9)], 0)), \
          patch(f"{D}.make_client", return_value=MagicMock()), \
          patch(f"{D}.decide", return_value=held):
         run(_args(tmp_path, check_references=True))
