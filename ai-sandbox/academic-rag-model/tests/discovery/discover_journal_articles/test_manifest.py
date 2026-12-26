@@ -5,6 +5,7 @@ from pathlib import Path
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.manifest import (
+    canonical_url,
     find_existing,
     is_seen,
     load_manifest,
@@ -37,6 +38,18 @@ class TestIdentifierMatching(unittest.TestCase):
                  _work(doi="10.1/fresh", openalex_id="W3")]
         self.assertEqual(len(list(skip_already_seen(works, manifest, counts))), 1)
         self.assertEqual(counts["already_seen"], 2)
+
+
+class TestCanonicalUrl(unittest.TestCase):
+    def test_blank_query_values_and_route_fragments_keep_documents_apart(self):
+        for a, b in (("https://e.org/get?12345", "https://e.org/get?67890"),
+                     ("https://e.org/app#/doc/1", "https://e.org/app#/doc/2"),
+                     ("https://e.org/app#!doc1", "https://e.org/app#!doc2")):
+            self.assertNotEqual(canonical_url(a), canonical_url(b), a)
+
+    def test_ordinary_urls_are_unchanged(self):
+        self.assertEqual(canonical_url("http://WWW.E.org/a/b.pdf/?id=3&utm_source=x&ref=#page=2"),
+                         "https://e.org/a/b.pdf?id=3")
 
 
 class TestManifestPath(unittest.TestCase):

@@ -35,6 +35,15 @@ class TestKeys(unittest.TestCase):
         self.assertIsNone(find_existing(manifest, "https://other/c", "GAO", "GAO-99-1"))
 
 
+class TestSharedLandingPage(unittest.TestCase):
+    def test_two_dois_on_one_page_are_two_entries(self):
+        items = [{"title": f"Report {n}", "url": "https://issuer.org/publications", "doi": f"10.1/{n}"}
+                 for n in ("a", "b")]
+        with tempfile.TemporaryDirectory() as tmp:
+            results = add_sources(items, tmp)
+        self.assertEqual([r["outcome"] for r in results], ["needs_manual", "needs_manual"])
+
+
 class TestMixedList(unittest.TestCase):
     def _manifest_with_journal_and_openalex(self, tmp):
         manifest = load_manifest(manifest_path(tmp))

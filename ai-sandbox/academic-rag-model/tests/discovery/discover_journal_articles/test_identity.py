@@ -56,6 +56,43 @@ class TestIdentifiers(unittest.TestCase):
             key_for(_candidate())
 
 
+class TestSharedUrls(unittest.TestCase):
+    PAGE = "https://issuer.org/publications"
+
+    def test_different_dois_sharing_a_url_stay_apart(self):
+        manifest = {}
+        record_relevant(manifest, _candidate(doi="10.1/a", urls=[self.PAGE]), 0.7, "title")
+        record_relevant(manifest, _candidate(doi="10.1/b", urls=[self.PAGE]), 0.7, "title")
+        self.assertEqual(list(manifest), ["10.1/a", "10.1/b"])
+
+    def test_different_document_numbers_sharing_a_url_stay_apart(self):
+        manifest = {}
+        for doc in ("1", "2"):
+            record_relevant(manifest, _candidate(issuer="WB", issuer_doc_id=doc, urls=[self.PAGE]), 0.7, "title")
+        self.assertEqual(list(manifest), ["wb:1", "wb:2"])
+
+    def test_url_keyed_entry_with_another_doi_is_not_matched(self):
+        manifest = {self.PAGE: {"status": "fetched", "identifiers": ["10.1/a"]}}
+        self.assertIsNone(find_by_identifiers(manifest, _candidate(doi="10.1/b", urls=[self.PAGE])))
+        self.assertEqual(find_by_identifiers(manifest, _candidate(urls=[self.PAGE])), self.PAGE)
+
+    def test_identifier_matches_beat_url_matches_in_any_order(self):
+        for strong, candidate in (
+            ({"identifiers": ["10.1/a"]}, _candidate(doi="10.1/A", urls=[self.PAGE])),
+            ({"identifiers": ["W1"]}, _candidate(openalex_id="W1", urls=[self.PAGE])),
+            ({"issuer": "WB", "issuer_doc_id": "1"}, _candidate(issuer="wb", issuer_doc_id="1", urls=[self.PAGE])),
+        ):
+            manifest = {self.PAGE: {"status": "fetched"}, "other": {"status": "fetched", **strong}}
+            self.assertEqual(find_by_identifiers(manifest, candidate), "other", strong)
+
+    def test_oa_url_and_doi_org_urls_are_identifiers(self):
+        c = _candidate(oa_url="http://www.e.org/a.pdf", urls=["https://dx.doi.org/10.1/ABC"])
+        self.assertEqual(identifiers_of(c), ["10.1/abc", "https://e.org/a.pdf"])
+        manifest = {"10.1/abc": {"status": "fetched"}}
+        for url in ("https://doi.org/10.1/Abc", "http://dx.doi.org/10.1/abc"):
+            self.assertEqual(find_by_identifiers(manifest, _candidate(urls=[url])), "10.1/abc", url)
+
+
 class TestRecordRelevant(unittest.TestCase):
     def test_new_entry_holds_candidate_and_worklist_fields(self):
         manifest = {}
@@ -132,12 +169,13 @@ class TestTransition(unittest.TestCase):
     def test_carries_identity_fields_and_metadata_wins(self):
         manifest = {}
         key = record_relevant(manifest, _candidate(doi="10.1/abc", openalex_id="W1"), 0.7, "abstract")
-        manifest[key].update({"projects": ["p"], "cites_seed": "10.1/seed", "aliases": ["https://e.org/a"]})
+        manifest[key].update({"folder_kind": "project", "projects": ["p"], "cites_seed": "10.1/seed", "aliases": ["https://e.org/a"]})
         old = dict(manifest[key])
         transition(manifest, key, "fetched", folder="f", metadata={"relevance_score": 0.9})
         entry = manifest[key]
         self.assertEqual((entry["status"], entry["folder"], entry["relevance_score"]), ("fetched", "f", 0.9))
-        for field in ("entry_id", "identifiers", "aliases", "candidate", "scored_from", "projects", "cites_seed"):
+        for field in ("entry_id", "identifiers", "aliases", "candidate", "scored_from", "projects", "cites_seed",
+                      "folder_kind"):
             self.assertEqual(entry[field], old[field], field)
         self.assertNotIn("title", entry)
 
@@ -178,6 +216,14 @@ class TestSuspectedDuplicates(unittest.TestCase):
         manifest = {"k1": {**shared, "identifiers": ["x"]}, "k2": {**shared, "identifiers": ["x"]},
                     "k3": {**shared, "year": 2021}}
         self.assertEqual(suspected_duplicates(manifest), [])
+
+
+    def test_full_ratio_is_skipped_when_the_quick_bounds_fail(self):
+        manifest = {str(n): {"issuer": "WB", "year": 2020, "title": t}
+                    for n, t in enumerate(("aaaaaaaaaaaa", "zzzzzzzzzzzz", "qq"))}
+        with patch("difflib.SequenceMatcher.ratio") as ratio:
+            self.assertEqual(suspected_duplicates(manifest), [])
+        ratio.assert_not_called()
 
 
 class TestCheckIdentity(unittest.TestCase):

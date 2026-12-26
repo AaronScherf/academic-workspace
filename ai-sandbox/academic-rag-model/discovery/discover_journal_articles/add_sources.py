@@ -29,7 +29,7 @@ from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.manifest import (
     add_alias,
     canonical_url,
-    find_existing,
+    find_by_ids,
     load_manifest,
     load_project_folders,
     manifest_path,
@@ -72,9 +72,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             continue
         canonical = canonical_url(url)
         key = item["doi"].strip().lower() if item.get("doi") else canonical
-        existing = find_existing(manifest, key, item.get("issuer"), item.get("issuer_doc_id"))
-        if existing is None and key != canonical:
-            existing = find_existing(manifest, canonical)
+        existing = find_by_ids(manifest, [key, canonical], item.get("issuer"), item.get("issuer_doc_id"))
         if existing is not None:
             add_alias(manifest, existing, canonical)
             results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})

@@ -26,7 +26,7 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _DUPLICATE_RATIO = 0.92
 _CARRIED_FIELDS = (
     "entry_id", "identifiers", "aliases", "candidate", "relevance_score", "scored_from", "projects", "kind",
-    "issuer", "issuer_doc_id", "cites_seed", "reference_check_note",
+    "issuer", "issuer_doc_id", "cites_seed", "reference_check_note", "folder_kind",
 )
 
 
@@ -149,11 +149,18 @@ def suspected_duplicates(manifest: dict) -> list[tuple[str, str]]:
 
     pairs: list[tuple[str, str]] = []
     for members in groups.values():
-        for i, (key, title, ids) in enumerate(members):
-            for other_key, other_title, other_ids in members[i + 1:]:
-                if (ids.isdisjoint(other_ids)
-                        and difflib.SequenceMatcher(None, title, other_title).ratio() >= _DUPLICATE_RATIO):
-                    pairs.append((key, other_key))
+        found = []
+        for j, (other_key, other_title, other_ids) in enumerate(members):
+            matcher = difflib.SequenceMatcher(None, "", other_title)  # caches its work on the second title
+            for i, (key, title, ids) in enumerate(members[:j]):
+                if not ids.isdisjoint(other_ids):
+                    continue
+                matcher.set_seq1(title)
+                # The two quick ratios are cheap upper bounds of ratio().
+                if (matcher.real_quick_ratio() >= _DUPLICATE_RATIO and matcher.quick_ratio() >= _DUPLICATE_RATIO
+                        and matcher.ratio() >= _DUPLICATE_RATIO):
+                    found.append((i, j, key, other_key))
+        pairs.extend((key, other_key) for _, _, key, other_key in sorted(found))
     return pairs
 
 
