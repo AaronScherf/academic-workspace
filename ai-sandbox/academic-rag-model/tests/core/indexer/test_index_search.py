@@ -622,36 +622,37 @@ class TestRebuild(unittest.TestCase):
             self.assertEqual(stats["generated"], 2)
             self.assertEqual(len(load_shard(tmp, "econometrics")), 2)
 
-    def test_backfills_rag_md_path_from_metadata_when_card_is_missing_it(self):
-        # Real-corpus finding: describe_images.py's link_rag_md() writes
-        # rag_md_path into _metadata.json unconditionally, but only sets
-        # it on the index card if one already existed at that moment --
-        # if describe_images.py ran before (or without) a later rebuild,
-        # the card's own rag_md_path is silently left None forever with
-        # no automatic way to catch up. rebuild must reconcile this from
-        # _metadata.json itself, since that's the durable record.
-        with tempfile.TemporaryDirectory() as tmp:
-            pdf_path = _make_textbook(tmp, "math-camp", "Axler", "Axler_Linear_Algebra_2026")
-            rebuild(tmp, client=_fake_client())
-            cards = load_shard(tmp, "math-camp")
-            self.assertIsNone(cards[0]["rag_md_path"])
+    def test_rebuild_backfills_existing_textbook_reading_copy(self):
+        for location in ("academic_resources", "academic_notes", None):
+            with self.subTest(location=location), tempfile.TemporaryDirectory() as tmp:
+                book_name = "Axler_Linear_Algebra_2026"
+                pdf_path = Path(_make_textbook(tmp, "math-camp", "Axler", book_name))
+                rebuild(tmp, client=_fake_client())
+                self.assertIsNone(load_shard(tmp, "math-camp")[0]["rag_md_path"])
 
-            metadata_path = os.path.join(
-                os.path.dirname(pdf_path), "processed_outputs",
-                "Axler_Linear_Algebra_2026", "Axler_Linear_Algebra_2026_metadata.json",
-            )
-            with open(metadata_path, encoding="utf-8") as f:
-                metadata = json.load(f)
-            metadata["rag_md_path"] = (
-                "academic_resources/math-camp/textbooks-and-papers/processed_outputs/"
-                "Axler_Linear_Algebra_2026/Axler_Linear_Algebra_2026.rag.md"
-            )
-            with open(metadata_path, "w", encoding="utf-8") as f:
-                json.dump(metadata, f)
+                book_dir = pdf_path.parent / "processed_outputs" / book_name
+                metadata_path = book_dir / f"{book_name}_metadata.json"
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                # The metadata path may still point to resources after an older
+                # conversion moved the reading copy to the notes tree.
+                relative_book = book_dir.relative_to(Path(tmp) / "academic_resources")
+                metadata["rag_md_path"] = (Path("academic_resources") / relative_book / f"{book_name}.rag.md").as_posix()
+                metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
 
-            rebuild(tmp, client=_fake_client())
-            cards = load_shard(tmp, "math-camp")
-            self.assertEqual(cards[0]["rag_md_path"], metadata["rag_md_path"].replace("academic_resources/", "academic_notes/"))
+                expected = None
+                if location:
+                    reading_copy = Path(location) / relative_book / f"{book_name}.rag.md"
+                    path = Path(tmp) / reading_copy
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("# Reading copy", encoding="utf-8")
+                    expected = reading_copy.as_posix()
+
+                client = _fake_client()
+                for _ in range(2):
+                    rebuild(tmp, client=client)
+                    self.assertEqual(load_shard(tmp, "math-camp")[0]["rag_md_path"], expected)
+                client.models.generate_content.assert_not_called()
+                client.models.embed_content.assert_not_called()
 
     def test_rebuild_recognizes_a_clone_directory_and_never_rehashes_it(self):
         # Regression for the original corruption bug (pipeline-autonomy-

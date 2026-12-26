@@ -1028,20 +1028,20 @@ def rebuild(academic_hub_root: str, client, course: str | None = None,
                        source_mtime=os.path.getmtime(md_path),
                        content_hash=compute_content_hash(md_path))
 
-        # Real-corpus finding: describe_images.py's link_rag_md() writes
-        # rag_md_path into metadata.json unconditionally, but only sets
-        # it on the index card if one already existed at that exact
-        # moment -- if it ran before (or independent of) a rebuild, the
-        # card's own rag_md_path is silently left None forever with no
-        # automatic way to catch up. metadata.json is the durable
-        # record, so reconcile from it here every time; cheap local I/O,
-        # no LLM/embedding call, safe to repeat even when already correct.
-        rag_md_path = (os.path.relpath(textbook_rag_md_path(book_dir), academic_hub_root).replace(os.sep, "/")
-                       if metadata.get("rag_md_path") else None)
-        if rag_md_path:
-            found = find_card_by_file_id(academic_hub_root, file_id)
-            if found is not None and found[1].get("rag_md_path") != rag_md_path:
-                set_rag_md_path(academic_hub_root, file_id, rag_md_path)
+        # A recorded resources-side copy can be canonical after a split.
+        # Older metadata may still refer to resources after the copy moved to notes.
+        recorded_rag_path = metadata.get("rag_md_path")
+        if isinstance(recorded_rag_path, str) and recorded_rag_path:
+            hub_path = Path(academic_hub_root)
+            resources_copy = Path(book_dir) / f"{folder_name}.rag.md"
+            reading_copy = Path(textbook_rag_md_path(book_dir))
+            if hub_path / recorded_rag_path == resources_copy and resources_copy.is_file():
+                reading_copy = resources_copy
+            if reading_copy.is_file():
+                rag_md_path = reading_copy.relative_to(hub_path).as_posix()
+                found = find_card_by_file_id(academic_hub_root, file_id)
+                if found is not None and found[1].get("rag_md_path") != rag_md_path:
+                    set_rag_md_path(academic_hub_root, file_id, rag_md_path)
 
     for course_name, md_path, meta_path in _video_lecture_note_paths(academic_hub_root, course):
         with open(meta_path, "r", encoding="utf-8") as f:
