@@ -1,8 +1,10 @@
 """
 discover.py
 CLI entry point per spec S2/S4: python -m discovery.discover_journal_articles.discover.
-Wires discovery -> relevance scoring -> dedup -> access -> topic routing
--> sidecar -> manifest -> optional Zotero sync, in that order. Never
+Wires the two halves of a run: identify (search every source -> known
+filter -> relevance scoring -> identity check -> manifest) then acquire
+(access -> topic routing -> sidecar -> optional Zotero sync). --no-fetch
+stops after the first; --acquire-relevant runs only the second. Never
 imports indexer/ and never invokes convert_journal_articles.py -- a PDF
 (+ sidecar) on disk is this subproject's entire contract with the rest
 of the pipeline.
@@ -24,7 +26,6 @@ from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import (
     resolve_work_by_doi,
     resolve_work_by_openalex_id,
-    resolve_works,
 )
 from discovery.discover_journal_articles.funnel import Funnel, format_report, load_runs
 from discovery.discover_journal_articles.identity import identity_decision, record_relevant, transition
@@ -42,6 +43,10 @@ from discovery.discover_journal_articles.reference_gate import (
 from discovery.discover_journal_articles.relevance import (
     _DEFAULT_MODEL_NAME, load_relevance_model, score_candidates, select_relevant, source_of,
 )
+from discovery.discover_journal_articles.sources import search_all
+from discovery.discover_journal_articles.sources.base import SourceAdapter
+from discovery.discover_journal_articles.sources.file_import import FileImportAdapter
+from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 from discovery.discover_journal_articles.zotero_sync import sync_to_zotero
@@ -50,6 +55,11 @@ _DEFAULT_BATCH_SIZE = 25
 _DEFAULT_MAX_RESULTS = 100
 _DEFAULT_MAX_EXAMINED = 300
 _DEFAULT_RELEVANCE_THRESHOLD = 0.5
+_WAYS_TO_RUN = (
+    "Ways to run: --relevance-prompt with --topic, --faculty or --import-file (plus --import-label); "
+    "--query-file with a saved query; --acquire-relevant to fetch papers already recorded as relevant; "
+    "--retry with a needs_manual key."
+)
 
 
 def _count_stage(works, funnel: Funnel, stage: str):
@@ -86,42 +96,71 @@ def _sync_zotero_if_configured(work, pdf_path, topic_folder: str, args) -> None:
         print(f"WARNING: Zotero sync failed for {pdf_path.name}: {err}")
 
 
-def run(args: argparse.Namespace) -> dict:
-    mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
-    core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
+def _query_for(args: argparse.Namespace) -> Query:
+    """The saved --query-file when there is one; otherwise this run's flags, saved there if it was named."""
+    query_file = getattr(args, "query_file", None)
+    if query_file and Path(query_file).exists():
+        ignored = [flag for flag, name in (("--topic", "topic"), ("--faculty", "faculty"),
+                                           ("--relevance-prompt", "relevance_prompt"))
+                   if getattr(args, name, None)]
+        if ignored:
+            print(f"WARNING: {query_file} supplies the query; ignoring {', '.join(ignored)}.")
+        return Query.load(query_file)
+    query = Query.from_args(args)
+    if query_file:
+        Path(query_file).parent.mkdir(parents=True, exist_ok=True)
+        query.save(query_file)
+    return query
 
-    manifest_file = manifest_path(args.articles_dir)
-    manifest = load_manifest(manifest_file)
-    counts = {
-        "retrieved": 0, "examined": 0, "accepted": 0, "already_seen": 0,
-        "fetched": 0, "needs_manual": 0, "stopped_reason": None,
-        # Populated below with the on-disk path of every PDF this run
-        # actually fetched -- run_all.py (TODO-0037) scopes its downstream
-        # conversion/index-card stage to exactly these, never the whole
-        # corpus, so a combined discover+convert invocation never silently
-        # reconverts papers that were already on disk before this run.
-        "fetched_paths": [],
-    }
 
-    time_budget_seconds = getattr(args, "time_budget_seconds", None)
-    deadline = time.monotonic() + time_budget_seconds if time_budget_seconds else None
+def _adapters(args: argparse.Namespace, query: Query, mailto: str) -> list[SourceAdapter]:
+    adapters: list[SourceAdapter] = []
+    if query.topics or query.authors or query.seeds:
+        adapters.append(OpenAlexAdapter(mailto))
+    import_file = getattr(args, "import_file", None)
+    if import_file:
+        adapters.append(FileImportAdapter(import_file, args.import_label, mailto))
+    return adapters
 
+
+def _deadline(args: argparse.Namespace) -> float | None:
+    seconds = getattr(args, "time_budget_seconds", None)
+    return time.monotonic() + seconds if seconds else None
+
+
+def _new_run_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def _zotero_hook(args: argparse.Namespace):
+    if not getattr(args, "zotero", False):
+        return None
+    return lambda c, path, folder: _sync_zotero_if_configured(c, path, folder, args)
+
+
+def identify(
+    args: argparse.Namespace, query: Query, adapters: list[SourceAdapter], manifest: dict, funnel: Funnel,
+    counts: dict | None = None, held: list | None = None, deadline: float | None = None,
+) -> list[str]:
+    """Search, known filter, scoring, selection and identity check. Records what passes as "relevant", saves the
+    manifest and returns those keys; nothing is downloaded. `counts` gets the run's totals and `held` the
+    (citation, DOI) pairs the reference check refused."""
+    counts = {} if counts is None else counts
+    held = [] if held is None else held
+    for name in ("retrieved", "examined", "accepted", "already_seen"):
+        counts.setdefault(name, 0)
+    counts.setdefault("stopped_reason", None)
     check_references = bool(getattr(args, "check_references", False))
     client = make_client() if check_references else None
-    held: list[tuple[str, str]] = []
     if check_references:
-        counts.update({"reference_held": 0, "reference_defect": 0, "no_doi_unchecked": 0})
-
-    funnel = Funnel(
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"), Query.from_args(args),
-        model=_DEFAULT_MODEL_NAME, threshold=args.relevance_threshold,
-    )
+        for name in ("reference_held", "reference_defect", "no_doi_unchecked"):
+            counts.setdefault(name, 0)
 
     model = load_relevance_model()
-    works = resolve_works(args.faculty, args.topic, mailto, args.batch_size)
-    found_works = _count_stage(_count_retrieved(works, counts), funnel, "found")
-    unseen_works = _count_stage(skip_already_seen(found_works, manifest, counts), funnel, "new")
-    scored_stream = _count_scored(score_candidates(unseen_works, model, args.relevance_prompt), funnel)
+    candidates = search_all(query, adapters, args.batch_size, funnel=funnel)
+    found = _count_stage(_count_retrieved(candidates, counts), funnel, "found")
+    unseen = _count_stage(skip_already_seen(found, manifest, counts), funnel, "new")
+    scored_stream = _count_scored(score_candidates(unseen, model, query.relevance_prompt), funnel)
     scored, examined = select_relevant(
         scored_stream, args.relevance_threshold, args.max_results, args.max_examined, funnel=funnel,
     )
@@ -133,7 +172,8 @@ def run(args: argparse.Namespace) -> dict:
     relevant_keys: list[str] = []
     for scored_work in scored:
         work = scored_work.candidate
-        reference_note = None
+        source = source_of(work)
+        verdict, reference_note = "unchecked", None
         if check_references:
             # The check needs the network, so it stops at the deadline; an unchecked paper is not recorded.
             if deadline is not None and time.monotonic() >= deadline:
@@ -146,33 +186,99 @@ def run(args: argparse.Namespace) -> dict:
                 if verdict == "held":
                     counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
                     held.append((build_citation(work), work.doi))
-                    funnel.count(source_of(work), "identity_held")
+                    funnel.count(source, "identity_held")
                     continue
                 reference_note = decision.caveat or None
 
         candidate = work if isinstance(work, Candidate) else Candidate.from_work(work)
-        key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
+        try:
+            key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
+        except ValueError as err:  # an imported record with nothing to identify it by
+            print(f"WARNING: not recorded: {err}")
+            funnel.failure(source, f"not recorded: {err}")
+            continue
+        funnel.count(source, f"identity_{verdict}")
         if key not in relevant_keys:
             relevant_keys.append(key)
 
-    zotero = (lambda c, path, folder: _sync_zotero_if_configured(c, path, folder, args)) if args.zotero else None
-    try:
-        acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
-                           deadline=deadline, funnel=funnel, zotero=zotero)
-    finally:
-        save_manifest(manifest_file, manifest)  # files already written stay recorded
-    for name in ("fetched", "needs_manual", "fetched_paths"):
-        counts[name] = acquired[name]
-    counts["stopped_reason"] = counts["stopped_reason"] or acquired["stopped_reason"]
+    save_manifest(manifest_path(args.articles_dir), manifest)
+    return relevant_keys
+
+
+def _warn_stopped(counts: dict) -> None:
     if counts["stopped_reason"]:
         print("WARNING: the time budget ran out before every relevant paper was tried; papers recorded as relevant "
-              "but not tried stay recorded as relevant.")
+              "but not tried stay recorded as relevant. Fetch them with --acquire-relevant.")
 
+
+def _acquire_recorded(args: argparse.Namespace, mailto: str, core_api_key: str | None) -> dict:
+    """--acquire-relevant: full text for every "relevant" manifest entry, with no search."""
+    manifest_file = manifest_path(args.articles_dir)
+    manifest = load_manifest(manifest_file)
+    deadline = _deadline(args)
+    funnel = Funnel(_new_run_id(), None)
+    try:
+        counts = acquire(args.articles_dir, manifest, None, mailto, core_api_key,
+                         deadline=deadline, funnel=funnel, zotero=_zotero_hook(args))
+        funnel.stopped_reason = counts["stopped_reason"]
+    except BaseException:
+        funnel.stopped_reason = "error"
+        raise
+    finally:
+        save_manifest(manifest_file, manifest)
+        funnel.write(args.articles_dir)
+    _warn_stopped(counts)
     write_needs_manual_worklist(manifest, args.articles_dir)
-    if check_references:
-        write_reference_check_file(args.articles_dir, held)
-    funnel.stopped_reason = counts["stopped_reason"]
-    funnel.write(args.articles_dir)
+    return counts
+
+
+def run(args: argparse.Namespace) -> dict:
+    mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
+    core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
+    if getattr(args, "acquire_relevant", False):
+        return _acquire_recorded(args, mailto, core_api_key)
+
+    query = _query_for(args)
+    manifest_file = manifest_path(args.articles_dir)
+    manifest = load_manifest(manifest_file)
+    counts = {
+        "retrieved": 0, "examined": 0, "accepted": 0, "already_seen": 0,
+        "fetched": 0, "needs_manual": 0, "stopped_reason": None,
+        # Populated below with the on-disk path of every PDF this run
+        # actually fetched -- run_all.py (TODO-0037) scopes its downstream
+        # conversion/index-card stage to exactly these, never the whole
+        # corpus, so a combined discover+convert invocation never silently
+        # reconverts papers that were already on disk before this run.
+        "fetched_paths": [],
+    }
+    deadline = _deadline(args)
+    held: list[tuple[str, str]] = []
+    funnel = Funnel(_new_run_id(), query, model=_DEFAULT_MODEL_NAME, threshold=args.relevance_threshold)
+
+    try:
+        relevant_keys = identify(args, query, _adapters(args, query, mailto), manifest, funnel,
+                                 counts=counts, held=held, deadline=deadline)
+        if getattr(args, "check_references", False):
+            write_reference_check_file(args.articles_dir, held)
+        if getattr(args, "no_fetch", False):
+            print(f"Not fetching (--no-fetch): {len(relevant_keys)} paper(s) recorded as relevant; fetch them "
+                  "with --acquire-relevant.")
+        else:
+            acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
+                               deadline=deadline, funnel=funnel, zotero=_zotero_hook(args))
+            for name in ("fetched", "needs_manual", "fetched_paths"):
+                counts[name] = acquired[name]
+            counts["stopped_reason"] = counts["stopped_reason"] or acquired["stopped_reason"]
+        funnel.stopped_reason = counts["stopped_reason"]
+    except BaseException:
+        funnel.stopped_reason = "error"
+        raise
+    finally:
+        save_manifest(manifest_file, manifest)  # files already written stay recorded
+        funnel.write(args.articles_dir)
+
+    _warn_stopped(counts)
+    write_needs_manual_worklist(manifest, args.articles_dir)
     return counts
 
 
@@ -225,7 +331,8 @@ def main():
     parser.add_argument(
         "--relevance-prompt",
         help="Free-text description of what you're actually looking for -- scored against each "
-             "candidate's abstract, not just matched by author/topic name. Required unless using --retry.",
+             "candidate's abstract, not just matched by author/topic name. Required unless using --retry, "
+             "--acquire-relevant or a saved --query-file.",
     )
     parser.add_argument("--relevance-threshold", type=float, default=_DEFAULT_RELEVANCE_THRESHOLD)
     parser.add_argument("--batch-size", type=int, default=_DEFAULT_BATCH_SIZE)
@@ -246,6 +353,18 @@ def main():
     parser.add_argument("--check-references", action="store_true",
                         help="Before downloading, check each work's DOI against the registry that issued it; a "
                              "work whose registered title or authors disagree is held, not fetched.")
+    parser.add_argument("--no-fetch", action="store_true",
+                        help="Stop after recording what is relevant (the reference check still runs); "
+                             "download nothing.")
+    parser.add_argument("--acquire-relevant", action="store_true",
+                        help="Skip the search and fetch every manifest entry recorded as relevant.")
+    parser.add_argument("--import-file", metavar="PATH",
+                        help="Also take candidates from a hand-exported .ris, .bib or .csv list.")
+    parser.add_argument("--import-label", metavar="NAME",
+                        help="Name of the --import-file source (required with it).")
+    parser.add_argument("--query-file", metavar="PATH",
+                        help="Load the query from this JSON file; if it does not exist yet, save this run's query "
+                             "there.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
     parser.add_argument("--articles-dir", default=str(default_articles_dir))
     args = parser.parse_args()
@@ -261,6 +380,10 @@ def main():
                 ("--faculty", bool(args.faculty)),
                 ("--topic", bool(args.topic)),
                 ("--zotero", args.zotero),
+                ("--no-fetch", args.no_fetch),
+                ("--acquire-relevant", args.acquire_relevant),
+                ("--import-file", bool(args.import_file)),
+                ("--query-file", bool(args.query_file)),
             ) if present
         ]
         if ignored:
@@ -272,10 +395,34 @@ def main():
         print(f"Not found / not retryable: {counts['not_found']}")
         return
 
-    if not args.relevance_prompt:
-        parser.error("--relevance-prompt is required (unless using --retry)")
-    if not args.faculty and not args.topic:
-        parser.error("at least one --faculty or --topic is required (unless using --retry)")
+    if args.acquire_relevant:
+        if args.no_fetch:
+            parser.error("--acquire-relevant only fetches, so it cannot be combined with --no-fetch")
+        ignored = [flag for flag, value in (
+            ("--faculty", args.faculty), ("--topic", args.topic), ("--relevance-prompt", args.relevance_prompt),
+            ("--import-file", args.import_file), ("--query-file", args.query_file),
+        ) if value]
+        if ignored:
+            print(f"WARNING: --acquire-relevant ignores {', '.join(ignored)} -- it does not search.")
+        counts = run(args)
+        print(f"\nFetched: {counts['fetched']}")
+        print(f"Needs manual download: {counts['needs_manual']}")
+        _print_outcome(counts, args)
+        return
+
+    if args.import_file and not args.import_label:
+        parser.error("--import-file needs --import-label <name> to name the source")
+    if args.query_file and Path(args.query_file).exists():
+        try:
+            query = Query.load(args.query_file)
+        except (OSError, ValueError, TypeError) as err:
+            parser.error(f"could not read --query-file {args.query_file}: {err}")
+    else:
+        query = Query.from_args(args)
+    if not query.relevance_prompt:
+        parser.error(f"--relevance-prompt is required to search. {_WAYS_TO_RUN}")
+    if not (query.topics or query.authors or query.seeds or args.import_file):
+        parser.error(f"nothing to search. {_WAYS_TO_RUN}")
 
     counts = run(args)
 
@@ -287,12 +434,18 @@ def main():
     print(f"Needs manual download: {counts['needs_manual']}")
     if "reference_held" in counts:
         print(f"Reference check: {counts['reference_defect']} defective and {counts['reference_held']} held "
-              f"(not fetched), {counts['no_doi_unchecked']} with no DOI fetched unchecked.")
+              f"(not fetched), {counts['no_doi_unchecked']} with no DOI "
+              f"{'recorded' if args.no_fetch else 'fetched'} unchecked.")
         if counts["reference_defect"] or counts["reference_held"]:
             print(f"Held DOIs: {Path(args.articles_dir) / '.discovery' / 'reference_check.md'}")
+    _print_outcome(counts, args)
+
+
+def _print_outcome(counts: dict, args: argparse.Namespace) -> None:
+    """The end of every search or acquire summary: early stop, worklist and this run's funnel table."""
     if counts["stopped_reason"]:
         print(f"\nWARNING: run stopped early ({counts['stopped_reason']}); the counts above are partial.")
-    if counts["needs_manual"] or counts["already_seen"]:
+    if counts["needs_manual"] or counts.get("already_seen"):
         print(f"Manual-download worklist: {Path(args.articles_dir) / 'needs_manual_downloads.md'}")
     report = format_report(load_runs(args.articles_dir)[-1:])
     if report:

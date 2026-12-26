@@ -19,7 +19,7 @@ STAGES = (
     "fetch_attempted", "fetched", "needs_manual", "failed",
 )
 # Outcomes: each is a share of the step before it, and no later stage is measured from them.
-_OUTCOME_STAGES = {"identity_held", "identity_unchecked", "fetched", "needs_manual", "failed"}
+_OUTCOME_STAGES = {"identity_confirmed", "identity_held", "identity_unchecked", "fetched", "needs_manual", "failed"}
 _ACQUIRE_STAGES = ("fetch_attempted", "fetched", "needs_manual", "failed")
 _LOW_FETCH_SHARE = 0.5
 

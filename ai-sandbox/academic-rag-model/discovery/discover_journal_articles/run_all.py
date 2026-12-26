@@ -40,6 +40,7 @@ from pathlib import Path
 
 from core.env.gemini_utils import get_gemini_client, load_dotenv_override
 from discovery.discover_journal_articles.discover import run as discover_run
+from discovery.discover_journal_articles.funnel import format_report, load_runs
 from pipelines.convert_journal_articles.convert_journal_articles import (
     _CHECK_MATH_NOTATION,
     _JOURNAL_DOC_TYPES,
@@ -138,6 +139,9 @@ def _print_report(counts: dict, args: argparse.Namespace) -> None:
             f"  python -m pipelines.convert_journal_articles.convert_journal_articles --submit {run_id} "
             f"--articles-dir {args.articles_dir} --index-root {args.index_root}"
         )
+    report = format_report(load_runs(args.articles_dir)[-1:])
+    if report:
+        print(f"\n{report}")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -159,6 +163,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--zotero", action="store_true", help="Also sync fetched papers into Zotero.")
     parser.add_argument("--check-references", action="store_true",
                         help="Passed to discovery: check each work's DOI against its registry before downloading.")
+    parser.add_argument("--no-fetch", action="store_true",
+                        help="Passed to discovery: record what is relevant and download (so convert) nothing.")
     default_articles_dir = Path(__file__).resolve().parent.parent.parent.parent / "research" / "journal-articles"
     parser.add_argument("--articles-dir", default=str(default_articles_dir))
     default_index_root = Path(__file__).resolve().parent.parent.parent.parent / "research"

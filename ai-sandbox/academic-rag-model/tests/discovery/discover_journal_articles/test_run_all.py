@@ -190,3 +190,16 @@ class TestCheckReferencesFlag(unittest.TestCase):
 
     def test_flag_defaults_off(self):
         self.assertFalse(self._run([]).check_references)
+
+
+class TestNoFetchFlag(unittest.TestCase):
+    def test_flag_is_passed_through_and_nothing_is_converted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"OPENALEX_CONTACT_EMAIL": "me@example.com"}
+            counts = {"fetched": 0, "needs_manual": 0, "already_seen": 0, "fetched_paths": []}
+            with patch(f"{M}.load_dotenv_override"), patch.dict(os.environ, env), \
+                    patch(f"{M}.discover_run", return_value=counts) as disc, patch(f"{M}._collect") as collect:
+                _run_argv(["--faculty", "Jane Doe", "--relevance-prompt", "climate",
+                           "--articles-dir", tmp, "--index-root", tmp, "--no-fetch"])
+            self.assertTrue(disc.call_args.args[0].no_fetch)
+            collect.assert_not_called()

@@ -29,7 +29,7 @@ def _work(idx, doi="10.1/abc"):
 
 class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_fetched_work_writes_pdf_and_sidecar_and_updates_manifest(
@@ -55,7 +55,7 @@ class TestRun(unittest.TestCase):
             self.assertTrue(manifest.exists())
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_needs_manual_work_recorded_without_pdf(
@@ -73,7 +73,7 @@ class TestRun(unittest.TestCase):
             self.assertEqual(list(Path(tmp).rglob("*.pdf")), [])
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_needs_manual_work_still_gets_a_folder_and_link(
@@ -99,7 +99,7 @@ class TestRun(unittest.TestCase):
             self.assertTrue((Path(tmp) / "climate-change").is_dir())
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_run_writes_needs_manual_worklist(
@@ -119,7 +119,7 @@ class TestRun(unittest.TestCase):
             self.assertIn("research/journal-articles/climate-change/", content)
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works")
+    @patch("discovery.discover_journal_articles.discovery.resolve_works")
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_already_seen_work_is_filtered_before_relevance_scoring(
@@ -157,7 +157,7 @@ class TestRun(unittest.TestCase):
             mock_resolve_full_text.assert_not_called()
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.discover.sync_to_zotero")
@@ -177,7 +177,7 @@ class TestRun(unittest.TestCase):
             mock_sync.assert_called_once()
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.discover.sync_to_zotero")
@@ -194,7 +194,7 @@ class TestRun(unittest.TestCase):
             mock_sync.assert_not_called()
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_examined_and_accepted_are_reported_separately(
@@ -211,7 +211,7 @@ class TestRun(unittest.TestCase):
             self.assertEqual(counts["accepted"], 1)
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works")
+    @patch("discovery.discover_journal_articles.discovery.resolve_works")
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_retrieved_counts_every_candidate_before_dedup(
@@ -249,7 +249,7 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.time.monotonic")
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_stops_cleanly_when_time_budget_is_exhausted(
@@ -271,7 +271,7 @@ class TestRun(unittest.TestCase):
             mock_resolve_full_text.assert_not_called()
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
-    @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
+    @patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_no_time_budget_means_stopped_reason_is_none(
@@ -288,7 +288,7 @@ class TestRun(unittest.TestCase):
             mock_resolve_full_text.assert_called_once()
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model")
-    @patch("discovery.discover_journal_articles.discover.resolve_works")
+    @patch("discovery.discover_journal_articles.discovery.resolve_works")
     @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_rerun_does_not_spend_ceiling_on_known_papers(
         self, mock_resolve_full_text, mock_resolve_works, mock_load_model
@@ -549,7 +549,7 @@ def _real_work(idx, doi, title=RIGHT_TITLE, authors=("Ada Smith",), year=2020):
 
 def _run_checked(tmp_path, works, **overrides):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
-         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=w, score=0.9) for w in works], len(works))), \
          patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")) as access, \
@@ -585,7 +585,7 @@ def test_check_references_fetches_a_work_with_no_doi_and_counts_it(tmp_path):
 def test_flag_off_adds_no_reference_counts_and_never_builds_a_client(tmp_path):
     with patch(f"{D}.make_client") as make:
         with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
-             patch(f"{D}.resolve_works", return_value=iter([])), \
+             patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([])), \
              patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/b"), score=0.9)], 1)), \
              patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                    return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")):
@@ -599,7 +599,7 @@ def test_check_references_writes_the_caveat_into_the_sidecar(tmp_path):
     import json
     from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
-         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
          patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")), \
@@ -614,7 +614,7 @@ def test_check_references_writes_the_caveat_into_the_sidecar(tmp_path):
 def _run_no_year(tmp_path, access):
     from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
-         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
          patch("discovery.discover_journal_articles.acquire.resolve_full_text", return_value=access), \
          patch(f"{D}.make_client", return_value=NoYearRegistry()):
@@ -643,7 +643,7 @@ def test_a_confirmed_work_has_no_note_on_its_manifest_entry(tmp_path):
 
 def test_a_time_budget_stop_leaves_unattempted_papers_recorded_as_relevant(tmp_path, capsys):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
-         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_work(1), score=0.9)], 1)), \
          patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), \
          patch("discovery.discover_journal_articles.acquire.resolve_full_text") as access:
@@ -661,7 +661,7 @@ def test_a_repeat_of_one_doi_in_a_run_is_fetched_once(tmp_path):
 def test_fetched_papers_stay_recorded_when_acquire_raises(tmp_path):
     works = [_work(1), _work(2, doi="10.1/def")]
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
-         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch("discovery.discover_journal_articles.discovery.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=w, score=0.9) for w in works], 2)), \
          patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                side_effect=[AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access"),
@@ -670,3 +670,240 @@ def test_fetched_papers_stay_recorded_when_acquire_raises(tmp_path):
             run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
     manifest = load_manifest(manifest_path(tmp_path))
     assert [manifest[k]["status"] for k in ("10.1/abc", "10.1/def")] == ["fetched", "relevant"]
+
+
+# --- identify/acquire split, --no-fetch, --import-file, --query-file, --acquire-relevant --------------------------
+
+import contextlib
+import io
+import os
+
+from discovery.discover_journal_articles.discover import identify, main
+from discovery.discover_journal_articles.funnel import Funnel, load_runs
+from discovery.discover_journal_articles.query import Query
+from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
+
+OA = "discovery.discover_journal_articles.discovery"
+RESOLVE = "discovery.discover_journal_articles.acquire.resolve_full_text"
+ENV = {"OPENALEX_CONTACT_EMAIL": "me@example.com"}
+OTHER_TITLE = "Cash transfers and school attendance"
+
+
+def _fake_model():
+    """Everything is on topic except an abstract of "off"."""
+    model = MagicMock()
+    model.encode.side_effect = lambda text, **kw: MagicMock(
+        tolist=lambda: [0.0, 1.0] if text == "off" else [1.0, 0.0])
+    return model
+
+
+def _oa(idx, abstract="x", **fields):
+    values = dict(openalex_id=f"W{idx}", doi=f"10.1/{idx}", title=f"Paper {idx}", authors=[], year=2024,
+                  abstract=abstract, concepts=["Climate change"])
+    values.update(fields)
+    return Work(**values)
+
+
+@contextlib.contextmanager
+def _fake_openalex(author_works=(), topic_works=()):
+    with patch(f"{D}.load_relevance_model", return_value=_fake_model()), \
+         patch(f"{OA}.resolve_author_id", return_value="A1"), \
+         patch(f"{OA}.iter_author_works", side_effect=lambda *a: iter(list(author_works))), \
+         patch(f"{OA}.iter_topic_works", side_effect=lambda *a: iter(list(topic_works))):
+        yield
+
+
+def _main(*argv):
+    out = io.StringIO()
+    with patch(f"{D}.load_dotenv_override"), patch.dict(os.environ, ENV), \
+         patch("sys.argv", ["discover.py", *argv]), contextlib.redirect_stdout(out):
+        main()
+    return out.getvalue()
+
+
+def _fetch_ok(*a, **kw):
+    return AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
+
+
+def _statuses(tmp_path):
+    return {k: v["status"] for k, v in load_manifest(manifest_path(tmp_path)).items()}
+
+
+def test_run_with_default_flags_matches_recorded_counts_from_before_the_refactor(tmp_path):
+    # Recorded from the code before identify/acquire were split, with the same fake OpenAlex answers.
+    from discovery.discover_journal_articles.manifest import record_outcome, save_manifest
+    manifest = {}
+    record_outcome(manifest, "10.1/4", "fetched", folder="climate-change")
+    save_manifest(manifest_path(tmp_path), manifest)
+    with _fake_openalex([_oa(1), _oa(2)], [_oa(3, "off"), _oa(4)]), \
+         patch(RESOLVE, side_effect=[_fetch_ok(), AccessResult(status="needs_manual")]):
+        out = _main("--faculty", "Jane", "--topic", "climate", "--relevance-prompt", "p",
+                    "--articles-dir", str(tmp_path))
+    for line in ("Retrieved: 4", "Examined and scored: 3", "Already seen (skipped): 1",
+                 "Accepted (passed relevance threshold): 2", "Fetched: 1", "Needs manual download: 1"):
+        assert line in out.splitlines()
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()) == [
+        ".discovery/runs.jsonl", ".discovery/seen.json", "climate-change/10-1-1.meta.json",
+        "climate-change/10-1-1.pdf", "needs_manual_downloads.md"]
+    counts = load_runs(tmp_path)[0]["counts"]["openalex"]
+    assert counts["identity_unchecked"] == 2
+    assert {k: counts[k] for k in ("found", "new", "scored", "relevant", "fetch_attempted", "fetched")} == {
+        "found": 4, "new": 3, "scored": 3, "relevant": 2, "fetch_attempted": 2, "fetched": 1}
+
+
+def test_no_fetch_leaves_relevant_entries_and_writes_funnel(tmp_path, capsys):
+    with _fake_openalex([_oa(1), _oa(2)]), patch(RESOLVE) as access:
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
+    access.assert_not_called()
+    assert (counts["accepted"], counts["fetched"], counts["needs_manual"], counts["fetched_paths"]) == (2, 0, 0, [])
+    assert _statuses(tmp_path) == {"10.1/1": "relevant", "10.1/2": "relevant"}
+    [record] = load_runs(tmp_path)
+    assert record["counts"]["openalex"]["relevant"] == 2
+    assert "fetch_attempted" not in record["counts"]["openalex"]
+    assert "--acquire-relevant" in capsys.readouterr().out
+
+
+def test_no_fetch_still_runs_the_reference_check(tmp_path):
+    works = [_real_work(1, "10.1234/a"), _real_work(2, "10.1234/b", title=OTHER_TITLE), _real_work(3, None, title="Other", authors=())]
+    with _fake_openalex(works), patch(RESOLVE) as access, patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True, check_references=True))
+    access.assert_not_called()
+    assert (counts["reference_defect"], counts["no_doi_unchecked"]) == (1, 1)
+    assert "10.1234/b" not in _statuses(tmp_path)
+    assert (tmp_path / ".discovery" / "reference_check.md").exists()
+
+
+def test_held_reference_items_are_counted_not_recorded(tmp_path):
+    with _fake_openalex([_real_work(1, "10.1234/a"), _real_work(2, "10.1234/b", title=OTHER_TITLE)]), \
+         patch(RESOLVE, side_effect=_fetch_ok), patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
+    assert counts["reference_defect"] == 1
+    assert _statuses(tmp_path) == {"10.1234/a": "fetched"}
+    stages = load_runs(tmp_path)[0]["counts"]["openalex"]
+    assert (stages["identity_confirmed"], stages["identity_held"]) == (1, 1)
+    assert "identity_unchecked" not in stages
+
+
+def test_identify_saves_the_manifest_after_recording(tmp_path):
+    args = _args(articles_dir=str(tmp_path), mailto="me@example.com")
+    query = Query(authors=["Jane"], relevance_prompt="climate")
+    manifest = {}
+    with _fake_openalex([_oa(1)]):
+        keys = identify(args, query, [OpenAlexAdapter("me@example.com")], manifest, Funnel("r", query))
+    assert keys == ["10.1/1"]
+    assert _statuses(tmp_path) == {"10.1/1": "relevant"}
+
+
+def test_a_failing_source_lands_in_the_funnel(tmp_path, capsys):
+    with _fake_openalex(), patch(f"{OA}.resolve_author_id", side_effect=RuntimeError("503")):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    assert load_runs(tmp_path)[0]["failures"] == [{"source": "openalex", "reason": "RuntimeError: 503"}]
+
+
+def test_funnel_is_written_even_if_acquire_raises(tmp_path):
+    with _fake_openalex([_oa(1)]), patch(RESOLVE, side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError):
+            run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    [record] = load_runs(tmp_path)
+    assert record["counts"]["openalex"]["relevant"] == 1
+    assert record["stopped_reason"] == "error"
+
+
+def test_acquire_relevant_fetches_them_later(tmp_path):
+    with _fake_openalex([_oa(1), _oa(2)]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
+    with patch(RESOLVE, side_effect=[_fetch_ok(), AccessResult(status="needs_manual")]), \
+         patch(f"{D}.load_relevance_model") as model, patch(f"{OA}.resolve_works") as search, \
+         patch(f"{D}.sync_to_zotero") as sync:
+        out = _main("--acquire-relevant", "--articles-dir", str(tmp_path), "--zotero")
+    model.assert_not_called()
+    search.assert_not_called()
+    assert _statuses(tmp_path) == {"10.1/1": "fetched", "10.1/2": "needs_manual"}
+    assert "Fetched: 1" in out and "Needs manual download: 1" in out
+    assert (tmp_path / "needs_manual_downloads.md").exists()
+    record = load_runs(tmp_path)[-1]
+    assert record["query"] is None
+    assert record["counts"]["openalex"] == {"fetch_attempted": 2, "fetched": 1, "needs_manual": 1}
+
+
+def test_acquire_relevant_honours_the_time_budget(tmp_path):
+    with _fake_openalex([_oa(1)]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
+    with patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), patch(RESOLVE) as access:
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", acquire_relevant=True,
+                           time_budget_seconds=1))
+    access.assert_not_called()
+    assert counts["stopped_reason"] == "time_budget_exhausted"
+    assert _statuses(tmp_path) == {"10.1/1": "relevant"}
+
+
+def test_time_budget_warning_names_acquire_relevant(tmp_path, capsys):
+    with _fake_openalex([_oa(1)]), patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", time_budget_seconds=1))
+    assert "--acquire-relevant" in capsys.readouterr().out
+
+
+def test_query_file_roundtrip_reproduces_run(tmp_path, capsys):
+    query_file = tmp_path / "queries" / "q.json"
+    first, second = tmp_path / "a", tmp_path / "b"
+    with _fake_openalex([_oa(1)], [_oa(2)]):
+        saved = run(_args(articles_dir=str(first), mailto="me@example.com", topic=["climate"],
+                          query_file=str(query_file), no_fetch=True))
+    assert Query.load(query_file) == Query(topics=["climate"], authors=["Jane Doe"], relevance_prompt="climate",
+                                           label="climate")
+    capsys.readouterr()
+    with _fake_openalex([_oa(1)], [_oa(2)]):
+        loaded = run(_args(articles_dir=str(second), mailto="me@example.com", faculty=["Someone Else"],
+                           relevance_prompt="other", query_file=str(query_file), no_fetch=True))
+    assert loaded == saved
+    assert _statuses(first) == _statuses(second)
+    assert load_runs(second)[0]["query"] == load_runs(first)[0]["query"]
+    assert "--faculty, --relevance-prompt" in capsys.readouterr().out
+
+
+def test_query_file_runs_from_the_command_line_without_a_topic(tmp_path):
+    query_file = tmp_path / "q.json"
+    Query(authors=["Jane"], relevance_prompt="climate").save(query_file)
+    with _fake_openalex([_oa(1)]):
+        out = _main("--query-file", str(query_file), "--no-fetch", "--articles-dir", str(tmp_path))
+    assert "Accepted (passed relevance threshold): 1" in out
+    assert "ignored" not in out
+
+
+def test_import_file_runs_without_topic_or_faculty(tmp_path):
+    export = tmp_path / "list.csv"
+    export.write_text("Title,DOI,Abstract,URL\nImported one,10.9/a,x,\nNameless,,x,\n", encoding="utf-8")
+    with _fake_openalex(), patch(f"{OA}.resolve_work_by_title", return_value=None), \
+         patch(f"{OA}.resolve_work_by_title_crossref", return_value=None), patch(f"{OA}.resolve_works") as search:
+        out = _main("--import-file", str(export), "--import-label", "econlit", "--relevance-prompt", "climate",
+                    "--no-fetch", "--articles-dir", str(tmp_path))
+    search.assert_not_called()
+    assert _statuses(tmp_path) == {"10.9/a": "relevant"}
+    # A record with nothing to identify it by is reported, not recorded, and does not end the run.
+    [record] = load_runs(tmp_path)
+    assert record["counts"]["file:econlit"]["found"] == 2
+    assert "Nameless" in record["failures"][0]["reason"]
+    assert "Nameless" in out
+
+
+@pytest.mark.parametrize("argv, expected", [
+    ([], ["--topic", "--faculty", "--import-file", "--query-file", "--acquire-relevant"]),
+    (["--relevance-prompt", "x"], ["--topic", "--faculty", "--import-file", "--query-file", "--acquire-relevant"]),
+    (["--topic", "x"], ["--relevance-prompt", "--query-file", "--retry", "--acquire-relevant"]),
+    (["--import-file", "a.ris", "--relevance-prompt", "x"], ["--import-label"]),
+    (["--acquire-relevant", "--no-fetch"], ["--no-fetch"]),
+])
+def test_main_error_messages_list_the_ways_to_run(tmp_path, capsys, argv, expected):
+    with pytest.raises(SystemExit):
+        _main(*argv, "--articles-dir", str(tmp_path))
+    message = capsys.readouterr().err.split("error:", 1)[1]
+    for flag in expected:
+        assert flag in message
+
+
+def test_an_unreadable_query_file_is_a_usage_error(tmp_path, capsys):
+    query_file = tmp_path / "q.json"
+    query_file.write_text("{nope", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        _main("--query-file", str(query_file), "--articles-dir", str(tmp_path))
+    assert "--query-file" in capsys.readouterr().err.split("error:", 1)[1]
