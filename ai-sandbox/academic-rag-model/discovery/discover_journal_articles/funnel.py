@@ -31,6 +31,7 @@ class Funnel:
         self.query = query
         self.model = model
         self.threshold = threshold
+        self.stopped_reason: str | None = None  # set if the run ended before trying every item
         self.date = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self._counts: dict[str, dict[str, int]] = {}
         self._skipped: list[dict] = []
@@ -59,6 +60,7 @@ class Funnel:
             "query": asdict(self.query) if self.query is not None else None,
             "model": self.model,
             "threshold": self.threshold,
+            "stopped_reason": self.stopped_reason,
             "counts": self._counts,
             "skipped": self._skipped,
             "failures": self._failures,
@@ -99,15 +101,19 @@ def load_runs(articles_dir) -> list[dict]:
     return records
 
 
-def format_report(records: list[dict]) -> str:
-    """Totals over `records`. Each rate is a share of the source's previous stage."""
+def _totals(records: list[dict]) -> dict[str, dict[str, int]]:
     totals: dict[str, dict[str, int]] = {}
     for record in records:
         for source, stages in record.get("counts", {}).items():
             merged = totals.setdefault(source, {})
             for stage, n in stages.items():
                 merged[stage] = merged.get(stage, 0) + n
+    return totals
 
+
+def format_report(records: list[dict]) -> str:
+    """Totals over `records`. Each rate is a share of the source's previous stage."""
+    totals = _totals(records)
     lines = []
     present = [stage for stage in STAGES if any(stage in stages for stages in totals.values())]
     if present:
@@ -115,10 +121,7 @@ def format_report(records: list[dict]) -> str:
         for source, stages in totals.items():
             row, base = [source], None
             for stage in present:
-                if stage not in stages:
-                    row.append("-")
-                    continue
-                n = stages[stage]
+                n = stages.get(stage, 0)
                 row.append(f"{n} ({n / base:.0%})" if base else str(n))
                 if stage not in _OUTCOME_STAGES:
                     base = n
@@ -130,7 +133,11 @@ def format_report(records: list[dict]) -> str:
         lines += [f"Skipped: {s['source']} does not support {s['part']} queries" for s in record.get("skipped", [])]
         lines += [f"Failed: {f['source']}: {f['reason']}" for f in record.get("failures", [])]
 
-    for source, stages in totals.items():
+    lines += [f"Stopped early ({r['stopped_reason']}): fetch rates are partial"
+              for r in records if r.get("stopped_reason")]
+
+    # A stopped run never tried some items, so it says nothing about how well a source fetches.
+    for source, stages in _totals([r for r in records if not r.get("stopped_reason")]).items():
         relevant, fetched = stages.get("relevant", 0), stages.get("fetched", 0)
         if relevant and any(s in stages for s in _ACQUIRE_STAGES) and fetched / relevant < _LOW_FETCH_SHARE:
             lines.append(f"FLAG {source}: fetched {fetched} of {relevant} relevant ({fetched / relevant:.0%})")

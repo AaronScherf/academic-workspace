@@ -165,3 +165,62 @@ def test_run_appends_its_funnel_to_the_log(tmp_path):
     assert record["below_threshold"] == [
         {"source": "openalex", "key": "10.1/2", "title": "Dropped", "score": 0.1},
     ]
+
+
+def test_report_marks_a_stopped_run_as_partial_and_does_not_flag_it():
+    stopped = _funnel("r1")
+    stopped.count("openalex", "relevant", 10)
+    stopped.count("openalex", "fetched", 1)
+    stopped.stopped_reason = "time_budget_exhausted"
+    record = stopped.record()
+    assert record["stopped_reason"] == "time_budget_exhausted"
+
+    report = format_report([record])
+    assert "time_budget_exhausted" in report and "partial" in report
+    assert "FLAG" not in report
+
+    # A complete run beside it is still judged, on its own counts.
+    complete = _record(openalex={"relevant": 4, "fetched": 1})
+    assert "FLAG openalex: fetched 1 of 4 relevant (25%)" in format_report([record, complete])
+
+
+def test_report_prints_zero_for_a_stage_another_source_reached():
+    report = format_report([_record(a={"relevant": 2, "fetched": 2}, b={"relevant": 2, "needs_manual": 2})])
+    rows = {line.split()[0]: line for line in report.splitlines()}
+    assert "-" not in rows["a"] + rows["b"]
+    assert "0 (0%)" in rows["a"] and "0 (0%)" in rows["b"]
+
+
+def _args(tmp_path, **overrides):
+    values = dict(
+        faculty=[], topic=["cash"], relevance_prompt="savings", relevance_threshold=0.5, batch_size=25,
+        max_results=100, max_examined=300, zotero=False, time_budget_seconds=None,
+        articles_dir=str(tmp_path), mailto="me@example.com",
+    )
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+def test_run_logs_why_it_stopped_early(tmp_path):
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_work(1, "a"), score=0.9)], 0)), \
+         patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]):
+        run(_args(tmp_path, time_budget_seconds=1))
+
+    [record] = load_runs(tmp_path)
+    assert record["stopped_reason"] == "time_budget_exhausted"
+
+
+def test_run_counts_works_the_reference_gate_holds(tmp_path):
+    held = MagicMock(fetch=False, outcome="reference_defect")
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_work(1, "a"), score=0.9)], 0)), \
+         patch(f"{D}.make_client", return_value=MagicMock()), \
+         patch(f"{D}.decide", return_value=held):
+        run(_args(tmp_path, check_references=True))
+
+    [record] = load_runs(tmp_path)
+    assert record["counts"]["openalex"]["identity_held"] == 1
+    assert record["stopped_reason"] is None

@@ -160,6 +160,7 @@ def run(args: argparse.Namespace) -> dict:
                 if not decision.fetch:
                     counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
                     held.append((citation, work.doi))
+                    funnel.count(_source_of(work), "identity_held")
                     continue
                 reference_note = decision.caveat or None
 
@@ -192,6 +193,7 @@ def run(args: argparse.Namespace) -> dict:
     write_needs_manual_worklist(manifest, args.articles_dir)
     if check_references:
         write_reference_check_file(args.articles_dir, held)
+    funnel.stopped_reason = counts["stopped_reason"]
     funnel.write(args.articles_dir)
     return counts
 
