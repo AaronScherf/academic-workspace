@@ -15,6 +15,11 @@ When one fetch command covers several sources, try them all; report each failure
 exit non-zero if any failed. A missing account must not stop public downloads. Never silently overwrite a
 raw file; say it exists and how to refresh it. Document a manual download for each account-required source.
 
+## Agent git rules
+
+Default: the "Git and approvals" section of `AGENTS.md`. Record here any rule specific to this repository (for example,
+that note edits may go straight to `main`).
+
 ## Decision log
 
 Record each substantive decision with date, author, evidence, alternatives considered and affected outputs.

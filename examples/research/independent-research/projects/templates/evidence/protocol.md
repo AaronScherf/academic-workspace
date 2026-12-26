@@ -27,7 +27,7 @@ committed extraction records. It does not mean re-running the search or any paid
   source gets `evidence/extractions/<id>.yaml`, with page or section locators and no bulk quotation.
 - An AI-produced extraction record is the artifact: it is committed, keyed by source content hash, extractor
   and prompt version. Re-extraction is an explicit, cost-warned step. Record AI screening and extraction costs
-  in `compute.yaml`; anything estimated over $1 needs the owner's go-ahead before it runs.
+  in each record's `cost.usd` (spend limits are in `agents.yaml`); anything estimated over $1 needs the owner's go-ahead before it runs.
 - `uv run reprokit evidence-run` combines the records of included sources into `outputs/evidence_aggregate.yaml`
   without any AI call; `--only <ids>` or `--exclude <ids>` shows how the result changes.
 
@@ -36,6 +36,11 @@ committed extraction records. It does not mean re-running the search or any paid
 Never commit PDFs, EPUBs, Word files or full text. Local copies go in the git-ignored `cache/` folder
 (`cache/sources/` for originals, `cache/text/` for transcriptions); `uv run reprokit validate` rejects
 source documents anywhere else.
+
+## Agent git rules
+
+Default: the "Git and approvals" section of `AGENTS.md`. Record here any rule specific to this repository (for example,
+that note edits may go straight to `main`).
 
 ## Decision log
 

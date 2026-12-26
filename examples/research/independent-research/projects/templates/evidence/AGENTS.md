@@ -36,7 +36,7 @@ extract, aggregate, synthesize. Keep code small and documented; extend what exis
 - Every claim in `synthesis.md` cites its source as `[@id]`; cite only sources that are `included` and at
   least `source-verified`. Do not invent sources or identifiers.
 - Extraction records hold short fields in your own words with page or section locators, never bulk quotation.
-- Record the cost of every AI screening or extraction step in `compute.yaml`. Warn and wait for the owner's
+- Record the cost of every AI screening or extraction step in the record's `cost.usd`. Warn and wait for the owner's
   go-ahead before anything estimated over $1.
 - Never send confidential or restricted sources to an external AI service.
 - Mark every result with its verification state (proposed, source-verified, fixture-tested, run on acquired
@@ -48,3 +48,17 @@ extract, aggregate, synthesize. Keep code small and documented; extend what exis
 - **Must exclude:** full text and copyrighted material, confidential-class content, unreleased results.
 - **Must stop** and ask for the owner's review before anything is published, deployed or submitted.
 - Confidentiality class of this project: **public**.
+
+
+## Git and approvals
+
+- Work on a task branch (for example `claude/<task>`), not on `main`, unless `protocol.md` says this repository takes
+  direct commits.
+- Stage explicit paths (`git add <file>`), never `git add -A` or `git add .`. Check `git status` first and leave
+  other people's uncommitted changes alone.
+- Committing on your task branch needs no approval. **Pushing, merging, tagging, publishing, deleting a branch,
+  force-pushing and skipping hooks (`--no-verify`) need the owner's explicit approval in the conversation.** One
+  approval covers the one action it names.
+- A pull request is not required for every change. If the owner approves a small change going straight to `main`,
+  do that. Otherwise open a pull request and wait for CI.
+- `protocol.md` may loosen or tighten these rules under "Agent git rules"; follow it when it says so.

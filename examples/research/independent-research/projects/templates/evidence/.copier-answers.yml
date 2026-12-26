@@ -1,0 +1,12 @@
+# Changes here will be overwritten by Copier. Do not edit by hand; it lets `copier update` bring in newer template versions.
+_commit: v0.5.1
+_src_path: gh:AaronScherf/reprokit
+author: Example Author
+confidentiality: public
+copyright_year: '2026'
+kind: evidence
+project_name: Example Evidence Review
+project_slug: example-evidence-review
+purpose: side_project
+reprokit_requirement: reprokit @ git+https://github.com/AaronScherf/reprokit@v0.5.1
+screening_pipeline: false

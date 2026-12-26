@@ -59,3 +59,17 @@ How to adapt this project for another audience (for example an academic study in
   state of the underlying result; match the new audience's technical level as set in `project.yaml`.
 - **Must stop** and ask for the owner's review before anything is published, deployed or submitted.
 - Confidentiality class of this project: **public**.
+
+
+## Git and approvals
+
+- Work on a task branch (for example `claude/<task>`), not on `main`, unless `protocol.md` says this repository takes
+  direct commits.
+- Stage explicit paths (`git add <file>`), never `git add -A` or `git add .`. Check `git status` first and leave
+  other people's uncommitted changes alone.
+- Committing on your task branch needs no approval. **Pushing, merging, tagging, publishing, deleting a branch,
+  force-pushing and skipping hooks (`--no-verify`) need the owner's explicit approval in the conversation.** One
+  approval covers the one action it names.
+- A pull request is not required for every change. If the owner approves a small change going straight to `main`,
+  do that. Otherwise open a pull request and wait for CI.
+- `protocol.md` may loosen or tighten these rules under "Agent git rules"; follow it when it says so.
