@@ -82,6 +82,7 @@ class Section(_Model):
     short: str | None = None
     summary: str | None = None
     summary_hash: str | None = None
+    part: str | None = Field(default=None, pattern=r"\S")
 
 
 class Node(_Item):
@@ -107,11 +108,17 @@ class Edge(_Item):
     explanation: str = ""
 
 
+class Part(_Model):
+    id: str = Field(pattern=r"\S")
+    label: str = Field(pattern=r"\S")
+
+
 class Vocab(_Model):
     """config/vocab.yaml. A kind is a name, or {name, help} where help explains it on the seed card."""
 
     kinds: list[str]
     topics: list[str]
+    parts: list[Part] | None = Field(default=None, exclude=True)
     kind_help: dict[str, str] = Field(default_factory=dict, exclude=True)
 
     @model_validator(mode="before")

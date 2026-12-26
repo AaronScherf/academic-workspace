@@ -242,8 +242,29 @@
     function ok(list, value) { return !list || list.length === 0 || list.indexOf(value) !== -1; }
     return nodes.filter(function (n) {
       if (q && (n.name + " " + (n.gist || "") + " " + n.id).toLowerCase().indexOf(q) === -1) return false;
-      return ok(f.topics, n.topic) && ok(f.sections, n.section) && ok(f.kinds, n.kind) && ok(f.statuses, n.status);
+      return (!f.part || n.part === f.part) && ok(f.topics, n.topic) && ok(f.sections, n.section) && ok(f.kinds, n.kind) && ok(f.statuses, n.status);
     });
+  }
+
+  function filterGraph(nodes, edges, filters, hiddenEdgeTypes) {
+    var visible = new Set(filterNodes(nodes, filters).map(function (n) { return n.id; }));
+    var outside = new Set(filters.part ? nodes.filter(function (n) { return n.part !== filters.part; })
+      .map(function (n) { return n.id; }) : []);
+    var context = new Set(), visibleEdges = new Set();
+    edges.forEach(function (edge) {
+      if (hiddenEdgeTypes.has(edge.type)) return;
+      var sourceVisible = visible.has(edge.source), targetVisible = visible.has(edge.target);
+      if (sourceVisible && targetVisible) {
+        visibleEdges.add(edge.id);
+      } else if (sourceVisible || targetVisible) {
+        var neighbor = sourceVisible ? edge.target : edge.source;
+        if (outside.has(neighbor)) {
+          context.add(neighbor);
+          visibleEdges.add(edge.id);
+        }
+      }
+    });
+    return { visible: visible, context: context, edges: visibleEdges };
   }
 
   function decisionKey(d) {
@@ -484,7 +505,7 @@
 
   return {
     edgeSentence: edgeSentence, needsPairs: needsPairs, prerequisites: prerequisites,
-    computeLayout: computeLayout, spreadLayout: spreadLayout, splitMath: splitMath, splitFormal: splitFormal, filterNodes: filterNodes,
+    computeLayout: computeLayout, spreadLayout: spreadLayout, splitMath: splitMath, splitFormal: splitFormal, filterNodes: filterNodes, filterGraph: filterGraph,
     decisionKey: decisionKey, recordDecision: recordDecision, buildReview: buildReview,
     normalizeName: normalizeName, slugFromName: slugFromName, similarNames: similarNames,
     similarNodes: similarNodes, checkProposal: checkProposal,

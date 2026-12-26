@@ -42,6 +42,18 @@ def test_section_state_is_restricted():
         Section(id="s1", title="T", order=1, state="done")
 
 
+def test_section_part_is_optional():
+    fields = dict(id="s1", title="T", order=1, state="planned")
+    assert Section(**fields).part is None
+    assert Section(**fields, part="part2").part == "part2"
+
+
+@pytest.mark.parametrize("part", ["", "  ", 2])
+def test_section_part_requires_nonblank_text(part):
+    with pytest.raises(ValidationError, match="part"):
+        Section(id="s1", title="T", order=1, state="planned", part=part)
+
+
 def test_edge_requires_slug_endpoints():
     with pytest.raises(ValidationError):
         Edge(id="x", source="Not Slug", type="is_a", target="b")

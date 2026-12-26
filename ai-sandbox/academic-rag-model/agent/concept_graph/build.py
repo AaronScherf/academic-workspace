@@ -32,11 +32,23 @@ class BuildResult:
 
 def graph_payload(graph: Graph, layouts: list[dict] | None = None) -> dict:
     section_order = {s.id: s.order for s in graph.sections}
-    sections = [s.model_dump(mode="json") for s in sorted(graph.sections, key=lambda s: s.order)]
+    section_parts = {s.id: s.part for s in graph.sections if s.part is not None}
+    sections = [
+        s.model_dump(mode="json", exclude={"part"} if s.part is None else None)
+        for s in sorted(graph.sections, key=lambda s: s.order)
+    ]
+    vocab = graph.vocab.model_dump(mode="json")
+    if section_parts:
+        if graph.vocab.parts is None:
+            vocab["parts"] = [{"id": part, "label": part} for part in sorted(set(section_parts.values()))]
+        else:
+            vocab["parts"] = [part.model_dump(mode="json") for part in graph.vocab.parts]
 
     nodes = []
     for n in sorted(graph.nodes, key=lambda n: (section_order.get(n.section, 0), n.name.lower())):
         d = n.model_dump(mode="json", exclude_none=True)
+        if n.section in section_parts:
+            d["part"] = section_parts[n.section]
         d["hashes"] = {f: field_hash(getattr(n, f)) for f in EDITABLE_NODE_FIELDS}
         nodes.append(d)
 
@@ -50,7 +62,7 @@ def graph_payload(graph: Graph, layouts: list[dict] | None = None) -> dict:
         "sections": sections,
         "nodes": nodes,
         "edges": edges,
-        "vocab": graph.vocab.model_dump(mode="json"),
+        "vocab": vocab,
         "site": graph.site,
     }
     canonical = json.dumps(body, sort_keys=True, ensure_ascii=False)

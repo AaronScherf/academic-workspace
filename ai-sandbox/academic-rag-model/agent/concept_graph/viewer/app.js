@@ -12,6 +12,11 @@
   var nodesById = new Map(G.nodes.map(function (n) { return [n.id, n]; }));
   var edgesById = new Map(G.edges.map(function (e) { return [e.id, e]; }));
   var sectionsById = new Map(G.sections.map(function (s) { return [s.id, s]; }));
+  var parts = (G.vocab && G.vocab.parts) || [];
+  var partLabels = new Map(parts.map(function (p) { return [p.id, p.label]; }));
+  function partLabel(item) { return partLabels.get(item.part) || item.part || ""; }
+  function contextLabel(node) { return partLabel(node) || "No part assigned"; }
+  function sectionLabel(section) { var label = partLabel(section); return label ? " (" + label + ")" : ""; }
   function nameOf(id) { var n = nodesById.get(id); return n ? n.name : id; }
 
   var storage = CG.safeStorage(window);
@@ -52,6 +57,7 @@
   var flash = null; // {kind, id, text}: a "saved" confirmation shown under the review buttons
   var filters = { q: "", topics: [], sections: [], kinds: [], statuses: [] };
   var hiddenEdgeTypes = new Set();
+  var contextNodes = new Set();
 
   // ---- rendering helpers ----------------------------------------------------
   function rich(text, opts) {
@@ -149,7 +155,7 @@
       { selector: "node.planned", style: { opacity: 0.4 } },
       { selector: "node.accepted", style: { "border-color": "#16a34a", "border-width": 4, "border-style": "solid" } },
       { selector: "node.rejected, edge.rejected", style: { opacity: 0.25 } },
-      { selector: "node.faded, edge.faded", style: { opacity: 0.1 } },
+      { selector: "node.part-context, node.faded, edge.faded", style: { opacity: 0.1 } },
       { selector: "node.hidden, edge.hidden", style: { display: "none" } },
       { selector: "node:selected", style: { "border-width": 4, "border-color": "#f59e0b", "border-style": "solid" } },
       { selector: "edge", style: { width: 2, "curve-style": "bezier", "line-color": "data(color)", "target-arrow-color": "data(color)", "target-arrow-shape": "data(arrow)", "arrow-scale": 1.2 } },
@@ -173,15 +179,34 @@
   }
 
   function applyFilters() {
-    var visible = new Set(CG.filterNodes(G.nodes, filters).map(function (n) { return n.id; }));
-    cy.nodes().forEach(function (n) { n.toggleClass("hidden", !n.hasClass("ghost") && !visible.has(n.id())); });
-    cy.edges().forEach(function (e) {
-      var hide = hiddenEdgeTypes.has(e.data("type")) || !visible.has(e.data("source")) || !visible.has(e.data("target"));
-      e.toggleClass("hidden", !e.hasClass("ghost") && hide);
+    var shown = CG.filterGraph(G.nodes, G.edges, filters, hiddenEdgeTypes);
+    var wasContext = selected && contextNodes.has(selected.id);
+    contextNodes = shown.context;
+    cy.batch(function () {
+      cy.nodes().forEach(function (n) {
+        if (n.hasClass("ghost")) return;
+        var id = n.id(), isContext = contextNodes.has(id);
+        n.toggleClass("hidden", !shown.visible.has(id) && !isContext);
+        if (n.hasClass("part-context") !== isContext) {
+          var node = nodesById.get(id);
+          n.toggleClass("part-context", isContext);
+          n.data("label", isContext ? node.name + " (" + contextLabel(node) + ")" : node.name);
+        }
+      });
+      cy.edges().forEach(function (e) {
+        e.toggleClass("hidden", !e.hasClass("ghost") && !shown.edges.has(e.id()));
+      });
     });
-    var still = selectedIds().filter(function (id) { return visible.has(id); });
-    if (still.length !== selectedIds().length) setSelection(still);
-    renderNameList(visible);
+    var ids = selectedIds();
+    var still = ids.filter(function (id) { return shown.visible.has(id) || contextNodes.has(id); });
+    if (still.length !== ids.length) setSelection(still);
+    else if (selected && selected.kind === "node" && wasContext !== contextNodes.has(selected.id)) renderPanel();
+    if (filters.part && selected && selected.kind === "edge" && !shown.edges.has(selected.id)) {
+      selected = null;
+      cy.edges().unselect().removeClass("labelled");
+      renderPanel();
+    }
+    renderNameList(shown.visible);
   }
 
   function applyPrereqMode() {
@@ -229,7 +254,7 @@
       var open = !collapsed.has(s.id) || (filters.q || "").trim() !== "";
       var count = list.filter(function (n) { return sel.has(n.id); }).length;
       html += '<h3><button type="button" class="chev" data-chev="' + esc(s.id) + '" aria-expanded="' + open + '" aria-label="' + (open ? "Collapse " : "Expand ") + esc(s.title) + '">' + (open ? "\u25be" : "\u25b8") + "</button>" +
-        '<button type="button" class="sec-title" data-section-head="' + esc(s.id) + '">' + esc(s.title) + (s.state === "planned" ? " (planned)" : "") + "</button>" +
+        '<button type="button" class="sec-title" data-section-head="' + esc(s.id) + '">' + esc(s.title + sectionLabel(s)) + (s.state === "planned" ? " (planned)" : "") + "</button>" +
         (count ? '<span class="sec-count">' + count + " of " + list.length + " selected</span>" : "") + "</h3>";
       html += '<div class="sec-group' + (open ? "" : " collapsed-group") + '">';
       list.forEach(function (n) {
@@ -238,6 +263,14 @@
       });
       html += "</div>";
     });
+    if (contextNodes.size) {
+      html += '<h3>Other part</h3>' + G.nodes.filter(function (n) { return contextNodes.has(n.id); })
+        .map(function (n) {
+          var label = esc(n.name + " (" + contextLabel(n) + ")");
+          return '<button type="button" class="' + (sel.has(n.id) ? "sel" : "") + '" data-node="' + esc(n.id) +
+            '" aria-label="' + label + ', other part">' + label + "</button>";
+        }).join("");
+    }
     var ae = document.activeElement, key = null;
     if (ae && ae.closest && ae.closest("#name-list")) {
       ["data-node", "data-chev", "data-section-head"].forEach(function (attr) {
@@ -260,6 +293,7 @@
     var b = ev.target.closest("button[data-node]"); if (!b) return;
     var id = b.getAttribute("data-node");
     var mod = ev.ctrlKey || ev.metaKey, shift = ev.shiftKey;
+    if (contextNodes.has(id)) { select("node", id, true); return; }
     if (shift && lastListId) {
       var vis = visibleSet();
       setSelection(CG.rangeIds(CG.listOrder(G.sections, G.nodes), lastListId, id).filter(function (x) { return vis.has(x); }));
@@ -304,6 +338,14 @@
         setSelection(selectedIds().filter(function (id) { return !gone.has(id); }));
       }
     });
+    if (parts.length) {
+      var partSelect = $("#f-part");
+      partSelect.insertAdjacentHTML("beforeend", parts.map(function (part) {
+        return '<option value="' + esc(part.id) + '">' + esc(part.label) + "</option>";
+      }).join(""));
+      partSelect.addEventListener("change", function (ev) { filters.part = ev.target.value; applyFilters(); });
+      $("#part-filter").hidden = false;
+    }
     var kinds = Array.from(new Set(G.nodes.map(function (n) { return n.kind; }))).sort();
     $("#f-kind").insertAdjacentHTML("beforeend", kinds.map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + "</option>"; }).join(""));
     $("#f-kind").addEventListener("change", function (ev) { filters.kinds = ev.target.value ? [ev.target.value] : []; applyFilters(); });
@@ -362,6 +404,7 @@
   }
   function renderGroupPanel(p, ids) {
     var vis = visibleSet();
+    contextNodes.forEach(function (id) { vis.add(id); });
     var groups = CG.groupBySection(G.sections, G.nodes, ids, vis);
     var open = CG.expandedSection(groups, lastAdded.length ? lastAdded : ids, nodesById);
     p.innerHTML = "<h2>" + ids.length + " concepts selected</h2>" +
@@ -369,7 +412,7 @@
       '<button type="button" data-act="add-connection"' + (ids.length > 12 ? " disabled title=\"Select 12 or fewer concepts to propose connections\"" : "") + ">Add connection</button></div>" +
       groups.map(function (g) {
         var s = g.section;
-        var head = esc(s.short || s.title) + ", " + g.ids.length + " of " + g.total + " selected" + (g.filtered ? " (filtered)" : "");
+        var head = esc((s.short || s.title) + sectionLabel(s)) + ", " + g.ids.length + " of " + g.total + " selected" + (g.filtered ? " (filtered)" : "");
         var body = (g.full && s.summary ? '<div class="sec-summary">' + rich(s.summary) + "</div>" : "") +
           '<ul class="chosen">' + g.ids.map(function (id) {
             return '<li><button type="button" data-node="' + esc(id) + '">' + esc(nameOf(id)) + '</button>' +
@@ -392,6 +435,8 @@
     p.innerHTML =
       "<h2>" + esc(n.name) + "</h2>" +
       '<p class="meta">' + esc(n.kind) + " &middot; " + esc(n.topic) + " &middot; " + esc(sec ? sec.title : n.section) +
+      (contextNodes.has(n.id) ? " &middot; " + esc(contextLabel(n)) + " (other part)" :
+        n.part ? " &middot; " + esc(partLabel(n)) : "") +
       ' <span class="badge ' + n.status + '">' + n.status + "</span>" + criticBadge(n) + "</p>" +
       fieldBlock("node", n.id, "gist", "Summary") +
       '<div class="actions"><button type="button" class="' + (prereqMode ? "on" : "") + '" data-act="prereq">Show what this needs</button>' +

@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -15,6 +16,56 @@ def vendor(tmp_path):
     (d / "cytoscape.min.js").write_text("/* cytoscape stub */", encoding="utf-8")
     (d / "katex.min.js").write_text("/* katex stub */", encoding="utf-8")
     return d
+
+
+@pytest.fixture
+def two_part_graph(tmp_path):
+    root = copy_sample(tmp_path)
+    store = GraphStore(root)
+    store.update_section("s01-binary-relations", {"part": "part1"})
+    store.update_section("s02-choice", {"part": "part2"})
+    vocab_path = root / "config" / "vocab.yaml"
+    with vocab_path.open("a", encoding="utf-8") as vocab:
+        vocab.write("parts:\n- {id: part1, label: Foundations}\n- {id: part2, label: Applications}\n")
+    return root
+
+
+def test_tagged_build_inherits_parts_and_warns_about_untagged_sections(two_part_graph, vendor):
+    result = build(two_part_graph, vendor_dir=vendor)
+    data = json.loads(result.graph_json.read_bytes())
+    assert data["vocab"]["parts"] == [
+        {"id": "part1", "label": "Foundations"},
+        {"id": "part2", "label": "Applications"},
+    ]
+    assert [section.get("part") for section in data["sections"]] == ["part1", "part2", None]
+    section_parts = {section["id"]: section.get("part") for section in data["sections"]}
+    assert all(node.get("part") == section_parts[node["section"]] for node in data["nodes"])
+    warnings = [issue for issue in result.warnings if issue.code == "missing-part"]
+    assert len(warnings) == 1
+    assert "s03-demand" in warnings[0].message
+
+
+def test_build_rejects_unknown_part(two_part_graph, vendor):
+    GraphStore(two_part_graph).update_section("s03-demand", {"part": "unknown"})
+    with pytest.raises(BuildError, match=r"\[unknown-part\].*s03-demand.*unknown"):
+        build(two_part_graph, vendor_dir=vendor)
+
+
+def test_build_without_part_vocabulary_uses_part_id_as_label(tmp_path, vendor):
+    root = copy_sample(tmp_path)
+    GraphStore(root).update_section("s03-demand", {"part": "Advanced topics"})
+    result = build(root, vendor_dir=vendor)
+    assert json.loads(result.graph_json.read_bytes())["vocab"]["parts"] == [
+        {"id": "Advanced topics", "label": "Advanced topics"},
+    ]
+
+
+def test_untagged_sample_graph_json_is_byte_stable(tmp_path, vendor):
+    result = build(copy_sample(tmp_path), vendor_dir=vendor)
+    # Captured from main before part support.
+    assert hashlib.sha256(result.graph_json.read_bytes()).hexdigest() == (
+        "ca3a286e014792f8c057866b9e4b46360a6b02100fc9c9e65c2058ef414df5cf"
+    )
 
 
 def test_payload_orders_sections_and_adds_field_hashes(tmp_path):

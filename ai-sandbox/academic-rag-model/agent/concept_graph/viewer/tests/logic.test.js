@@ -3,6 +3,50 @@ const assert = require("node:assert/strict");
 const CG = require("../logic.js");
 
 const names = { a: "Alpha", b: "Beta", t: "Theorem T", c: "Gamma" };
+
+const partNodes = [
+  { id: "a", part: "part1" },
+  { id: "b", part: "part2" },
+  { id: "c", part: "part2" },
+  { id: "d", part: "part2" },
+];
+const partEdges = [
+  { id: "ab", source: "a", target: "b", type: "is_a" },
+  { id: "da", source: "d", target: "a", type: "is_a" },
+  { id: "bd", source: "b", target: "d", type: "uses" },
+  { id: "bc", source: "b", target: "c", type: "uses" },
+];
+
+test("the part filter retains direct context neighbors in either edge direction", () => {
+  const shown = CG.filterGraph(partNodes, partEdges, { part: "part1" }, new Set());
+  assert.deepEqual(shown.visible, new Set(["a"]));
+  assert.deepEqual(shown.context, new Set(["b", "d"]));
+  assert(shown.edges.has("ab"));
+  assert(shown.edges.has("da"));
+});
+
+test("a node without a visible neighbor stays hidden, even if connected to context", () => {
+  const shown = CG.filterGraph(partNodes, partEdges, { part: "part1" }, new Set());
+  assert(!shown.context.has("c"));
+  assert(!shown.edges.has("bc"));
+});
+
+test("an edge between two out-of-part nodes stays hidden even when both are context", () => {
+  const shown = CG.filterGraph(partNodes, partEdges, { part: "part1" }, new Set());
+  assert(shown.context.has("b") && shown.context.has("d"));
+  assert(!shown.edges.has("bd"));
+});
+
+test("All restores the ordinary graph and edge type filters still apply", () => {
+  const all = CG.filterGraph(partNodes, partEdges, {}, new Set());
+  assert.deepEqual(all.visible, new Set(["a", "b", "c", "d"]));
+  assert.deepEqual(all.context, new Set());
+  assert.deepEqual(all.edges, new Set(["ab", "da", "bd", "bc"]));
+  const shown = CG.filterGraph(partNodes, partEdges, { part: "part2" }, new Set(["is_a"]));
+  assert.deepEqual(shown.visible, new Set(["b", "c", "d"]));
+  assert.deepEqual(shown.context, new Set());
+  assert.deepEqual(shown.edges, new Set(["bd", "bc"]));
+});
 const nameOf = (id) => names[id] || id;
 
 test("edgeSentence reads naturally for each type and includes condition and via", () => {

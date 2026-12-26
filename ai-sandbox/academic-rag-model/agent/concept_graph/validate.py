@@ -55,6 +55,16 @@ def validate(graph: Graph) -> list[Issue]:
         if count > 1:
             err("dup-id", f"section id {dup!r} appears {count} times", dup)
 
+    tagged = {s.id: s.part for s in graph.sections if s.part is not None}
+    if graph.vocab.parts is not None:
+        allowed = {part.id for part in graph.vocab.parts}
+        for section_id, part in tagged.items():
+            if part not in allowed:
+                err("unknown-part", f"section {section_id!r} names part {part!r} which is not in config/vocab.yaml", section_id)
+    untagged = sorted(sections.keys() - tagged.keys())
+    if tagged and untagged:
+        warn("missing-part", f"sections without a part: {', '.join(untagged)}", untagged[0])
+
     for n in graph.nodes:
         if n.section not in sections:
             err("unknown-section", f"node {n.id!r} names unknown section {n.section!r}", n.id)
