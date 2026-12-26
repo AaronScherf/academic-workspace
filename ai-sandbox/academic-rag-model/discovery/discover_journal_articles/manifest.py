@@ -7,6 +7,7 @@ run is only ever fetched once.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -163,6 +164,21 @@ def find_existing(manifest: dict, key: str, issuer: str | None = None, doc_id: s
     `identifiers`, `aliases` or `url` (DOIs ignoring case), or the (issuer, issuer_doc_id) pair, so one report
     reached by two URLs is one entry."""
     return find_by_ids(manifest, [key], issuer, doc_id)
+
+
+def free_key(manifest: dict, key: str, issuer: str | None = None, doc_id: str | None = None) -> str:
+    """A key for a new entry that overwrites nothing. Call it only after a lookup found no match: a taken key then
+    belongs to another document (two on one landing page). The result is the same on every run."""
+    if key not in manifest:
+        return key
+    pair = _doc_id_pair(issuer, doc_id)
+    if pair and ":".join(pair) not in manifest:
+        return ":".join(pair)
+    suffix = hashlib.sha1(":".join(pair or ()).encode("utf-8")).hexdigest()[:8]
+    new_key, n = f"{key}#{suffix}", 2
+    while new_key in manifest:
+        new_key, n = f"{key}#{suffix}-{n}", n + 1
+    return new_key
 
 
 def add_alias(manifest: dict, existing_key: str, alias: str) -> None:

@@ -17,6 +17,7 @@ from discovery.discover_journal_articles.manifest import (
     canonical_url,
     entry_identifiers,
     find_by_ids,
+    free_key,
     identifiers_of,
     record_outcome,
 )
@@ -102,7 +103,7 @@ def record_relevant(
             manifest[existing]["reference_check_note"] = reference_check_note
         return existing
 
-    key = key_for(candidate)
+    key = free_key(manifest, key_for(candidate), candidate.issuer, candidate.issuer_doc_id)
     link = doi_url(candidate) or (canonical_url(candidate.urls[0]) if candidate.urls else None)
     optional = {"doi_url": link, "kind": candidate.kind, "issuer": candidate.issuer,
                 "issuer_doc_id": candidate.issuer_doc_id, "reference_check_note": reference_check_note}

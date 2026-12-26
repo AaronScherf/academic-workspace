@@ -7,6 +7,7 @@ from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.manifest import (
     canonical_url,
     find_existing,
+    free_key,
     is_seen,
     load_manifest,
     manifest_key,
@@ -38,6 +39,18 @@ class TestIdentifierMatching(unittest.TestCase):
                  _work(doi="10.1/fresh", openalex_id="W3")]
         self.assertEqual(len(list(skip_already_seen(works, manifest, counts))), 1)
         self.assertEqual(counts["already_seen"], 2)
+
+
+class TestFreeKey(unittest.TestCase):
+    def test_never_returns_a_taken_key(self):
+        url = "https://e.org/p"
+        self.assertEqual(free_key({}, url, "WB", "2"), url)
+        self.assertEqual(free_key({url: {}}, url, "WB", "2"), "wb:2")
+        for manifest, issuer in (({url: {}}, None), ({url: {}, "wb:2": {}}, "WB")):
+            key = free_key(manifest, url, issuer, "2")
+            self.assertNotIn(key, manifest)
+            self.assertTrue(key.startswith(url + "#"), key)
+            self.assertEqual(key, free_key(manifest, url, issuer, "2"))
 
 
 class TestCanonicalUrl(unittest.TestCase):

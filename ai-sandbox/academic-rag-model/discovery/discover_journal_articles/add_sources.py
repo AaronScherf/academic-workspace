@@ -30,6 +30,7 @@ from discovery.discover_journal_articles.manifest import (
     add_alias,
     canonical_url,
     find_by_ids,
+    free_key,
     load_manifest,
     load_project_folders,
     manifest_path,
@@ -87,6 +88,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
             metadata["projects"] = [project]
             if folder_name:
                 project_dirs.add(folder_name)
+        key = free_key(manifest, key, item.get("issuer"), item.get("issuer_doc_id"))
         record_outcome(manifest, key, "needs_manual", folder=folder_name, metadata=metadata)
         results.append({"title": title, "key": key, "outcome": "needs_manual", "reason": ""})
     save_manifest(manifest_file, manifest)

@@ -44,6 +44,19 @@ class TestSharedLandingPage(unittest.TestCase):
         self.assertEqual([r["outcome"] for r in results], ["needs_manual", "needs_manual"])
 
 
+    def test_two_document_numbers_on_one_page_stay_two_entries_across_reruns(self):
+        items = [{"title": f"Report {n}", "url": "https://issuer.org/publications", "issuer": "WB", "issuer_doc_id": n}
+                 for n in ("1", "2")]
+        with tempfile.TemporaryDirectory() as tmp:
+            first = add_sources(items, tmp)
+            second = add_sources(items, tmp)
+            manifest = load_manifest(manifest_path(tmp))
+        self.assertEqual(sorted(e["issuer_doc_id"] for e in manifest.values()), ["1", "2"])
+        self.assertEqual([r["outcome"] for r in second], ["already_seen", "already_seen"])
+        self.assertEqual([r["key"] for r in second], [r["key"] for r in first])
+        self.assertEqual([r["key"] for r in first], ["https://issuer.org/publications", "wb:2"])
+
+
 class TestMixedList(unittest.TestCase):
     def _manifest_with_journal_and_openalex(self, tmp):
         manifest = load_manifest(manifest_path(tmp))
