@@ -13,6 +13,13 @@ A = "discovery.discover_journal_articles.acquire"
 PDF = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
 
 
+@pytest.fixture(autouse=True)
+def _public_dns():
+    with patch("discovery.discover_journal_articles.access.socket.getaddrinfo",
+               return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]):
+        yield
+
+
 def _paper(n=1, **fields):
     return Candidate(**{"title": f"Paper {n}", "authors": ["Ada Smith"], "year": 2020, "doi": f"10.1/{n}",
                         "source": "openalex", "concepts": ["Economics"], **fields})
@@ -148,3 +155,49 @@ def test_acquire_stops_at_the_deadline_and_leaves_the_rest_relevant(tmp_path):
         counts, _ = _acquire(tmp_path, manifest, deadline=50.0)
     assert counts["stopped_reason"] == "time_budget_exhausted"
     assert (manifest[first]["status"], manifest[second]["status"]) == ("fetched", "relevant")
+
+
+def test_imported_urls_that_are_not_public_are_never_requested(tmp_path):
+    manifest = {}
+    key = record_relevant(manifest, _report(oa_url="file:///etc/passwd",
+                                            urls=["http://localhost/a.pdf", "http://10.0.0.5/b.pdf"]),
+                          0.8, "abstract")
+    counts, access = _acquire(tmp_path, manifest)
+    assert access.call_count == 0 and counts["skipped_no_url"] == 1
+    assert (manifest[key]["status"], manifest[key]["failure_reason"]) == ("needs_manual", "no_file_offered")
+
+
+def test_the_first_public_listing_url_is_tried_as_untrusted(tmp_path):
+    manifest = {}
+    record_relevant(manifest, _report(oa_url="http://127.0.0.1/a.pdf",
+                                      urls=["file:///b.pdf", "https://example.org/c.pdf"]), 0.8, "abstract")
+    _, access = _acquire(tmp_path, manifest)
+    assert access.call_args.args[0].oa_url == "https://example.org/c.pdf"
+    assert access.call_args.kwargs["untrusted_urls"] is True
+
+
+def test_openalex_candidates_are_fetched_as_before(tmp_path):
+    manifest = {}
+    record_relevant(manifest, _paper(oa_url="http://10.0.0.5/a.pdf"), 0.8, "abstract")
+    _, access = _acquire(tmp_path, manifest)
+    assert access.call_args.args[0].oa_url == "http://10.0.0.5/a.pdf"
+    assert access.call_args.kwargs["untrusted_urls"] is False
+
+
+def test_an_unclassified_failure_records_no_reason(tmp_path):
+    manifest = {}
+    key = record_relevant(manifest, _paper(), 0.8, "abstract")
+    _acquire(tmp_path, manifest, result=AccessResult(status="needs_manual"))
+    assert manifest[key]["status"] == "needs_manual" and "failure_reason" not in manifest[key]
+
+
+@pytest.mark.parametrize("papers", [1, 2])
+def test_a_deadline_inside_one_papers_url_chain_leaves_it_relevant(tmp_path, papers):
+    manifest = {}
+    keys = [record_relevant(manifest, _paper(n), 0.8, "abstract") for n in range(1, papers + 1)]
+
+    counts, access = _acquire(tmp_path, manifest, result=AccessResult(status="needs_manual", cut_off=True))
+
+    assert access.call_count == 1 and counts["stopped_reason"] == "time_budget_exhausted"
+    assert (counts["fetched"], counts["needs_manual"]) == (0, 0)
+    assert [manifest[k]["status"] for k in keys] == ["relevant"] * papers

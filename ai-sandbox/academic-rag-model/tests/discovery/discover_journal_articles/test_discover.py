@@ -656,3 +656,17 @@ def test_a_time_budget_stop_leaves_unattempted_papers_recorded_as_relevant(tmp_p
 def test_a_repeat_of_one_doi_in_a_run_is_fetched_once(tmp_path):
     counts, access = _run_checked(tmp_path, [_real_work(1, "10.1234/a"), _real_work(2, "10.1234/a")])
     assert access.call_count == 1 and counts["fetched"] == 1
+
+
+def test_fetched_papers_stay_recorded_when_acquire_raises(tmp_path):
+    works = [_work(1), _work(2, doi="10.1/def")]
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=w, score=0.9) for w in works], 2)), \
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text",
+               side_effect=[AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access"),
+                            RuntimeError("boom")]):
+        with pytest.raises(RuntimeError):
+            run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    manifest = load_manifest(manifest_path(tmp_path))
+    assert [manifest[k]["status"] for k in ("10.1/abc", "10.1/def")] == ["fetched", "relevant"]

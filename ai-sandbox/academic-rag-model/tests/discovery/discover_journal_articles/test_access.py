@@ -321,6 +321,7 @@ class TestResolveFullText(unittest.TestCase):
         )
 
         self.assertEqual(result.status, "needs_manual")
+        self.assertTrue(result.cut_off)
         mock_fetch.assert_not_called()
 
 
@@ -411,17 +412,37 @@ class TestFailureReason(unittest.TestCase):
             return resolve_full_text(_work(**{"doi": None, **work_fields}), "me@example.com").reason
 
     @staticmethod
-    def _error(status):
+    def _error(status, **kwargs):
         from discovery.discover_journal_articles.http_utils import FetchError
-        return FetchError("failed", status_code=status)
+        return FetchError("failed", status_code=status, **kwargs)
 
     def test_refused_download_is_a_paywall(self):
         for status in (401, 402, 403):
             self.assertEqual(self._reason(self._error(status), oa_url="https://x.com/p.pdf"), "paywall", status)
 
     def test_missing_or_unreachable_is_link_dead(self):
-        for status in (404, 410, None):
+        for status in (404, 410):
             self.assertEqual(self._reason(self._error(status), oa_url="https://x.com/p.pdf"), "link_dead", status)
+        unreachable = self._error(None, connection_failed=True)
+        self.assertEqual(self._reason(unreachable, oa_url="https://x.com/p.pdf"), "link_dead")
+
+    def test_a_transient_or_unclassified_failure_has_no_reason(self):
+        for status in (400, 429, 500, 503, None):  # None without connection_failed: a timeout
+            self.assertIsNone(self._reason(self._error(status), oa_url="https://x.com/p.pdf"), status)
+
+    def test_a_transient_failure_beats_every_reason_but_paywall(self):
+        for other, expected in ((404, None), (403, "paywall")):
+            reason = self._reason(self._error(503), self._error(other), oa_url="https://x.com/p.pdf",
+                                  arxiv_id="2401.1")
+            self.assertEqual(reason, expected, other)
+        self.assertIsNone(self._reason(self._error(429), _html_response(), oa_url="https://x.com/p",
+                                       arxiv_id="2401.1"))
+
+    def test_a_lookup_that_could_not_be_made_is_not_no_open_access_copy(self):
+        no_s2 = MagicMock(status_code=200)
+        no_s2.json.return_value = {"openAccessPdf": None}
+        self.assertIsNone(self._reason(self._error(429), no_s2, doi="10.1/abc"))
+        self.assertEqual(self._reason(self._error(404), no_s2, doi="10.1/abc"), "no_open_access_copy")
 
     def test_a_page_that_is_not_a_pdf_offers_no_file(self):
         self.assertEqual(self._reason(_html_response(), oa_url="https://x.com/p"), "no_file_offered")
@@ -435,6 +456,61 @@ class TestFailureReason(unittest.TestCase):
 
     def test_a_fetched_result_has_no_reason(self):
         self.assertIsNone(self._reason(_pdf_response(), oa_url="https://x.com/p.pdf"))
+
+
+def _redirect(location):
+    return MagicMock(status_code=302, headers={"Location": location}, content=b"")
+
+
+@patch("discovery.discover_journal_articles.access.socket.getaddrinfo",
+       return_value=[(2, 1, 6, "", ("93.184.216.34", 0))])
+@patch("discovery.discover_journal_articles.access.fetch_with_retries")
+class TestUntrustedUrls(unittest.TestCase):
+    def _resolve(self, url, **kwargs):
+        return resolve_full_text(_work(doi=None, oa_url=url), "me@example.com", untrusted_urls=True, **kwargs)
+
+    def test_non_public_urls_are_never_requested(self, mock_fetch, mock_dns):
+        for url in ("file:///etc/passwd", "http://10.0.0.5/p.pdf", "http://localhost/p.pdf", "http://100.64.0.1/p.pdf",
+                    "http://[::1]/p.pdf", "http://127.0.0.1\\@example.org/p.pdf", "http://[bad/p.pdf"):
+            self.assertEqual(self._resolve(url).status, "needs_manual", url)
+        mock_fetch.assert_not_called()
+
+    def test_a_redirect_to_a_private_address_is_not_followed(self, mock_fetch, mock_dns):
+        mock_fetch.side_effect = [_redirect("http://127.0.0.1/p.pdf")]
+        result = self._resolve("https://ok.example.org/p.pdf")
+        self.assertEqual((result.status, result.reason), ("needs_manual", None))
+        self.assertEqual(mock_fetch.call_count, 1)
+        self.assertFalse(mock_fetch.call_args.kwargs["allow_redirects"])
+
+    def test_a_public_redirect_is_followed(self, mock_fetch, mock_dns):
+        mock_fetch.side_effect = [_redirect("/q.pdf"), _pdf_response()]
+        self.assertEqual(self._resolve("https://ok.example.org/p.pdf").status, "fetched")
+        self.assertEqual(mock_fetch.call_args_list[1].args[1], "https://ok.example.org/q.pdf")
+
+    def test_redirects_are_bounded(self, mock_fetch, mock_dns):
+        mock_fetch.return_value = _redirect("https://ok.example.org/loop")
+        self.assertEqual(self._resolve("https://ok.example.org/p.pdf").status, "needs_manual")
+        self.assertEqual(mock_fetch.call_count, 4)
+
+    def test_the_landing_page_follow_up_is_checked_too(self, mock_fetch, mock_dns):
+        page = MagicMock(status_code=200, headers={"Content-Type": "text/html"}, url="https://a.org/x",
+                         text='<meta name="citation_pdf_url" content="http://127.0.0.1/p.pdf">', content=b"")
+        mock_fetch.side_effect = [page]
+        self.assertEqual(self._resolve("https://a.org/x").status, "needs_manual")
+        self.assertEqual(mock_fetch.call_count, 1)
+        self.assertFalse(mock_fetch.call_args.kwargs["allow_redirects"])
+
+
+class TestFetchErrorKind(unittest.TestCase):
+    def test_only_a_non_timeout_connection_failure_is_marked(self):
+        import requests
+        from discovery.discover_journal_articles.http_utils import FetchError, fetch_with_retries
+        for error, expected in ((requests.ConnectionError(), True), (requests.ConnectTimeout(), False),
+                                (requests.ReadTimeout(), False), (requests.TooManyRedirects(), False)):
+            with patch("discovery.discover_journal_articles.http_utils.requests.request", side_effect=error):
+                with self.assertRaises(FetchError) as caught:
+                    fetch_with_retries("GET", "https://x.com", retries=1)
+            self.assertEqual(caught.exception.connection_failed, expected, type(error).__name__)
 
 
 if __name__ == "__main__":

@@ -16,11 +16,13 @@ import requests
 
 
 class FetchError(RuntimeError):
-    """Raised when an HTTP request fails after exhausting all retries. status_code is None when no response came."""
+    """Raised when an HTTP request fails after exhausting all retries. status_code is None when no response came;
+    connection_failed then says whether the host could not be reached (a timeout does not count)."""
 
-    def __init__(self, message: str, status_code: int | None = None):
+    def __init__(self, message: str, status_code: int | None = None, connection_failed: bool = False):
         super().__init__(message)
         self.status_code = status_code
+        self.connection_failed = connection_failed
 
 
 def _parse_retry_after(value: str | None) -> float | None:
@@ -86,7 +88,11 @@ def fetch_with_retries(
             f"{method} {url} failed with status {last_response.status_code} after {retries} attempts",
             status_code=last_response.status_code,
         )
-    raise FetchError(f"{method} {url} failed after {retries} attempts: {last_error}")
+    raise FetchError(
+        f"{method} {url} failed after {retries} attempts: {last_error}",
+        connection_failed=isinstance(last_error, requests.ConnectionError)
+        and not isinstance(last_error, requests.Timeout),
+    )
 
 
 def is_pdf_response(response: requests.Response) -> bool:

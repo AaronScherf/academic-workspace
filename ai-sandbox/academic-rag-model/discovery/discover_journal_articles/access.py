@@ -59,37 +59,50 @@ class AccessResult:
     content: bytes | None = None
     tier: str | None = None
     # Why nothing was fetched: "paywall", "no_file_offered", "link_dead" or "no_open_access_copy". None when a file
-    # was fetched, or when the deadline stopped the chain before any download.
+    # was fetched, or when a failure was transient or unclassified, so that nothing lasting can be claimed.
     reason: str | None = None
-
-
-# The most telling first: one reason is reported for a whole chain of attempted URLs.
-_REASON_ORDER = ("paywall", "no_file_offered", "link_dead")
+    cut_off: bool = False  # the deadline stopped the chain with URLs still untried
 
 
 def _error_reason(error: FetchError) -> str:
     if error.status_code in (401, 402, 403):
         return "paywall"
-    if error.status_code in (None, 404, 410):
+    if error.status_code in (404, 410) or (error.status_code is None and error.connection_failed):
         return "link_dead"
-    return "no_file_offered"
+    return "unknown"
 
 
-def try_unpaywall(doi: str | None, mailto: str) -> str | None:
+def _chain_reason(failures: list[str]) -> str | None:
+    """One reason for a whole chain of attempts."""
+    if "paywall" in failures:
+        return "paywall"
+    if "unknown" in failures:
+        return None
+    return next((r for r in ("no_file_offered", "link_dead") if r in failures), "no_open_access_copy")
+
+
+def _note_lookup_failure(error: FetchError, failures: list[str] | None) -> None:
+    """A provider that answered 404 has no record; any other failure means the question was not answered."""
+    if failures is not None and error.status_code != 404:
+        failures.append("unknown")
+
+
+def try_unpaywall(doi: str | None, mailto: str, failures: list[str] | None = None) -> str | None:
     if not doi:
         return None
     try:
         response = fetch_with_retries("GET", f"{_UNPAYWALL_BASE}/{doi}", params={"email": mailto})
-    except FetchError:
+    except FetchError as err:
         # A DOI Unpaywall doesn't recognize returns 404 -- a permanent,
         # non-retryable failure, not a bug -- just no OA record for it.
+        _note_lookup_failure(err, failures)
         return None
     if response.status_code != 200:
         return None
     return (response.json().get("best_oa_location") or {}).get("url_for_pdf")
 
 
-def try_semantic_scholar(doi: str | None) -> str | None:
+def try_semantic_scholar(doi: str | None, failures: list[str] | None = None) -> str | None:
     """A second, independent free OA-discovery source alongside
     Unpaywall -- real API, not scraping, no bot-detection risk. Added
     2026-09-02 since Unpaywall's own OA-repository coverage is
@@ -101,14 +114,15 @@ def try_semantic_scholar(doi: str | None) -> str | None:
         response = fetch_with_retries(
             "GET", f"{_SEMANTIC_SCHOLAR_BASE}/DOI:{doi}", params={"fields": "openAccessPdf"},
         )
-    except FetchError:
+    except FetchError as err:
+        _note_lookup_failure(err, failures)
         return None
     if response.status_code != 200:
         return None
     return (response.json().get("openAccessPdf") or {}).get("url")
 
 
-def try_core(doi: str | None, api_key: str | None) -> str | None:
+def try_core(doi: str | None, api_key: str | None, failures: list[str] | None = None) -> str | None:
     """A third, independent free OA-discovery source alongside Unpaywall
     and Semantic Scholar. Requires a free API key (CORE_API_KEY,
     registered at core.ac.uk/services/api) -- skipped entirely when unset. Returns the first
@@ -120,7 +134,8 @@ def try_core(doi: str | None, api_key: str | None) -> str | None:
         response = fetch_with_retries(
             "GET", _CORE_BASE, params={"q": f'doi:"{doi}"'}, headers={"Authorization": f"Bearer {api_key}"},
         )
-    except FetchError:
+    except FetchError as err:
+        _note_lookup_failure(err, failures)
         return None
     if response.status_code != 200:
         return None
@@ -168,16 +183,21 @@ _MAX_FOLLOW_REDIRECTS = 3
 def _address_is_public(address) -> bool:
     return not (
         address.is_private or address.is_loopback or address.is_link_local or address.is_reserved
-        or address.is_multicast or address.is_unspecified
+        or address.is_multicast or address.is_unspecified or not address.is_global
     )
 
 
 def _is_public_http_url(url: str) -> bool:
-    """True only for an http(s) URL whose host is not localhost and whose every resolved address is public. The
-    link comes from page content, so it is untrusted. A DNS answer can change between this check and the connect
+    """True only for an http(s) URL whose host is not localhost and whose every resolved address is public. For
+    links from page content or imported lists, which are untrusted. A DNS answer can change between this check and the connect
     (rebinding); closing that needs pinning the connection to the validated address, which this does not do."""
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().rstrip(".")
+    if "\\" in url:  # urlparse and the HTTP client disagree about which host a backslash leaves
+        return False
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
     if parsed.scheme not in ("http", "https") or not host or host == "localhost" or host.endswith(".localhost"):
         return False
     try:
@@ -186,7 +206,7 @@ def _is_public_http_url(url: str) -> bool:
         pass  # a hostname: resolve it
     try:
         infos = socket.getaddrinfo(host, None)
-    except OSError:
+    except (OSError, ValueError):
         return False
     try:
         return bool(infos) and all(_address_is_public(ipaddress.ip_address(info[4][0])) for info in infos)
@@ -194,9 +214,10 @@ def _is_public_http_url(url: str) -> bool:
         return False
 
 
-def _fetch_followup_pdf(url: str, failures: list[str]) -> bytes | None:
-    """Fetches a page-advertised PDF link without credentials, following at most _MAX_FOLLOW_REDIRECTS redirects
-    by hand so every Location is re-validated (requests would otherwise follow them unchecked)."""
+def _get_checked(url: str, failures: list[str]):
+    """GET an untrusted URL without credentials, following at most _MAX_FOLLOW_REDIRECTS redirects by hand so the
+    URL and every Location are validated (requests would otherwise follow them unchecked). The final response, or
+    None with why appended to `failures`."""
     for _ in range(_MAX_FOLLOW_REDIRECTS + 1):
         if not _is_public_http_url(url):
             break
@@ -204,35 +225,58 @@ def _fetch_followup_pdf(url: str, failures: list[str]) -> bytes | None:
             response = fetch_with_retries(
                 "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30, allow_redirects=False,
             )
+            location = response.headers.get("Location")
+            if response.status_code not in (301, 302, 303, 307, 308) or not location:
+                return response
+            url = urljoin(url, location)
         except FetchError as err:
             failures.append(_error_reason(err))
             return None
-        location = response.headers.get("Location")
-        if response.status_code in (301, 302, 303, 307, 308) and location:
-            url = urljoin(url, location)
-            continue
-        if response.status_code == 200 and is_pdf_response(response) and is_valid_pdf_bytes(response.content):
-            return response.content
-        break
-    failures.append("no_file_offered")
+        except ValueError:  # a Location that is not a URL
+            break
+    failures.append("unknown")
     return None
 
 
-def _download(url: str, failures: list[str] | None = None, _follow_landing: bool = True) -> bytes | None:
-    """The PDF at url, or None with why appended to `failures`."""
-    failures = [] if failures is None else failures
-    try:
-        response = fetch_with_retries(
-            "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30,
-        )
-    except FetchError as err:
-        # Confirmed live 2026-09-02: a real "open access" URL (aeaweb.org)
-        # returned a permanent 403 -- fetch_with_retries() raises rather
-        # than returning a response for a non-retryable status. This tier
-        # simply didn't work for this paper; the caller falls through to
-        # the next tier / needs_manual, exactly like a non-PDF response.
-        failures.append(_error_reason(err))
+def _pdf_content(response, failures: list[str]) -> bytes | None:
+    if response.status_code != 200:
+        failures.append("unknown")
         return None
+    if not is_pdf_response(response) or not is_valid_pdf_bytes(response.content):
+        failures.append("no_file_offered")
+        return None
+    return response.content
+
+
+def _fetch_followup_pdf(url: str, failures: list[str]) -> bytes | None:
+    """Fetches a page-advertised PDF link; it comes from page content, so it is always checked."""
+    response = _get_checked(url, failures)
+    return None if response is None else _pdf_content(response, failures)
+
+
+def _download(
+    url: str, failures: list[str] | None = None, untrusted: bool = False, _follow_landing: bool = True,
+) -> bytes | None:
+    """The PDF at url, or None with why appended to `failures`. An `untrusted` url, and each redirect from it, must
+    be a public address."""
+    failures = [] if failures is None else failures
+    if untrusted:
+        response = _get_checked(url, failures)
+        if response is None:
+            return None
+    else:
+        try:
+            response = fetch_with_retries(
+                "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30,
+            )
+        except FetchError as err:
+            # Confirmed live 2026-09-02: a real "open access" URL (aeaweb.org)
+            # returned a permanent 403 -- fetch_with_retries() raises rather
+            # than returning a response for a non-retryable status. This tier
+            # simply didn't work for this paper; the caller falls through to
+            # the next tier / needs_manual, exactly like a non-PDF response.
+            failures.append(_error_reason(err))
+            return None
     if response.status_code == 200 and not is_pdf_response(response) and _follow_landing:
         # A landing page, not a PDF: follow its advertised PDF link once, without credentials. Bot-blocking publishers still fail here and fall through to the
         # next tier / needs_manual exactly as before.
@@ -241,13 +285,10 @@ def _download(url: str, failures: list[str] | None = None, _follow_landing: bool
             return _fetch_followup_pdf(pdf_url, failures)
         failures.append("no_file_offered")
         return None
-    if response.status_code != 200 or not is_pdf_response(response) or not is_valid_pdf_bytes(response.content):
-        failures.append("no_file_offered")
-        return None
-    return response.content
+    return _pdf_content(response, failures)
 
 
-def _oa_candidates(work: Work, mailto: str, core_api_key: str | None):
+def _oa_candidates(work: Work, mailto: str, core_api_key: str | None, failures: list[str]):
     """Lazily yields (tier_name, url) pairs in provider-preference order.
     Each try_*() call only runs once the generator is advanced past the
     previous yield -- a successful early tier never queries a later one,
@@ -257,39 +298,41 @@ def _oa_candidates(work: Work, mailto: str, core_api_key: str | None):
     core finding)."""
     if work.oa_url:
         yield "open_access", work.oa_url
-    url = try_unpaywall(work.doi, mailto)
+    url = try_unpaywall(work.doi, mailto, failures)
     if url:
         yield "unpaywall", url
-    url = try_semantic_scholar(work.doi)
+    url = try_semantic_scholar(work.doi, failures)
     if url:
         yield "semantic_scholar", url
-    url = try_core(work.doi, core_api_key)
+    url = try_core(work.doi, core_api_key, failures)
     if url:
         yield "core", url
 
 
 def resolve_full_text(
     work: Work | Candidate, mailto: str, core_api_key: str | None = None, deadline: float | None = None,
+    untrusted_urls: bool = False,
 ) -> AccessResult:
     """deadline, when given, is a time.monotonic() timestamp checked
     before each individual download attempt -- A.5's per-run budget was
     previously only checked between papers in discover.py's own loop, so
     one paper's full OA+arXiv chain under sustained 429s could
-    still run well past the budget before the next check."""
+    still run well past the budget before the next check. `untrusted_urls` is
+    for URLs from imported files and lists: see _download."""
     def _deadline_exhausted() -> bool:
         return deadline is not None and time.monotonic() >= deadline
 
     seen_urls: set[str] = set()
     failures: list[str] = []
     cut_off = False
-    for tier, url in _oa_candidates(work, mailto, core_api_key):
+    for tier, url in _oa_candidates(work, mailto, core_api_key, failures):
         if url in seen_urls:
             continue
         seen_urls.add(url)
         if _deadline_exhausted():
             cut_off = True
             break
-        content = _download(url, failures)
+        content = _download(url, failures, untrusted_urls)
         if content:
             return AccessResult(status="fetched", content=content, tier=tier)
 
@@ -298,11 +341,10 @@ def resolve_full_text(
         if _deadline_exhausted():
             cut_off = True
         else:
-            content = _download(arxiv_url, failures)
+            content = _download(arxiv_url, failures, untrusted_urls)
             if content:
                 return AccessResult(status="fetched", content=content, tier="arxiv")
 
-    reason = next((r for r in _REASON_ORDER if r in failures), None)
-    if reason is None and not cut_off:
-        reason = "no_open_access_copy"
-    return AccessResult(status="needs_manual", reason=reason)
+    if cut_off:
+        return AccessResult(status="needs_manual", cut_off=True)
+    return AccessResult(status="needs_manual", reason=_chain_reason(failures))

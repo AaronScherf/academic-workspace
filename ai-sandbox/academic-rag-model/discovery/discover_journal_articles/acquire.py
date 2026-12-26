@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from discovery.discover_journal_articles.access import resolve_full_text
+from discovery.discover_journal_articles.access import _is_public_http_url, resolve_full_text
 from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import doi_url
@@ -26,7 +26,7 @@ def acquire(
     deadline: float | None = None, funnel: Funnel | None = None, zotero=None,
 ) -> dict:
     """Takes every "relevant" entry, or those among `keys`. `deadline` is a time.monotonic() timestamp checked
-    before each entry; entries not reached stay "relevant". `zotero`, when given, is called with
+    before each entry and before each download; an entry not reached, or not tried in full, stays "relevant". `zotero`, when given, is called with
     (candidate, pdf_path, folder_name) after a fetch. `skipped_no_url` counts the needs_manual entries that had
     nothing to try."""
     counts = {"fetched": 0, "needs_manual": 0, "skipped_no_url": 0, "fetched_paths": [], "stopped_reason": None}
@@ -53,17 +53,25 @@ def acquire(
             **({"reference_check_note": note} if note else {}),
         }
 
+        # URLs from anywhere but OpenAlex (imported files and lists) may not reach a non-public address.
+        untrusted = candidate.source != "openalex"
+        url = candidate.oa_url
+        if untrusted and url and not _is_public_http_url(url):
+            url = None
         # A report with no DOI is often known only by where it was listed.
-        target = candidate
-        if not candidate.doi and not candidate.oa_url and candidate.urls:
-            target = replace(candidate, oa_url=candidate.urls[0])
+        if not url and not candidate.doi:
+            url = next((u for u in candidate.urls if not untrusted or _is_public_http_url(u)), None)
+        target = replace(candidate, oa_url=url)
 
         if not (target.doi or target.oa_url or target.arxiv_id):
             result = None
             counts["skipped_no_url"] += 1
         else:
             count(candidate, "fetch_attempted")
-            result = resolve_full_text(target, mailto, core_api_key, deadline=deadline)
+            result = resolve_full_text(target, mailto, core_api_key, deadline=deadline, untrusted_urls=untrusted)
+            if result.cut_off:  # not every URL was tried, so the entry stays "relevant"
+                counts["stopped_reason"] = "time_budget_exhausted"
+                break
 
         if entry.get("folder"):
             folder = Path(articles_dir) / entry["folder"]

@@ -156,8 +156,11 @@ def run(args: argparse.Namespace) -> dict:
             relevant_keys.append(key)
 
     zotero = (lambda c, path, folder: _sync_zotero_if_configured(c, path, folder, args)) if args.zotero else None
-    acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
-                       deadline=deadline, funnel=funnel, zotero=zotero)
+    try:
+        acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
+                           deadline=deadline, funnel=funnel, zotero=zotero)
+    finally:
+        save_manifest(manifest_file, manifest)  # files already written stay recorded
     for name in ("fetched", "needs_manual", "fetched_paths"):
         counts[name] = acquired[name]
     counts["stopped_reason"] = counts["stopped_reason"] or acquired["stopped_reason"]
@@ -165,7 +168,6 @@ def run(args: argparse.Namespace) -> dict:
         print("WARNING: the time budget ran out before every relevant paper was tried; papers recorded as relevant "
               "but not tried stay recorded as relevant.")
 
-    save_manifest(manifest_file, manifest)
     write_needs_manual_worklist(manifest, args.articles_dir)
     if check_references:
         write_reference_check_file(args.articles_dir, held)
