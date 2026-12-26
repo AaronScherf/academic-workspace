@@ -2,14 +2,11 @@
 
 ## Status
 
-2026-12-01. Discovery ranks results and tracks full-text acquisition separately. Reliability classification and validation are supported, and access still depends on the source and the user's entitlements.
+2026-12-26. Discovery is split into stages: search and record, then fetch. Each search or `--acquire-relevant` run logs
+a per-source funnel. Reference checks are optional, and access still depends on the source and the user's entitlements.
 
-Resolves a faculty name or topic query into full-text PDFs on disk, one step
-upstream of [`convert_journal_articles/`](../../pipelines/convert_journal_articles/):
-searches OpenAlex, scores candidates for relevance, and fetches full text
-through a chain of open-access sources (falling back to a manual-download
-worklist when none succeed), so `convert_journal_articles.py` can pick up the
-result exactly as it does for manually-added papers.
+Finds papers from a topic, an author or a list you exported, scores them for relevance, records the ones that pass, and
+fetches full text through a chain of open-access sources (falling back to a manual-download worklist when none succeed).
 
 Companion to [`pipelines/convert_journal_articles/README.md`](../../pipelines/convert_journal_articles/README.md), one step upstream: resolves
 a faculty name or topic query into full-text PDFs on disk under
@@ -41,44 +38,107 @@ python -m discovery.discover_journal_articles.discover --faculty "Alexander de S
 python -m discovery.discover_journal_articles.discover --topic "climate-forced displacement" `
   --relevance-prompt "empirical measurement of displacement, not policy commentary" `
   --max-results 50
+
+# record only, then fetch later
+python -m discovery.discover_journal_articles.discover --import-file export.ris --import-label scopus `
+  --relevance-prompt "climate-forced displacement" --no-fetch
+python -m discovery.discover_journal_articles.discover --acquire-relevant
 ```
 
 - `--faculty` / `--topic` are both repeatable and can be combined in one run.
-- `--relevance-prompt` is required: describe what you're actually looking
-  for, not just the author/topic name -- it's what every candidate's
-  abstract is scored against (locally, via `sentence-transformers`, no
-  Gemini API cost) before any full-text access is attempted.
-- `--relevance-threshold` (default `0.5`), `--max-results` (default `100`),
-  `--max-examined` (default `300`) control the two-layer volume cap from
-  the spec's S1 -- tune the threshold empirically against a few real runs
-  before trusting the default.
-- `--zotero` additionally pushes fetched papers into a Zotero collection
-  matching the topic folder.
-- Output: PDFs land in `research/journal-articles/<topic>/`, auto-created
-  from each paper's top OpenAlex concept if it doesn't already exist, each
-  with a `.meta.json` sidecar (title/authors/year/DOI/concepts/relevance
-  score). A `research/journal-articles/.discovery/seen.json` manifest
-  tracks what's already been fetched or flagged, across runs.
-- Every run also (re)writes `research/journal-articles/needs_manual_downloads.md`
-  from the *entire* current manifest, not just this run's results -- a
-  click-through Markdown list of every paper auto-fetch couldn't reach
-  (title linking to its DOI, and exactly which auto-created topic folder
-  to save the PDF into once you download it by hand). A paper you drop
-  into that folder is picked up automatically the next time
-  `convert_journal_articles.py` runs -- no separate step needed. Mark a
-  row `[x]` once you have the paper: the next time the list is rewritten
-  the row is dropped if the paper is confirmed in a converted file (an `[x]`
-  not yet confirmed stays, with a note). Mark a row `[u]` to say you decided
-  not to download it (not relevant): it is dropped for good and recorded in
-  the manifest as `skipped_irrelevant`, so discovery never offers it again.
-- `--check-references` (off by default) checks each work's DOI against the
-  registry that issued it before downloading; see
-  [Reference check](#reference-check) under Route 4.
-- This step never calls into `core/indexer/` or `convert_journal_articles.py`.
-  Run that separately (`--dry-run` first, as its own docs already say)
-  once you're happy with what landed on disk.
+- `--relevance-prompt` is required to search (it may come from a saved `--query-file`): describe what you're actually
+  looking for, not just the author/topic name. Each candidate's abstract (its title when it has none) is scored against
+  it locally with `sentence-transformers`, with no Gemini API cost.
+- `--relevance-threshold` (default `0.5`), `--max-results` (default `100`) and `--max-examined` (default `300`) control
+  the two-layer volume cap -- tune the threshold against a few real runs before trusting the default.
+- `--import-file PATH --import-label NAME` also takes candidates from a hand-exported `.ris`, `.bib` or `.csv` list (CSV
+  needs a `Title` column), as source `file:NAME`. Every titled record is read, before any OpenAlex results, and scored
+  like the rest. A record lacking a DOI or an abstract is looked up in OpenAlex and Crossref, and filled only from a
+  matching work. With no `--topic` or `--faculty`, only the file is searched.
+- `--query-file PATH` loads the query (topics, authors, seed DOIs or OpenAlex IDs, relevance prompt) from JSON, and then
+  ignores `--topic`, `--faculty` and `--relevance-prompt`; if the file does not exist yet, this run's query is saved
+  there. Its `year_from`, `year_to` and `kinds` fields are not applied yet.
+- `--no-fetch` stops after recording what is relevant (the reference check still runs).
+- `--acquire-relevant` searches nothing and fetches every entry recorded as `relevant`.
+- `--time-budget-seconds` (default `900`, `0` for no limit) stops fetching cleanly; what was not tried stays `relevant`.
+- `--zotero` additionally pushes fetched papers into a Zotero collection matching the topic folder.
+- `--check-references` (off by default) checks each work's DOI against the registry that issued it before recording or
+  downloading; see [Reference check](#reference-check) under Route 4.
+- A source that fails is reported and the others still run; what it had already returned is kept. After the summary,
+  `discover` (and `run_all`) then exits non-zero.
+- Output: PDFs land in `research/journal-articles/<topic>/` (see [Folder placement](#folder-placement)), each with a
+  `.meta.json` sidecar (title, authors, year, DOI, concepts, relevance score, source). The manifest
+  `research/journal-articles/.discovery/seen.json` tracks every recorded document across runs.
+- This step never calls `convert_journal_articles.py`. Run that separately (`--dry-run` first, as its own docs already
+  say) once you're happy with what landed on disk, or use `run_all`, which converts what a run fetched.
+
+## How a run works
+
+`query -> source adapters -> known filter and scoring -> identity check and record -> acquire -> funnel report`
+
+1. **Query** (`query.py`): what to look for, independent of the source that answers it.
+2. **Adapters** (`sources/`): the file list and OpenAlex yield `Candidate` records (`candidate.py`).
+3. **Scoring** (`relevance.py`): documents already in the manifest are skipped first, then the rest are scored and cut by
+   the threshold and caps.
+4. **Identity and record** (`identity.py`, `manifest.py`): the optional reference check, then a manifest entry with
+   status `relevant`.
+5. **Acquire** (`acquire.py`): each `relevant` entry ends as `fetched` or `needs_manual`.
+6. **Funnel** (`funnel.py`): counts per source and stage, printed and logged.
+
+**Status `relevant`** means recorded, not yet fetched. It is not on the manual-download list, and later searches skip it
+as already seen, so use `--acquire-relevant` to fetch it.
+
+**Identity.** An entry has an `entry_id` and a list of `identifiers` (DOI, OpenAlex ID, issuer and document number,
+URLs, or a hash of title, year and first author when there is nothing else). A candidate matching any of them is the
+same document, although a shared URL alone never joins two different DOIs or document numbers. Entries recorded earlier
+keep their keys and are still matched. `identity.suspected_duplicates(manifest)` lists pairs with one issuer and year,
+near-identical titles and no shared identifier. It only flags, and no command or review page calls it yet.
+
+**Items without a DOI are unverified.** The registry check works on DOIs, so nothing confirms these items' identity,
+even with `--check-references`.
+
+**Why a fetch failed.** A `needs_manual` entry may carry `failure_reason`: `paywall` (HTTP 401, 402 or 403),
+`link_dead` (404, 410 or no connection), `no_file_offered` (nothing to try, or the response was not a PDF) or
+`no_open_access_copy` (no source listed one). It is left out when the failure was temporary or unclassified.
+
+**Untrusted URLs.** URLs for candidates that did not come from OpenAlex (imported files, lists, registry metadata) must
+be `http(s)` and resolve only to public addresses, including each redirect (at most 3, followed by hand). Links taken
+from a page's content are always checked this way. This does not defend against DNS rebinding.
+
+**Funnel report.** Each search or `--acquire-relevant` run appends one line to `.discovery/runs.jsonl` (query, model,
+threshold, counts, failures, skipped query parts, candidates below the threshold) and prints that run's per-source table.
+Each rate is a share of the previous stage, and a source that fetched under half of its relevant papers is flagged
+(not for runs stopped early). `--retry`, `snowball`, `fetch_dois` and `add_sources` write no line.
+
+**Adding a source.** Write one module in `sources/` implementing the `SourceAdapter` protocol (`sources/base.py`):
+`name`, `supports` (any of `topic`, `author`, `seed`), `returns_abstracts`, `has_citation_graph`, and a lazy
+`search(query, batch_size)` yielding `Candidate`s. Construct it in `discover._adapters`. Test it against recorded
+answers, with no live network, as in `tests/discovery/discover_journal_articles/test_sources.py`.
+
+**Measuring the threshold.** `python -m tools.relevance_sample --seen <seen.json> --out <sample.json>` draws recorded
+entries to label by hand; `tools.relevance_sample.evaluate` then reports precision and recall per threshold. The manifest
+holds only what already passed, so recall is relative to the sample.
+
+## Folder placement
+
+An OpenAlex paper goes to the folder of its top concept, as before. A paper from another source (or with no concepts)
+goes to the nearest OpenAlex topic folder, by comparing its title and abstract with the OpenAlex taxonomy using the
+local relevance model; `misc` if that is unavailable. The taxonomy is fetched from OpenAlex on first use and cached in
+`.discovery/openalex_topics.json`. A folder already recorded on the entry, or a listed project folder for its project,
+takes precedence. How often the matching agrees with OpenAlex has not been measured yet; to measure it:
+
+```powershell
+python -m discovery.discover_journal_articles.topic_match --evaluate
+```
 
 ## Step 3: Reconcile manual downloads
+
+Runs that fetch or record papers (re)write `research/journal-articles/needs_manual_downloads.md` from the *entire*
+current manifest: a click-through list of every paper auto-fetch couldn't reach (title linking to its DOI or URL, and
+the folder to save the PDF into once you download it by hand). A paper you drop into that folder is picked up the next
+time `convert_journal_articles.py` runs. Mark a row `[x]` once you have the paper: the next rewrite drops it if the paper
+is confirmed in a converted file (an `[x]` not yet confirmed stays, with a note). Mark a row `[u]` if it is not relevant:
+it is dropped and recorded as `skipped_irrelevant`, so discovery never offers it again.
 
 After you've downloaded some of `needs_manual_downloads.md`'s papers by
 hand and run `convert_journal_articles.py`, run:
@@ -159,9 +219,8 @@ proposed. Check the ones you actually want, then:
 python -m discovery.discover_journal_articles.snowball confirm
 ```
 
-Fetches full text only for checked candidates, through the same
-Unpaywall -> Semantic Scholar -> CORE.ac.uk -> arXiv chain
-as any other route. A confirmed candidate that can't be auto-fetched lands in
+Fetches full text only for checked candidates, through the same acquire step as `discover` (an open-access URL from
+OpenAlex, then Unpaywall -> Semantic Scholar -> CORE.ac.uk -> arXiv), so a failure records `failure_reason`. A confirmed candidate that can't be auto-fetched lands in
 `needs_manual_downloads.md` exactly like any other route's outcome --
 nothing downstream treats a snowball-sourced paper any differently once
 you've confirmed it.
@@ -177,7 +236,8 @@ needed. Change your mind later by checking it before your next
 
 ## Gated papers
 
-Only open-access and arXiv sources are fetched automatically. A paper behind a
+Only open-access and arXiv sources are searched for automatically (an imported item with no DOI is also tried at the URL
+its list gives). A paper behind a
 publisher paywall ends on `needs_manual_downloads.md` for you to download by hand.
 An institutional-proxy (EZProxy) tier was tried in 2026-09 and removed 2026-12-07:
 major publishers (Taylor & Francis, Elsevier/ScienceDirect) block scripted
@@ -199,19 +259,23 @@ python -m discovery.discover_journal_articles.fetch_dois --doi-file dois.txt --f
   duplicates are handled, and DOIs containing parentheses or colons are
   kept intact. `--doi` (repeatable) takes DOIs on the command line.
 - No relevance model is loaded and nothing is filtered. Each DOI is
-  resolved in OpenAlex, fetched through the same OA -> arXiv
-  chain, and recorded in the same manifest, so anything that cannot be
-  fetched lands on `needs_manual_downloads.md`. A DOI already `fetched`
-  or `downloaded` is skipped without a network lookup; a `needs_manual`
-  one is retried.
+  resolved in OpenAlex, recorded in the same manifest and fetched by the same
+  acquire step, so anything that cannot be fetched lands on
+  `needs_manual_downloads.md`. A DOI already `fetched` or `downloaded` is
+  skipped without a network lookup; a `needs_manual` one is retried.
 - `--folder NAME` puts the whole batch in one folder under the articles
-  dir (default is the usual top-concept routing).
+  dir (default is the usual [folder placement](#folder-placement)).
 - `--dry-run` resolves each DOI in OpenAlex and reports whether OpenAlex
   lists an open-access copy; it downloads and writes nothing.
-- A DOI OpenAlex does not know is reported as `not_in_openalex` and gets
-  no manifest entry. `doi_fetch_report.md` (beside `seen.json`) lists
-  every DOI's outcome: fetched, already_seen, needs_manual,
-  not_in_openalex, not_a_doi, not_attempted_time_budget.
+- A DOI OpenAlex returns no record for is recorded and fetched from its
+  registration agency's metadata (title, authors, year). If that paper is
+  already in the manifest, its recorded metadata and folder are kept. Only when
+  the registry does not describe it either is it reported as `not_in_openalex`,
+  with no manifest entry.
+- `doi_fetch_report.md` (beside `seen.json`) lists every DOI's outcome: fetched,
+  already_seen, needs_manual, not_in_openalex, not_a_doi,
+  not_attempted_time_budget, reference_defect, reference_held (a `--dry-run`
+  prints `would_try` instead of fetching).
 - Not checked (without the flag below): that a downloaded PDF is really the
   requested paper. Use `tools.reconcile_needs_manual` (DOI/title match on
   the converted `.md`) after conversion.
@@ -251,7 +315,8 @@ paper supports a claim.
 
     python -m discovery.discover_journal_articles.add_sources --list items.json --folder abca-benefit-cost --project
 
-A list reader, not a crawler: it searches and downloads nothing. Each item (`title` and `url` required; optional
+A list reader, not a crawler: it searches and downloads nothing. An item a search had recorded as `relevant` is moved to
+`needs_manual` with the list's fields; other known entries are never downgraded. Each item (`title` and `url` required; optional
 `kind`, `issuer`, `issuer_doc_id`, `doi`, `authors`, `year`, `folder`, `access_note`) becomes a `needs_manual` entry
 on `needs_manual_downloads.md`, labelled `No DOI - <kind> - <issuer> <document number>`. Its key is the DOI if it has
 one, else the canonical URL; a document already known by key, `aliases` or (issuer, document number) is not
@@ -347,8 +412,8 @@ report`; `index_search query --publication-kind report` (or `journal_article`, .
 
 - **Python packages** — Project requirements.
 - **Local software** — None.
-- **Models** — None for discovery.
+- **Models** — A local `sentence-transformers` model (`all-MiniLM-L6-v2`).
 - **Accounts and keys** — Contact email for scholarly services, optional institutional access.
 - **Costs** — None from the discovery code.
-- **Input data** — A topic or author query.
+- **Input data** — A topic or author query, an exported list, or a DOI list.
 - **Cloud resources** — None.
