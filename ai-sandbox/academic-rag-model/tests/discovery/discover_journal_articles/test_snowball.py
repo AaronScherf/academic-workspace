@@ -452,3 +452,11 @@ def test_confirm_keeps_the_propose_time_doi_url(_access, mock_by_doi, tmp_path):
     mock_by_doi.return_value = _work(1, doi="10.1234/a")
     confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com"))
     assert load_manifest(path)["10.1234/A"]["doi_url"] == "https://doi.org/10.1234/A"
+
+
+def test_only_dois_and_openalex_ids_seed_a_citation_search():
+    manifest = {k: {"status": "fetched"} for k in ("wb:pad1", "https://gao.gov/a", "title:" + "a" * 40,
+                                                   "https://openalex.org/W9")}
+    with patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi") as by_doi:
+        assert list(iter_seed_openalex_ids(manifest, "me@example.com")) == [("https://openalex.org/W9",) * 2]
+    by_doi.assert_not_called()

@@ -18,13 +18,13 @@ from pathlib import Path
 from discovery.discover_journal_articles import discovery
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.funnel import scrub
+from discovery.discover_journal_articles.manifest import title_numerals
 from discovery.discover_journal_articles.query import Query
 
 _TITLE_MATCH_RATIO = 0.92
 
 _DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)\s*", re.IGNORECASE)
 _DOI_RE = re.compile(r"10\.\d+/\S+")
-_ROMAN_RE = re.compile(r"(?=[ivx])x{0,3}(ix|iv|v?i{0,3})")
 _NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
 _YEAR_RE = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
 
@@ -282,12 +282,6 @@ def _same_title(a: str, b: str) -> bool:
     return bool(a and b) and (a == b or difflib.SequenceMatcher(None, a, b).ratio() >= _TITLE_MATCH_RATIO)
 
 
-def _numerals(title: str) -> list[str]:
-    """The numbers and roman numerals in a title: what tells 'Part I' from 'Part II'."""
-    tokens = re.findall(r"\d+|[^\W\d_]+", title.casefold())
-    return sorted(t for t in tokens if t.isdigit() or _ROMAN_RE.fullmatch(t))
-
-
 def _surnames(authors: list[str]) -> set[str]:
     surnames = set()
     for author in authors:
@@ -302,7 +296,7 @@ def _surnames(authors: list[str]) -> set[str]:
 
 def _same_work(candidate: Candidate, work: discovery.Work) -> bool:
     """A similar title, the same numerals, and no disagreement on year or authors where both have them."""
-    if not _same_title(candidate.title, work.title) or _numerals(candidate.title) != _numerals(work.title):
+    if not _same_title(candidate.title, work.title) or title_numerals(candidate.title) != title_numerals(work.title):
         return False
     if candidate.year and work.year and abs(candidate.year - work.year) > 1:
         return False

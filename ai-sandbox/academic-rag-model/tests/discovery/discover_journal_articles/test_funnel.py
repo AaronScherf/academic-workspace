@@ -233,3 +233,20 @@ def test_run_counts_works_the_reference_gate_holds(tmp_path):
     [record] = load_runs(tmp_path)
     assert record["counts"]["openalex"]["identity_held"] == 1
     assert record["stopped_reason"] is None
+
+
+def test_a_ceiling_and_duplicates_are_reported_and_do_not_hide_a_low_fetch_share():
+    funnel = _funnel()
+    funnel.count("weak", "relevant", 4)
+    funnel.count("weak", "fetched", 1)
+    funnel.ceiling_reached = "max_results"
+    funnel.duplicate("weak", "10.1/b", "A title", "10.1/a")
+    report = format_report([funnel.record()])
+    assert "max_results" in report and "FLAG weak" in report and "Stopped early" not in report
+    assert "Duplicates dropped: 1" in report
+
+
+def test_old_records_without_the_new_fields_still_report():
+    record = _funnel().record()
+    del record["ceiling_reached"], record["duplicates"]
+    assert "Duplicates" not in format_report([record])

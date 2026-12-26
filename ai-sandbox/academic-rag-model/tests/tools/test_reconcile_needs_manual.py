@@ -183,5 +183,15 @@ class TestMainChainsAudit(unittest.TestCase):
                 mock_audit.assert_not_called()
 
 
+def test_only_a_doi_key_is_searched_for_as_a_doi(tmp_path):
+    from discovery.discover_journal_articles.manifest import manifest_path, save_manifest
+
+    keys = ["10.1/abc", "wb:pad1", "https://gao.gov/a", "title:" + "a" * 40]
+    save_manifest(manifest_path(tmp_path), {k: {"status": "needs_manual", "title": "T"} for k in keys})
+    with patch("tools.reconcile_needs_manual.is_confirmed_downloaded", return_value=None) as confirmed:
+        reconcile(tmp_path)
+    assert [c.args[0] for c in confirmed.call_args_list] == ["10.1/abc", None, None, None]
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -89,6 +89,14 @@ def pdf_filename(work: Work | Candidate) -> str:
     return f"{name}.pdf"
 
 
+def paper_stem(key: str, entry: dict) -> str:
+    """The file name, without suffix, of a fetched entry's PDF, sidecar and transcript: the one recorded when it was
+    written, else (entries recorded before that) the one its key gives."""
+    if entry.get("pdf_name"):
+        return Path(entry["pdf_name"]).stem
+    return sanitize_topic_name(key)[:80] or "paper"
+
+
 @dataclass
 class FolderProposal:
     current_folder: str

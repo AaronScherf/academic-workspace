@@ -7,6 +7,8 @@ from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.manifest import (
     canonical_url,
     find_existing,
+    is_doi_key,
+    is_openalex_key,
     free_key,
     is_seen,
     load_manifest,
@@ -204,3 +206,12 @@ class TestTitleKey(unittest.TestCase):
         for empty in (None, "", "   "):
             self.assertIsNone(title_key(empty, 2020, []))
         self.assertIsNotNone(title_key("????", None, []))
+
+
+def test_every_kind_of_legacy_doi_key_is_a_doi_key():
+    for key in ("10.1257/aer.p20151016", "10.1016/S0140-6736(05)12345-6", "10.2139/ssrn.123", "10.1/abc",
+                "10.1002/(SICI)1099-1050(199601)5:1<1::AID-HEC1>3.0.CO;2-#", "10.1000.10/x"):
+        assert is_doi_key(key), key
+    for key in ("https://openalex.org/W1", "https://gao.gov/a", "wb:pad1", "title:" + "a" * 40, "wb:10.1/a"):
+        assert not is_doi_key(key), key
+        assert is_openalex_key(key) == key.startswith("https://openalex.org/"), key

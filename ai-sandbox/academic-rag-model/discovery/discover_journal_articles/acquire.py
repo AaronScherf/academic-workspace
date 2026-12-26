@@ -6,6 +6,7 @@ Full text for manifest entries whose status is "relevant". Each entry ends as
 """
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -20,7 +21,9 @@ from discovery.discover_journal_articles.manifest import load_project_folders
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
 from discovery.discover_journal_articles.relevance import load_relevance_model, source_of
 from discovery.discover_journal_articles.topic_match import load_topic_index, topic_index_path
-from discovery.discover_journal_articles.topic_routing import needs_topic_index, pdf_filename, route_with_score
+from discovery.discover_journal_articles.topic_routing import (
+    needs_topic_index, paper_stem, pdf_filename, route_with_score,
+)
 
 
 def lazy_topic_matcher(articles_dir):
@@ -38,6 +41,16 @@ def lazy_topic_matcher(articles_dir):
         return loaded[0]
 
     return matcher
+
+
+def _file_name(manifest: dict, key: str, candidate: Candidate, folder: str) -> str:
+    """pdf_filename, made unique when another fetched entry has that file (two documents listed at one URL)."""
+    name = pdf_filename(candidate)
+    taken = {f"{paper_stem(k, e)}.pdf" for k, e in manifest.items()
+             if k != key and e.get("status") == "fetched" and e.get("folder") == folder}
+    if name in taken:
+        name = f"{Path(name).stem}-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:8]}.pdf"
+    return name
 
 
 def acquire(
@@ -106,11 +119,11 @@ def acquire(
             folder, score = route_with_score(articles_dir, candidate, project, index, model)
 
         if result is not None and result.status == "fetched":
-            pdf_path = folder / pdf_filename(candidate)
+            pdf_path = folder / _file_name(manifest, key, candidate, folder.name)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, candidate, entry.get("relevance_score"), result.tier,
                           projects=entry.get("projects"), reference_note=note, topic_match_score=score)
-            transition(manifest, key, "fetched", folder=folder.name, metadata=metadata)
+            transition(manifest, key, "fetched", folder=folder.name, metadata={**metadata, "pdf_name": pdf_path.name})
             counts["fetched"] += 1
             counts["fetched_paths"].append(str(pdf_path))
             counts["fetched_tiers"].append(result.tier)

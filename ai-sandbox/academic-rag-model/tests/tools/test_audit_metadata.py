@@ -2,6 +2,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 from tools.audit_metadata import check_authors, check_title, resolve_paper_paths, select_audit_targets
 
@@ -670,3 +673,34 @@ class TestMatchedMdPathFollowsAMove(unittest.TestCase):
             _, new_md = apply_folder_correction(tmp, str(tmp), entry, pdf, md, "sociology")
             self.assertEqual(entry["matched_md_path"], str(new_md))
             self.assertTrue(Path(entry["matched_md_path"]).exists())
+
+
+@pytest.mark.parametrize("key,fields", [
+    (None, {"urls": ["http://www.example.org/report"]}),
+    (None, {"urls": ["https://example.org/report?id=3&utm_source=news"]}),
+    (None, {"urls": ["https://example.org/publications/" + "very-long-segment/" * 6 + "report.pdf"]}),
+    ("https://openalex.org/W1", {"doi": "10.1234/abc", "openalex_id": "https://openalex.org/W1"}),
+])
+def test_the_audit_finds_the_file_acquire_wrote(tmp_path, key, fields):
+    from discovery.discover_journal_articles.access import AccessResult
+    from discovery.discover_journal_articles.acquire import acquire
+    from discovery.discover_journal_articles.candidate import Candidate
+    from discovery.discover_journal_articles.identity import record_relevant
+
+    manifest = {}
+    candidate = Candidate(title="A report", source="openalex", concepts=["Economics"], **fields)
+    key = record_relevant(manifest, candidate, 0.8, "title", key=key)
+    with patch("discovery.discover_journal_articles.acquire.resolve_full_text",
+               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")):
+        [written] = acquire(tmp_path, manifest, [key], "me@example.com", None)["fetched_paths"]
+
+    pdf, md = resolve_paper_paths(tmp_path, key, manifest[key])
+    assert str(pdf) == written and pdf.exists()
+    assert md == pdf.parent / "processed_outputs" / f"{pdf.stem}.md"
+
+
+def test_check_folder_looks_up_dois_only():
+    with patch("tools.audit_metadata.resolve_work_by_doi") as by_doi:
+        for key in ("wb:pad1", "https://gao.gov/a", "title:" + "a" * 40):
+            assert check_folder(key, {"folder": "misc"}, "me@example.com")["error"], key
+    by_doi.assert_not_called()

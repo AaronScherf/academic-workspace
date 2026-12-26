@@ -184,6 +184,7 @@ def _address_is_public(address) -> bool:
     return not (
         address.is_private or address.is_loopback or address.is_link_local or address.is_reserved
         or address.is_multicast or address.is_unspecified or not address.is_global
+        or getattr(address, "is_site_local", False)  # fec0::/10, which only IPv6 addresses report
     )
 
 

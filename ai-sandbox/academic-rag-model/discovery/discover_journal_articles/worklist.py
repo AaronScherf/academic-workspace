@@ -10,7 +10,9 @@ re-derive it.
 """
 from __future__ import annotations
 
+import hashlib
 import re
+from collections import Counter
 from pathlib import Path
 
 from discovery.discover_journal_articles.datasets import mark_downloaded, write_datasets_registry
@@ -18,7 +20,7 @@ from discovery.discover_journal_articles.manifest import (
     entry_kind, is_dataset_entry, is_doi_key, is_title_key, manifest_path, save_manifest)
 from discovery.discover_journal_articles.text_match import find_converted_md_files, is_confirmed_downloaded
 
-_CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[.*?\]\((\S+)\)")
+_CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[(.*?)\]\((\S+)\)")
 
 
 def _link_for(key: str, entry: dict) -> str:
@@ -27,6 +29,16 @@ def _link_for(key: str, entry: dict) -> str:
     if key.startswith("http") or is_title_key(key):  # a title key has no page; it only tells rows apart
         return key
     return f"https://doi.org/{key}"
+
+
+def _row_links(manifest: dict) -> dict[str, str]:
+    """key -> the link of its row. Entries that share an address (reports on one landing page) get a fragment each,
+    made from the key, so a mark belongs to one row. Every entry counts, listed or not, so a link does not change
+    when a neighbour leaves the list."""
+    links = {key: _link_for(key, entry) for key, entry in manifest.items()}
+    uses = Counter(links.values())
+    return {key: link if uses[link] == 1 else f"{link}#row-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:10]}"
+            for key, link in links.items()}
 
 
 def _identity_lines(key: str, entry: dict) -> list[str]:
@@ -48,28 +60,36 @@ def _identity_lines(key: str, entry: dict) -> list[str]:
     return lines
 
 
-def _read_checked_links(path: Path) -> set[str]:
-    """Regenerating this file must not silently wipe a user's own
-    progress-tracking checkmarks (distinct from the automatic removal a
-    conversion-reconciliation pass does once a download is confirmed)."""
+def read_marks(manifest: dict, path) -> dict[str, str]:
+    """key -> the owner's mark on its row of a worklist file: "x" (ticked) or "u" (decided not relevant). Unmarked
+    rows are left out. Regenerating a file must not silently wipe these.
+
+    A row whose plain link now belongs to several entries (written before they shared it) is matched on its title
+    too; if that does not settle whose it is, the mark is dropped rather than given to the wrong document."""
+    path = Path(path)
     if not path.exists():
-        return set()
-    checked = set()
+        return {}
+    by_link: dict[str, str] = {}
+    by_title: dict[tuple[str, str], list[str]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         match = _CHECKBOX_LINE_RE.match(line)
-        if match and match.group(1) == "x":
-            checked.add(match.group(2))
-    return checked
+        if match:
+            mark, title, link = match.groups()
+            by_title.setdefault((link, title), []).append(mark)
+            if mark != " ":
+                by_link[link] = mark
 
-
-def _read_marks(path: Path) -> dict[str, str]:
-    """link -> "x" (ticked: downloaded) or "u" (decided not relevant) for every marked row."""
+    links = _row_links(manifest)
+    rows = {key: (_link_for(key, entry), entry.get("title") or key) for key, entry in manifest.items()}
+    same_row = Counter(rows.values())
     marks: dict[str, str] = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            match = _CHECKBOX_LINE_RE.match(line)
-            if match and match.group(1) in ("x", "u"):
-                marks[match.group(2)] = match.group(1)
+    for key, link in links.items():
+        if link in by_link:
+            marks[key] = by_link[link]
+        elif link != rows[key][0]:
+            found = by_title.get(rows[key], [])
+            if len(found) >= same_row[rows[key]] and set(found) in ({"x"}, {"u"}):
+                marks[key] = found[0]
     return marks
 
 
@@ -77,22 +97,21 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
     """Apply the owner's marks on needs_manual_downloads.md to the manifest, and save it when anything changed.
 
     `[u]` -> status skipped_irrelevant (kept in the manifest, so discovery never offers it again).
-    `[x]` confirmed in a converted paper -> status downloaded (a dataset has no transcript: ticking it is enough). An unconfirmed `[x]` stays listed; its link is
+    `[x]` confirmed in a converted paper -> status downloaded (a dataset has no transcript: ticking it is enough). An unconfirmed `[x]` stays listed; its key is
     returned so the row can say so."""
-    marks = _read_marks(Path(articles_dir) / "needs_manual_downloads.md")
+    marks = read_marks(manifest, Path(articles_dir) / "needs_manual_downloads.md")
     unconfirmed: set[str] = set()
     changed = False
     md_files = None
     for key, entry in manifest.items():
         if entry.get("status") != "needs_manual" or entry.get("work_type") == "dataset":
             continue
-        link = _link_for(key, entry)
-        mark = marks.get(link)
+        mark = marks.get(key)
         if mark == "u":
             entry["status"] = "skipped_irrelevant"
             changed = True
         elif mark == "x" and is_dataset_entry(entry):  # a data file has no transcript to confirm it
-            mark_downloaded(entry, link)
+            mark_downloaded(entry, _link_for(key, entry))
             changed = True
         elif mark == "x":
             if md_files is None:
@@ -104,7 +123,7 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
                 entry["matched_md_path"] = str(match)
                 changed = True
             else:
-                unconfirmed.add(link)
+                unconfirmed.add(key)
     if changed:
         save_manifest(manifest_path(articles_dir), manifest)
     return unconfirmed
@@ -112,7 +131,7 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
 
 def _write_checkbox_worklist(
     manifest: dict, articles_dir, filename: str, heading_lines: list[str], status_filter: str,
-    unconfirmed_links: set[str] = frozenset(),
+    unconfirmed: set[str] = frozenset(),
 ) -> Path:
     entries = [
         (key, entry) for key, entry in manifest.items()
@@ -121,17 +140,17 @@ def _write_checkbox_worklist(
     entries.sort(key=lambda kv: kv[1].get("title") or kv[0])
 
     path = Path(articles_dir) / filename
-    previously_checked = _read_checked_links(path)
+    marks, links = read_marks(manifest, path), _row_links(manifest)
 
     lines = list(heading_lines) + [""]
     for key, entry in entries:
         title = entry.get("title") or key
-        link = _link_for(key, entry)
+        link = links[key]
         folder = entry.get("folder")
-        checkbox = "x" if link in previously_checked else " "
+        checkbox = "x" if marks.get(key) == "x" else " "
         lines.append(f"- [{checkbox}] [{title}]({link})")
         lines.extend(_identity_lines(key, entry))
-        if link in unconfirmed_links:
+        if key in unconfirmed:
             lines.append("  - Ticked, but not found in converted papers yet")
         if folder:
             lines.append(f"  - Save to: `research/journal-articles/{folder}/`")
@@ -195,7 +214,7 @@ def write_metadata_audit_flags_worklist(manifest: dict, articles_dir) -> Path:
     entries.sort(key=lambda kv: kv[1].get("title") or kv[0])
 
     path = Path(articles_dir) / "metadata_audit_flags.md"
-    previously_checked = _read_checked_links(path)
+    marks, links = read_marks(manifest, path), _row_links(manifest)
 
     lines = [
         "# Papers flagged by the metadata/folder audit",
@@ -209,8 +228,8 @@ def write_metadata_audit_flags_worklist(manifest: dict, articles_dir) -> Path:
     ]
     for key, entry in entries:
         title = entry.get("title") or key
-        link = _link_for(key, entry)
-        checkbox = "x" if link in previously_checked else " "
+        link = links[key]
+        checkbox = "x" if marks.get(key) == "x" else " "
         lines.append(f"- [{checkbox}] [{title}]({link})")
         for flag in entry["audit_flags"]:
             lines.append(f"  - **{flag['type']}**: {flag['detail']}")

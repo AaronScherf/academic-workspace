@@ -273,11 +273,117 @@ class TestCheckIdentity(unittest.TestCase):
 class TestTitleDeduper(unittest.TestCase):
     def test_exact_normalised_title_only_and_empty_never(self):
         deduper = TitleDeduper()
-        deduper.add("A Study: One")
-        deduper.add("!!!")
-        self.assertTrue(deduper.is_duplicate("a study one"))
-        self.assertFalse(deduper.is_duplicate("a study two"))
-        self.assertFalse(deduper.is_duplicate("???"))
+        first = _candidate(title="A Study: One")
+        deduper.add(first)
+        deduper.add(_candidate(title="!!!"))
+        self.assertIs(deduper.duplicate_of(_candidate(title="a study one")), first)
+        self.assertIsNone(deduper.duplicate_of(_candidate(title="a study two")))
+        self.assertIsNone(deduper.duplicate_of(_candidate(title="???")))
+
+
+class TestSharedPageTitles(unittest.TestCase):
+    """A URL is weak evidence: documents with no DOI or number can share a landing or search page."""
+    PAGE = "https://repo.org/search"
+
+    def _record(self, manifest, title, **kw):
+        return record_relevant(manifest, _candidate(title=title, urls=[self.PAGE], **kw), 0.7, "title")
+
+    def test_different_titles_are_two_entries_on_every_run(self):
+        manifest = {}
+        keys = [self._record(manifest, t) for t in ("Water report", "Roads evaluation", "Schools audit")]
+        self.assertEqual(len(set(keys)), 3)
+        self.assertEqual(len(manifest), 3)
+        self.assertEqual([self._record(manifest, t) for t in ("Schools audit", "Roads evaluation", "Water report")],
+                         keys[::-1])
+        for key, title in zip(keys, ("Water report", "Roads evaluation", "Schools audit")):
+            self.assertEqual(manifest[key]["title"], title)
+
+    def test_near_identical_titles_agree_unless_a_number_differs(self):
+        base = "Evaluation of the rural water supply programme in Kenya, Part 1"
+        for other, same in ((base.upper().replace(",", ":"), True), (base.replace("programme", "program"), True),
+                            (base.replace("Part 1", "Part 2"), False)):
+            manifest = {}
+            self._record(manifest, base)
+            self._record(manifest, other)
+            self.assertEqual(len(manifest) == 1, same, other)
+        manifest = {}
+        self._record(manifest, "Evaluation of the rural water supply programme, Phase I")
+        self._record(manifest, "Evaluation of the rural water supply programme, Phase II")
+        self.assertEqual(len(manifest), 2)
+
+    def test_titles_in_other_scripts_are_compared(self):
+        manifest = {}
+        for title in ("2019\u5e74\u6c34\u5229\u62a5\u544a", "2019\u5e74\u9053\u8def\u8bc4\u4f30",
+                      "2019\u5e74\u6c34\u5229\u62a5\u544a\u3002"):
+            self._record(manifest, title)
+        self.assertEqual(len(manifest), 2)
+
+    def test_an_empty_title_on_either_side_lets_the_url_stand(self):
+        for stored, new in (("", "Water report"), ("Water report", "")):
+            manifest = {self.PAGE: {"status": "fetched", "title": stored}}
+            self.assertEqual(find_by_identifiers(manifest, _candidate(title=new, urls=[self.PAGE])), self.PAGE)
+
+    def test_an_agreeing_title_beats_an_untitled_entry(self):
+        manifest = {self.PAGE: {"status": "fetched"},
+                    "other": {"status": "fetched", "title": "Water report", "url": self.PAGE}}
+        self.assertEqual(find_by_identifiers(manifest, _candidate(title="Water report", urls=[self.PAGE])), "other")
+
+    def test_the_known_filter_lets_a_second_document_through(self):
+        manifest = {}
+        self._record(manifest, "Water report")
+        self.assertTrue(is_known(manifest, _candidate(title="Water Report", urls=[self.PAGE])))
+        self.assertFalse(is_known(manifest, _candidate(title="Roads evaluation", urls=[self.PAGE])))
+
+    def test_an_exact_key_is_found_before_the_page_it_shares(self):
+        manifest = {}
+        self._record(manifest, "Water report")
+        second = self._record(manifest, "Roads evaluation")
+        self.assertEqual(find_existing(manifest, second), second)
+
+
+class TestNotAWebAddress(unittest.TestCase):
+    def test_it_is_no_identifier_and_the_title_is_the_key(self):
+        for bad in ("N/A", "https:N/A", "http://", "-", "ftp://e.org/a", "www.e.org/a", "https:///a"):
+            c = _candidate(title="T", urls=[bad])
+            self.assertTrue(key_for(c).startswith("title:"), bad)
+            self.assertEqual(identifiers_of(c), [key_for(c)], bad)
+
+    def test_the_next_real_url_is_used(self):
+        c = _candidate(urls=["N/A", "http://www.e.org/a"])
+        self.assertEqual((key_for(c), identifiers_of(c)), ("https://e.org/a", ["https://e.org/a"]))
+
+    def test_a_lone_oa_url_is_the_key_as_it_is_the_identifier(self):
+        c = _candidate(oa_url="https://e.org/a.pdf")
+        self.assertEqual([key_for(c)], identifiers_of(c))
+
+    def test_two_rows_without_an_address_stay_two_entries(self):
+        manifest = {}
+        for title in ("Water report", "Roads evaluation"):
+            record_relevant(manifest, _candidate(title=title, urls=["N/A"]), 0.7, "title")
+        self.assertEqual(len(manifest), 2)
+
+
+class TestTitleDeduperRules(unittest.TestCase):
+    def _duplicate(self, first, second):
+        deduper = TitleDeduper()
+        deduper.add(first)
+        return deduper.duplicate_of(second) is first
+
+    def test_titles_in_other_scripts_do_not_collide_on_a_shared_year(self):
+        for a, b in (("2019\u5e74\u6c34\u5229\u62a5\u544a", "2019\u5e74\u9053\u8def\u8bc4\u4f30"),
+                     ("\u041e\u0442\u0447\u0435\u0442 \u043e \u0432\u043e\u0434\u0435 2019",
+                      "\u041e\u0442\u0447\u0435\u0442 \u043e \u0434\u043e\u0440\u043e\u0433\u0430\u0445 2019")):
+            self.assertFalse(self._duplicate(_candidate(title=a), _candidate(title=b)))
+
+    def test_a_working_paper_and_its_journal_version_are_one(self):
+        self.assertTrue(self._duplicate(_candidate(doi="10.2139/ssrn.1"), _candidate(doi="10.1016/j.x.2")))
+
+    def test_a_generic_title_does_not_join_different_documents(self):
+        for title in ("Introduction", "Annual Report 2019", "Project Completion Report", "Editorial"):
+            self.assertFalse(self._duplicate(_candidate(title=title, doi="10.1/a"), _candidate(title=title, doi="10.1/b")))
+            self.assertFalse(self._duplicate(_candidate(title=title, issuer="WB", issuer_doc_id="1"),
+                                             _candidate(title=title, issuer="WB", issuer_doc_id="2")))
+            self.assertTrue(self._duplicate(_candidate(title=title, doi="10.1/a"), _candidate(title=title, doi="10.1/A")))
 
 
 if __name__ == "__main__":

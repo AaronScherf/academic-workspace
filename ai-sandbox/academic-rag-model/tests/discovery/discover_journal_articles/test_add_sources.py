@@ -216,5 +216,60 @@ def test_project_tags_are_merged_on_an_existing_entry(tmp_path):
     assert load_manifest(manifest_path(tmp_path))["10.1234/a"]["projects"] == ["one", "two"]
 
 
+def _titles(tmp_path):
+    return sorted(e["title"] for e in load_manifest(manifest_path(tmp_path)).values())
+
+
+def test_different_documents_on_one_page_are_two_entries_across_reruns(tmp_path):
+    items = [{"title": t, "url": "https://repo.org/search"} for t in ("Water report", "Roads evaluation")]
+    first, second = add_sources(items, tmp_path), add_sources(items, tmp_path)
+    assert [r["outcome"] for r in first] == ["needs_manual"] * 2
+    assert [(r["outcome"], r["key"]) for r in second] == [("already_seen", r["key"]) for r in first]
+    assert _titles(tmp_path) == ["Roads evaluation", "Water report"]
+
+
+def test_one_report_under_two_spellings_of_its_url_is_one_entry(tmp_path):
+    out = add_sources([{"title": "Water report", "url": "https://www.repo.org/r/?utm_source=x"},
+                       {"title": "Water Report", "url": "http://repo.org/r"}], tmp_path)
+    assert [r["outcome"] for r in out] == ["needs_manual", "already_seen"]
+
+
+@pytest.mark.parametrize("numbered_first", [True, False])
+def test_a_retitled_rerun_with_a_document_number_on_one_side_is_the_same_entry(tmp_path, numbered_first):
+    number = {"issuer": "WB", "issuer_doc_id": "PAD1"}
+    old = {"title": "Water report (draft)", "url": "https://repo.org/r", **(number if numbered_first else {})}
+    new = {"title": "Evaluation of rural supply", "url": "https://repo.org/r", **({} if numbered_first else number)}
+    [first], [second] = add_sources([old], tmp_path), add_sources([new], tmp_path)
+    assert (second["outcome"], second["key"]) == ("already_seen", first["key"])
+    assert "Water report (draft)" in second["reason"]  # said, as it could be another document on that page
+    assert _titles(tmp_path) == ["Water report (draft)"]
+
+
+def test_a_numbered_and_an_unnumbered_item_in_one_list_stay_apart(tmp_path):
+    items = [{"title": "Water report", "url": "https://repo.org/s", "issuer": "WB", "issuer_doc_id": "1"},
+             {"title": "Roads evaluation", "url": "https://repo.org/s"}]
+    add_sources(items, tmp_path)
+    add_sources(items, tmp_path)
+    assert _titles(tmp_path) == ["Roads evaluation", "Water report"]
+
+
+def test_a_retitled_item_moves_the_relevant_entry_it_matches(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"https://repo.org/r": {
+        "status": "relevant", "title": "Water report", "candidate": {"title": "Water report"}}})
+    [out] = add_sources([{"title": "Rural supply", "url": "https://repo.org/r", "issuer": "WB",
+                          "issuer_doc_id": "1"}], tmp_path)
+    assert (out["outcome"], out["key"]) == ("needs_manual", "https://repo.org/r")
+    assert _titles(tmp_path) == ["Rural supply"]
+
+
+def test_items_whose_url_is_no_address_are_keyed_by_title(tmp_path):
+    items = [{"title": t, "url": "N/A"} for t in ("Water report", "Roads evaluation")]
+    first, second = add_sources(items, tmp_path), add_sources(items, tmp_path)
+    assert all(r["key"].startswith("title:") and r["outcome"] == "needs_manual" for r in first)
+    assert [r["outcome"] for r in second] == ["already_seen"] * 2
+    manifest = load_manifest(manifest_path(tmp_path))
+    assert len(manifest) == 2 and all("" not in e.get("aliases", []) for e in manifest.values())
+
+
 if __name__ == "__main__":
     unittest.main()

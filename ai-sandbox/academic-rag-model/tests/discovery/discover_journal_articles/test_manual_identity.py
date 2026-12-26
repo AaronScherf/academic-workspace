@@ -144,3 +144,10 @@ def test_the_sidecar_of_a_manual_download_carries_the_reference_check_note():
 
 def test_a_manual_download_without_a_note_gets_no_note_key():
     assert "reference_check_note" not in mi.sidecar_data("10.1/aaa", _entry(TITLE_A, status="needs_manual"))
+
+
+def test_only_a_doi_key_is_taken_for_a_doi():
+    from discovery.discover_journal_articles.manual_identity import _doi_of
+    assert _doi_of("wb:pad1", {}) is None
+    assert _doi_of("wb:pad1", {"doi_url": "https://doi.org/10.1/a"}) == "10.1/a"
+    assert _doi_of("10.1/AAA", {}) == "10.1/AAA"

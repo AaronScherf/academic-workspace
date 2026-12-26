@@ -513,5 +513,11 @@ class TestFetchErrorKind(unittest.TestCase):
             self.assertEqual(caught.exception.connection_failed, expected, type(error).__name__)
 
 
+def test_a_site_local_ipv6_address_is_not_public():
+    from discovery.discover_journal_articles.access import _is_public_http_url
+    assert not _is_public_http_url("http://[fec0::1]/p.pdf")
+    assert _is_public_http_url("http://[2606:4700:4700::1111]/p.pdf")
+
+
 if __name__ == "__main__":
     unittest.main()

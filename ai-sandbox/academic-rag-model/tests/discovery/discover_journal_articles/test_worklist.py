@@ -391,3 +391,64 @@ class TestTitleKeyRows(unittest.TestCase):
     def test_the_key_is_never_used_as_a_doi(self):
         from discovery.discover_journal_articles.manual_identity import _doi_of
         self.assertIsNone(_doi_of(self.KEY, self._manifest()[self.KEY]))
+
+
+class TestSharedLinks(unittest.TestCase):
+    PAGE = "https://repo.org/search"
+
+    def _manifest(self, *titles):
+        return {f"{self.PAGE}#{i}" if i else self.PAGE: {"status": "needs_manual", "title": t, "doi_url": self.PAGE}
+                for i, t in enumerate(titles)}
+
+    def _mark(self, path, title, mark):
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(f"- [ ] [{title}]", text)
+        path.write_text(text.replace(f"- [ ] [{title}]", f"- [{mark}] [{title}]"), encoding="utf-8")
+
+    def test_a_mark_applies_to_its_own_row_only(self):
+        for titles in (("Water", "Roads"), ("Same", "Same")):
+            with tempfile.TemporaryDirectory() as tmp:
+                manifest = self._manifest(*titles)
+                path = write_needs_manual_worklist(manifest, tmp)
+                rows = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("- [")]
+                self.assertEqual(len({r.rsplit("(", 1)[1] for r in rows}), 2)
+                path.write_text(path.read_text(encoding="utf-8").replace("- [ ]", "- [u]", 1), encoding="utf-8")
+                write_needs_manual_worklist(manifest, tmp)
+                self.assertEqual(sorted(e["status"] for e in manifest.values()), ["needs_manual", "skipped_irrelevant"])
+                text = path.read_text(encoding="utf-8")
+                self.assertEqual((text.count("- [ ] ["), text.count("- [x] [")), (1, 0))
+
+    def test_a_tick_survives_its_neighbour_leaving_the_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._manifest("Water", "Roads")
+            path = write_needs_manual_worklist(manifest, tmp)
+            self._mark(path, "Water", "u")
+            self._mark(path, "Roads", "x")
+            for _ in range(2):
+                write_needs_manual_worklist(manifest, tmp)
+                self.assertIn("- [x] [Roads]", path.read_text(encoding="utf-8"))
+
+    def test_an_older_file_with_shared_plain_links_is_matched_by_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._manifest("Water", "Roads")
+            (Path(tmp) / "needs_manual_downloads.md").write_text(
+                f"- [u] [Water]({self.PAGE})\n- [ ] [Roads]({self.PAGE})\n", encoding="utf-8")
+            write_needs_manual_worklist(manifest, tmp)
+            self.assertEqual([e["status"] for e in manifest.values()], ["skipped_irrelevant", "needs_manual"])
+
+    def test_a_mark_made_before_a_second_document_arrived_is_not_shared(self):
+        for titles in (("Water", "Roads"), ("Same", "Same")):
+            with tempfile.TemporaryDirectory() as tmp:
+                manifest = self._manifest(*titles)
+                (Path(tmp) / "needs_manual_downloads.md").write_text(
+                    f"- [u] [Water]({self.PAGE})\n- [u] [Same]({self.PAGE})\n", encoding="utf-8")
+                write_needs_manual_worklist(manifest, tmp)
+                self.assertEqual(list(manifest.values())[1]["status"], "needs_manual")
+
+    def test_a_unique_link_is_plain_and_its_mark_survives_a_new_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._manifest("New title")
+            path = Path(tmp) / "needs_manual_downloads.md"
+            path.write_text(f"- [x] [Old title]({self.PAGE})\n", encoding="utf-8")
+            write_needs_manual_worklist(manifest, tmp)
+            self.assertIn(f"- [x] [New title]({self.PAGE})", path.read_text(encoding="utf-8"))

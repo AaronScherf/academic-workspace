@@ -44,13 +44,13 @@ from discovery.discover_journal_articles.discovery import (
 )
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.manifest import (
-    is_journal_like, is_pinned, is_title_key, load_manifest, load_project_folders, manifest_path, project_folders_path,
+    is_doi_key, is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, project_folders_path,
     save_manifest,
 )
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.projects import check_slug, folder_project, merge_projects, tag_sidecar
 from discovery.discover_journal_articles.text_match import normalize
-from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
+from discovery.discover_journal_articles.topic_routing import paper_stem, sanitize_topic_name
 from discovery.discover_journal_articles.worklist import write_metadata_audit_flags_worklist
 from core.indexer.index_card import compute_file_id, find_card_by_file_id, move_card
 
@@ -75,11 +75,9 @@ def select_audit_targets(manifest: dict, recheck_all: bool) -> list[tuple[str, d
 
 def resolve_paper_paths(articles_dir, key: str, entry: dict) -> tuple[Path | None, Path | None]:
     """Returns (pdf_path, md_path) for a paper already known to be
-    fetched/downloaded. A fetched entry's paths are deterministic from
-    its manifest key (mirrors topic_routing.pdf_filename()'s own
-    derivation, since the manifest key is already
-    `work.doi or work.openalex_id`, the same precedence pdf_filename()
-    uses). A downloaded (manually-placed) entry's PDF filename is
+    fetched/downloaded. A fetched entry's paths come from the file name
+    recorded at fetch time, else from its manifest key
+    (topic_routing.paper_stem). A downloaded (manually-placed) entry's PDF filename is
     arbitrary, so its path is derived from matched_md_path, which
     reconcile_needs_manual.py's content-matching already recorded --
     process_pdf() names a manually-downloaded file's .md after that
@@ -95,7 +93,7 @@ def resolve_paper_paths(articles_dir, key: str, entry: dict) -> tuple[Path | Non
     folder = entry.get("folder")
     if not folder:
         return None, None
-    stem = sanitize_topic_name(key)[:80] or "paper"
+    stem = paper_stem(key, entry)
     pdf_path = Path(articles_dir) / folder / f"{stem}.pdf"
     md_path = Path(articles_dir) / folder / "processed_outputs" / f"{stem}.md"
     return pdf_path, md_path
@@ -167,7 +165,7 @@ def _stored_metadata(entry: dict, pdf_path) -> tuple[str, list[str], object]:
 
 
 def check_folder(key: str, entry: dict, mailto: str) -> dict:
-    if key.startswith("http") or is_title_key(key):
+    if not is_doi_key(key):
         return {"mismatch": False, "new_folder": None, "error": "non-DOI key, folder check skipped"}
     work = resolve_work_by_doi(key, mailto)
     if work is None:
@@ -472,7 +470,7 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
 
         text = md_path.read_text(encoding="utf-8", errors="ignore")
         flags = [f for f in (check_title(entry, text), check_authors(entry, text)) if f]
-        if not key.startswith("http") and not is_title_key(key) and is_journal_like(key, entry):
+        if is_doi_key(key) and is_journal_like(key, entry):
             if client is not None:
                 title, authors, year = _stored_metadata(entry, pdf_path)
                 detail = registry_identity_flag(key, authors, year, title, client)

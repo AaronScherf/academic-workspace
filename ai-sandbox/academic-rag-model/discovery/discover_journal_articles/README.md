@@ -50,10 +50,10 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
   looking for, not just the author/topic name. Each candidate's abstract (its title when it has none) is scored against
   it locally with `sentence-transformers`, with no Gemini API cost.
 - `--relevance-threshold` (default `0.5`), `--max-results` (default `100`) and `--max-examined` (default `300`) control
-  the two-layer volume cap -- tune the threshold against a few real runs before trusting the default.
+  the two-layer volume cap; a run that reaches either ceiling reads no further, and prints and logs that -- tune the threshold against a few real runs before trusting the default.
 - `--import-file PATH --import-label NAME` also takes candidates from a hand-exported `.ris`, `.bib` or `.csv` list (CSV
-  needs a `Title` column), as source `file:NAME`. Every titled record is read, before any OpenAlex results, and scored
-  like the rest. A record lacking a DOI or an abstract is looked up in OpenAlex and Crossref, and filled only from a
+  needs a `Title` column), as source `file:NAME`. Titled records are read before any OpenAlex results
+  and scored like the rest, until `--max-results` or `--max-examined` is reached: raise both for a long list. A record lacking a DOI or an abstract is looked up in OpenAlex and Crossref, and filled only from a
   matching work. With no `--topic` or `--faculty`, only the file is searched.
 - `--query-file PATH` loads the query (topics, authors, seed DOIs or OpenAlex IDs, relevance prompt) from JSON, and then
   ignores `--topic`, `--faculty` and `--relevance-prompt`; if the file does not exist yet, this run's query is saved
@@ -90,7 +90,10 @@ as already seen, so use `--acquire-relevant` to fetch it.
 
 **Identity.** An entry has an `entry_id` and a list of `identifiers` (DOI, OpenAlex ID, issuer and document number,
 URLs, or a hash of title, year and first author when there is nothing else). A candidate matching any of them is the
-same document, although a shared URL alone never joins two different DOIs or document numbers. Entries recorded earlier
+same document, although a shared URL alone never joins two different DOIs or document numbers, nor two titles that differ
+(near-identical wording and the same numbers count as one title; a missing title lets the URL decide). Within a run, a
+repeated title is dropped even under another DOI (a working paper and its journal version), unless the title is generic
+("Introduction", "Annual Report 2019"). Entries recorded earlier
 keep their keys and are still matched. `identity.suspected_duplicates(manifest)` lists pairs with one issuer and year,
 near-identical titles and no shared identifier. It only flags, and no command or review page calls it yet.
 
@@ -106,7 +109,8 @@ be `http(s)` and resolve only to public addresses, including each redirect (at m
 from a page's content are always checked this way. This does not defend against DNS rebinding.
 
 **Funnel report.** Each search or `--acquire-relevant` run appends one line to `.discovery/runs.jsonl` (query, model,
-threshold, counts, failures, skipped query parts, candidates below the threshold) and prints that run's per-source table.
+threshold, counts, failures, skipped query parts, candidates below the threshold, dropped duplicates, any ceiling
+reached) and prints that run's per-source table.
 Each rate is a share of the previous stage, and a source that fetched under half of its relevant papers is flagged
 (not for runs stopped early). `--retry`, `snowball`, `fetch_dois` and `add_sources` write no line.
 
@@ -138,7 +142,8 @@ current manifest: a click-through list of every paper auto-fetch couldn't reach 
 the folder to save the PDF into once you download it by hand). A paper you drop into that folder is picked up the next
 time `convert_journal_articles.py` runs. Mark a row `[x]` once you have the paper: the next rewrite drops it if the paper
 is confirmed in a converted file (an `[x]` not yet confirmed stays, with a note). Mark a row `[u]` if it is not relevant:
-it is dropped and recorded as `skipped_irrelevant`, so discovery never offers it again.
+it is dropped and recorded as `skipped_irrelevant`, so discovery never offers it again. Rows whose documents share one
+address get a `#row-...` ending on their links, so each mark stays with its own row.
 
 After you've downloaded some of `needs_manual_downloads.md`'s papers by
 hand and run `convert_journal_articles.py`, run:
@@ -319,8 +324,10 @@ A list reader, not a crawler: it searches and downloads nothing. An item a searc
 `needs_manual` with the list's fields; other known entries are never downgraded. Each item (`title` and `url` required; optional
 `kind`, `issuer`, `issuer_doc_id`, `doi`, `authors`, `year`, `folder`, `access_note`) becomes a `needs_manual` entry
 on `needs_manual_downloads.md`, labelled `No DOI - <kind> - <issuer> <document number>`. Its key is the DOI if it has
-one, else the canonical URL; a document already known by key, `aliases` or (issuer, document number) is not
-duplicated, the new URL is added as an alias. `[x]` / `[u]` marks work as for any row, and an `[x]` is confirmed when
+one, else the canonical URL (a title key when `url` is not a web address); a document already known by key, `aliases` or
+(issuer, document number) is not duplicated, the new URL is added as an alias. Different titles at one URL are separate
+entries, except that a later list may retitle an entry when only one of the two has a document number; the outcome line
+then says so. `[x]` / `[u]` marks work as for any row, and an `[x]` is confirmed when
 the converted text prints the document number. Reports are never run through the registry identity check and are never
 verified journal articles. OpenAlex works with no DOI were already listed; they now carry the same label. A rejected
 item is printed with its reason (missing title, missing url, or unknown kind).

@@ -104,5 +104,26 @@ class TestBackfillTopics(unittest.TestCase):
             self.assertEqual(counts["skipped_not_found"], 1)
 
 
+def test_only_dois_and_openalex_ids_are_looked_up(tmp_path):
+    from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
+
+    keys = ["wb:pad1", "https://gao.gov/a", "title:" + "a" * 40, "https://openalex.org/W1"]
+    for key in keys:
+        _sidecar(tmp_path / "misc", sanitize_topic_name(key)[:80])
+    with patch("tools.backfill_topics.resolve_work_by_doi") as by_doi, \
+            patch("tools.backfill_topics.resolve_work_by_openalex_id", return_value=_work_with_topics()) as by_id:
+        counts = backfill_topics({k: {"status": "fetched", "folder": "misc"} for k in keys}, tmp_path, "me@example.com")
+    by_doi.assert_not_called()
+    assert [c.args[0] for c in by_id.call_args_list] == ["https://openalex.org/W1"]
+    assert (counts["updated"], counts["skipped_not_found"]) == (1, 3)
+
+
+def test_the_sidecar_is_found_by_the_recorded_file_name(tmp_path):
+    _sidecar(tmp_path / "misc", "10-1-abc")
+    manifest = {"https://openalex.org/W1": {"status": "fetched", "folder": "misc", "pdf_name": "10-1-abc.pdf"}}
+    with patch("tools.backfill_topics.resolve_work_by_openalex_id", return_value=_work_with_topics()):
+        assert backfill_topics(manifest, tmp_path, "me@example.com")["updated"] == 1
+
+
 if __name__ == "__main__":
     unittest.main()

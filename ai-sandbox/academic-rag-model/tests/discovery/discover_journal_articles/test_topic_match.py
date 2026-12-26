@@ -178,3 +178,20 @@ def test_labelled_from_sidecars_takes_openalex_papers_and_manifest_abstracts(tmp
     manifest = {"w1": {"candidate": {"openalex_id": "W1", "abstract": "bank money"}}}
     labelled = labelled_from_sidecars(tmp_path, manifest)
     assert [(c.title, c.abstract) for c in labelled] == [("A", "bank money")]
+
+
+def test_a_partial_list_is_an_error_and_is_not_cached(tmp_path):
+    def cut_off(method, url, params=None):
+        return _Response({"results": CONCEPTS[:1], "meta": {"count": 2, "next_cursor": None}})
+
+    with pytest.raises(RuntimeError, match="1 of 2"):
+        load_topic_index(tmp_path / "c.json", level="concept", fetcher=cut_off)
+    assert not (tmp_path / "c.json").exists()
+
+
+def test_a_complete_list_with_a_count_is_cached(tmp_path):
+    def whole(method, url, params=None):
+        return _Response({"results": CONCEPTS, "meta": {"count": 2, "next_cursor": None}})
+
+    assert len(load_topic_index(tmp_path / "c.json", level="concept", fetcher=whole).names) == 2
+    assert (tmp_path / "c.json").exists()

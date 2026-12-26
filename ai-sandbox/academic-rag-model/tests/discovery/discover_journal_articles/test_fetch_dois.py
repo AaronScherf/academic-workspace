@@ -419,3 +419,19 @@ def test_the_topic_index_and_model_load_once_per_run(tmp_path):
         results = run(_args(str(tmp_path), doi=["10.1234/x", "10.1234/y", "10.1234/z"]))
     assert [r["folder"] for r in results] == ["topic"] * 3
     assert index.call_count == 1 and model.call_count == 1
+
+
+def test_a_doi_openalex_knows_keeps_the_listed_url_and_access_note(tmp_path):
+    save_manifest(manifest_path(tmp_path), {"10.1234/a": {
+        "status": "needs_manual", "folder": "reports", "title": "Listed", "doi_url": "https://issuer.org/a",
+        "url": "https://issuer.org/a", "access_note": "library", "failure_reason": "paywall"}})
+    for result, status in ((AccessResult(status="needs_manual"), "needs_manual"),
+                           (AccessResult(status="fetched", content=b"%PDF-1.4", tier="core"), "fetched")):
+        with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
+                   return_value=_work("10.1234/a", 7)), \
+             patch("discovery.discover_journal_articles.acquire.resolve_full_text", return_value=result):
+            run(_args(str(tmp_path), doi=["10.1234/a"]))
+        entry = load_manifest(manifest_path(tmp_path))["10.1234/a"]
+        assert (entry["status"], entry["url"], entry["access_note"]) == (status, "https://issuer.org/a", "library")
+        assert (entry["title"], entry["doi_url"]) == ("Paper 7", "https://doi.org/10.1234/a")
+        assert "failure_reason" not in entry

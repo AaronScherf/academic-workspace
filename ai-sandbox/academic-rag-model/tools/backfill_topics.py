@@ -17,13 +17,8 @@ from pathlib import Path
 from core.env.gemini_utils import load_dotenv_override
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.discovery import resolve_work_by_doi, resolve_work_by_openalex_id
-from discovery.discover_journal_articles.manifest import is_title_key, load_manifest, manifest_path
-from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
-
-
-def _sidecar_path_for(articles_dir: Path, folder: str, key: str) -> Path:
-    stem = sanitize_topic_name(key)[:80] or "paper"
-    return articles_dir / folder / f"{stem}.meta.json"
+from discovery.discover_journal_articles.manifest import is_doi_key, is_openalex_key, load_manifest, manifest_path
+from discovery.discover_journal_articles.topic_routing import paper_stem
 
 
 def backfill_topics(manifest: dict, articles_dir, mailto: str) -> dict:
@@ -35,14 +30,14 @@ def backfill_topics(manifest: dict, articles_dir, mailto: str) -> dict:
         if not folder:
             counts["skipped_no_folder"] += 1
             continue
-        sidecar = _sidecar_path_for(articles_dir, folder, key)
+        sidecar = articles_dir / folder / f"{paper_stem(key, entry)}.meta.json"
         if not sidecar.exists():
             counts["skipped_no_folder"] += 1
             continue
-        if is_title_key(key):  # nothing to look it up by
-            counts["skipped_not_found"] += 1
-            continue
-        work = resolve_work_by_openalex_id(key, mailto) if key.startswith("http") else resolve_work_by_doi(key, mailto)
+        if is_doi_key(key):
+            work = resolve_work_by_doi(key, mailto)
+        else:  # any other key is nothing to look it up by
+            work = resolve_work_by_openalex_id(key, mailto) if is_openalex_key(key) else None
         if work is None:
             counts["skipped_not_found"] += 1
             continue

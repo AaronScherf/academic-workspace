@@ -270,3 +270,29 @@ def test_a_paper_with_a_listed_project_folder_goes_there(tmp_path, topic_index):
     manifest[key]["projects"] = ["other", "evidence-map"]
     _acquire(tmp_path, manifest)
     assert manifest[key]["folder"] == "evidence-map" and topic_index.call_count == 0
+
+
+def test_acquire_records_the_file_name_and_a_status_change_keeps_it(tmp_path):
+    from discovery.discover_journal_articles.identity import transition
+    manifest = {}
+    key = record_relevant(manifest, _report(urls=["http://www.example.org/r?utm_source=x"]), 0.8, "abstract")
+    counts, _ = _acquire(tmp_path, manifest)
+    [path] = counts["fetched_paths"]
+    assert path.endswith(manifest[key]["pdf_name"]) and manifest[key]["pdf_name"].endswith(".pdf")
+    name = manifest[key]["pdf_name"]
+    transition(manifest, key, "relevant")
+    assert manifest[key]["pdf_name"] == name
+
+
+def test_two_documents_on_one_page_do_not_share_a_file(tmp_path):
+    manifest = {}
+    keys = [record_relevant(manifest, _report(title=t, urls=["https://example.org/search"]), 0.8, "abstract")
+            for t in ("Annual water report", "Crop roads evaluation")]
+    for key in keys:
+        manifest[key]["folder"] = "reports"
+    _acquire(tmp_path, manifest)
+    names = [manifest[k]["pdf_name"] for k in keys]
+    assert len(set(names)) == 2
+    for name, title in zip(names, ("Annual water report", "Crop roads evaluation")):
+        sidecar = (tmp_path / "reports" / name).with_suffix(".meta.json")
+        assert json.loads(sidecar.read_text(encoding="utf-8"))["title"] == title

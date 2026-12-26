@@ -7,6 +7,7 @@ run is only ever fetched once.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import re
@@ -45,11 +46,18 @@ _DOI_KEY_RE = re.compile(r"^10\.\S+/")
 _DOI_HOSTS = frozenset({"doi.org", "dx.doi.org"})
 _NON_JOURNAL_KINDS = frozenset({"report", "evaluation", "web_page", "dataset"})
 _TITLE_KEY_PREFIX = "title:"
+_OPENALEX_KEY_PREFIX = "https://openalex.org/"
 _NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv"})
+_ROMAN_RE = re.compile(r"(?=[ivx])x{0,3}(ix|iv|v?i{0,3})")
+DUPLICATE_RATIO = 0.92  # how alike two folded titles are when they name one document
 
 
 def is_doi_key(key: str) -> bool:
     return bool(_DOI_KEY_RE.match(key))
+
+
+def is_openalex_key(key: str) -> bool:
+    return key.startswith(_OPENALEX_KEY_PREFIX)
 
 
 def is_title_key(key: str) -> bool:
@@ -57,12 +65,34 @@ def is_title_key(key: str) -> bool:
     return key.startswith(_TITLE_KEY_PREFIX)
 
 
+def fold_title(title: str | None) -> str:
+    """The letters, marks and digits of a title, of any script, without case; "" when it has none."""
+    folded = unicodedata.normalize("NFKC", title or "").casefold()
+    return "".join(c for c in folded if unicodedata.category(c)[0] in "LMN")
+
+
+def title_numerals(title: str) -> list[str]:
+    """The numbers and roman numerals in a title: what tells 'Part I' from 'Part II'."""
+    tokens = re.findall(r"\d+|[^\W\d_]+", unicodedata.normalize("NFKC", title).casefold())
+    numerals = [t for t in tokens if t.isdigit() or _ROMAN_RE.fullmatch(t)]
+    return sorted(numerals + [c for t in tokens if not t.isdigit() for c in t if c.isnumeric()])  # such as Chinese
+
+
+def titles_agree(a: str | None, b: str | None) -> bool:
+    """False when two titles name different documents: they are not near-identical, or their numbers differ. An
+    empty title says nothing, so it agrees."""
+    folded_a, folded_b = fold_title(a) or (a or "").strip(), fold_title(b) or (b or "").strip()
+    if not folded_a or not folded_b or folded_a == folded_b:
+        return True
+    return (title_numerals(a) == title_numerals(b)
+            and difflib.SequenceMatcher(None, folded_a, folded_b, autojunk=False).ratio() >= DUPLICATE_RATIO)
+
+
 def title_key(title: str | None, year: int | None, authors: list[str]) -> str | None:
     """`title:<sha1 of title|year|first author's surname>`, stable across spellings of case, punctuation and
     name order; None only for an empty title. Letters, marks and digits of any script count; a title with none
     of them (say "????" from a badly encoded export) is hashed as written."""
-    folded = unicodedata.normalize("NFKC", title or "").casefold()
-    normalized = "".join(c for c in folded if unicodedata.category(c)[0] in "LMN") or (title or "").strip()
+    normalized = fold_title(title) or (title or "").strip()
     if not normalized:
         return None
     first = unicodedata.normalize("NFKD", (authors[0] if authors else "").split(",")[0].casefold())
@@ -75,9 +105,11 @@ def title_key(title: str | None, year: int | None, authors: list[str]) -> str | 
 def canonical_url(url: str) -> str:
     """One spelling per document URL, so the same report reached two ways dedups: https, lower-case host without
     `www.`, no tracking parameters, no trailing slash, and no fragment unless it is a route (`#/...`, `#!...`).
-    "" for an address that cannot be parsed."""
+    "" for anything but an http(s) address with a host ("N/A" in an exported list)."""
     try:
         parts = urlsplit(url.strip())
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return ""
     except ValueError:  # e.g. an unclosed '[' from a hand-made list
         return ""
     host = parts.netloc.lower()
@@ -93,7 +125,7 @@ def entry_kind(key: str, entry: dict) -> str:
     article unless OpenAlex typed it otherwise; any other key is a web page."""
     if entry.get("kind"):
         return entry["kind"]
-    if is_doi_key(key) or key.startswith("https://openalex.org/"):
+    if is_doi_key(key) or is_openalex_key(key):
         return "working_paper" if entry.get("work_type") in ("preprint", "report") else "journal_article"
     return "web_page"
 
@@ -133,7 +165,7 @@ def _match_form(name: str) -> str:
 
 def _is_url_match_form(form: str) -> bool:
     """A web address, which different documents can share. An OpenAlex id is spelled as one but names one work."""
-    return form.startswith("http") and not form.startswith("https://openalex.org/")
+    return form.startswith("http") and not is_openalex_key(form)
 
 
 def identifiers_of(candidate: Candidate | Work) -> list[str]:
@@ -159,10 +191,17 @@ def entry_identifiers(key: str, entry: dict) -> set[str]:
     return {form for n in names if n for form in (_match_form(n),) if form}
 
 
-def find_by_ids(manifest: dict, ids: list[str], issuer: str | None = None, doc_id: str | None = None) -> str | None:
+def _entry_title(entry: dict) -> str:
+    return entry.get("title") or (entry.get("candidate") or {}).get("title") or ""
+
+
+def find_by_ids(
+    manifest: dict, ids: list[str], issuer: str | None = None, doc_id: str | None = None, title: str | None = None,
+) -> str | None:
     """The manifest key already holding a document known by any of `ids` or by (issuer, document number), or None.
-    Identifiers are tried against every entry before any URL, and a URL alone never joins two documents whose
-    DOIs or document numbers differ."""
+    Identifiers are tried against every entry before any URL. A URL alone, which a landing or search page gives to
+    many documents, never joins two whose DOIs, document numbers or titles differ; it stands when either title is
+    missing."""
     pair = _doc_id_pair(issuer, doc_id)
     wanted = {_match_form(i): i for i in ids if i}
     wanted.pop("", None)  # an unparseable address matches nothing
@@ -179,6 +218,7 @@ def find_by_ids(manifest: dict, ids: list[str], issuer: str | None = None, doc_i
         if not strong.isdisjoint(entry_identifiers(existing_key, entry)):
             return existing_key
 
+    untitled = None
     dois = {form for form in strong if is_doi_key(form)}
     for existing_key, entry in manifest.items():
         known = entry_identifiers(existing_key, entry)
@@ -190,14 +230,20 @@ def find_by_ids(manifest: dict, ids: list[str], issuer: str | None = None, doc_i
             continue
         if pair and known_pair and pair != known_pair:
             continue
-        return existing_key
-    return None
+        if title and _entry_title(entry):
+            if titles_agree(title, _entry_title(entry)):
+                return existing_key
+        elif untitled is None:
+            untitled = existing_key
+    return untitled
 
 
 def find_existing(manifest: dict, key: str, issuer: str | None = None, doc_id: str | None = None) -> str | None:
     """The manifest key already holding this document, or None. Matches the key itself, any entry's
     `identifiers`, `aliases` or `url` (DOIs ignoring case), or the (issuer, issuer_doc_id) pair, so one report
     reached by two URLs is one entry."""
+    if key in manifest and not (issuer and doc_id):  # before its URL, which another entry may share
+        return key
     return find_by_ids(manifest, [key], issuer, doc_id)
 
 
@@ -260,7 +306,7 @@ def is_known(manifest: dict, candidate: Candidate | Work) -> bool:
     """True if the manifest already holds this document under any of its identifiers. A candidate may have
     neither a DOI nor an OpenAlex id."""
     return find_by_ids(manifest, identifiers_of(candidate), getattr(candidate, "issuer", None),
-                       getattr(candidate, "issuer_doc_id", None)) is not None
+                       getattr(candidate, "issuer_doc_id", None), candidate.title) is not None
 
 
 def skip_already_seen(works, manifest: dict, counts: dict):

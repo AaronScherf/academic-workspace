@@ -23,7 +23,8 @@ from discovery.discover_journal_articles.discovery import doi_url, resolve_work_
 from discovery.discover_journal_articles.identity import transition
 from discovery.discover_journal_articles.manifest import (
     load_manifest,
-    is_title_key,
+    is_doi_key,
+    is_openalex_key,
     manifest_key,
     manifest_path,
     record_outcome,
@@ -38,7 +39,7 @@ from discovery.discover_journal_articles.relevance import load_relevance_model, 
 from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
 from discovery.discover_journal_articles.topic_routing import route_to_folder
 from discovery.discover_journal_articles.worklist import (
-    _read_checked_links,
+    read_marks,
     write_needs_manual_worklist,
     write_snowball_candidates_worklist,
 )
@@ -64,10 +65,12 @@ def iter_seed_openalex_ids(manifest: dict, mailto: str, seed_dois: list[str] | N
         return
 
     for key, entry in manifest.items():
-        if entry.get("status") not in ("fetched", "downloaded") or is_title_key(key):
+        if entry.get("status") not in ("fetched", "downloaded"):
             continue
-        if key.startswith("http"):
+        if is_openalex_key(key):
             yield key, key
+            continue
+        if not is_doi_key(key):  # OpenAlex cannot be asked who cites it
             continue
         work = resolve_work_by_doi(key, mailto)
         if work is None:
@@ -128,7 +131,7 @@ def propose(args) -> dict:
 def confirm(args) -> dict:
     manifest_file = manifest_path(args.articles_dir)
     manifest = load_manifest(manifest_file)
-    checked_links = _read_checked_links(Path(args.articles_dir) / "snowball_candidates.md")
+    marks = read_marks(manifest, Path(args.articles_dir) / "snowball_candidates.md")
 
     counts = {"confirmed": 0, "fetched": 0, "needs_manual": 0}
     check_references = bool(getattr(args, "check_references", False))
@@ -140,10 +143,9 @@ def confirm(args) -> dict:
     for key, entry in list(manifest.items()):
         if entry.get("status") != "proposed":
             continue
-        link = entry.get("doi_url") or (key if key.startswith("http") else f"https://doi.org/{key}")
-        if link not in checked_links:
+        if marks.get(key) != "x":
             continue
-        work = resolve_work_by_doi(key, args.mailto) if not key.startswith("http") else None
+        work = resolve_work_by_doi(key, args.mailto) if is_doi_key(key) else None
         if work is None:
             print(f"WARNING: could not re-resolve {key!r}; leaving as proposed.")
             continue

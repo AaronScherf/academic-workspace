@@ -1,3 +1,5 @@
+import contextlib
+import io
 import unittest
 from unittest.mock import MagicMock
 
@@ -302,6 +304,30 @@ class TestSelectRelevant(unittest.TestCase):
         ])
 
         self.assertEqual(len(titles), 2)
+
+
+class TestDuplicatesAndCeilings(unittest.TestCase):
+    _select = TestSelectRelevant._select
+
+    def test_a_dropped_duplicate_is_logged(self):
+        funnel = Funnel("r1", None)
+        self._select([
+            Candidate(title="Savings and Shocks", abstract="on topic", source="file", doi="10.2139/ssrn.1"),
+            Candidate(title="Savings and shocks", abstract="on topic", source="openalex", doi="10.1016/j.2"),
+        ], funnel=funnel)
+        self.assertEqual(funnel.record()["duplicates"], [{"source": "openalex", "key": "10.1016/j.2",
+                                                          "title": "Savings and shocks", "kept": "10.2139/ssrn.1"}])
+
+    def test_a_ceiling_is_recorded_and_printed(self):
+        items = [Candidate(title=f"T{i}", abstract="on topic") for i in range(5)]
+        for limits, name in (({"max_results": 2}, "max_results"), ({"max_examined": 3}, "max_examined"),
+                             ({"max_examined": 0}, "max_examined"), ({}, None)):
+            funnel, out = Funnel("r1", None), io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self._select(items, funnel=funnel, **limits)
+            self.assertEqual(funnel.record()["ceiling_reached"], name)
+            self.assertIsNone(funnel.record()["stopped_reason"])
+            self.assertEqual(name is not None and name in out.getvalue(), name is not None, out.getvalue())
 
 
 if __name__ == "__main__":

@@ -20,8 +20,7 @@ from typing import Iterable, Iterator
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.funnel import Funnel
-from discovery.discover_journal_articles.identity import TitleDeduper
-from discovery.discover_journal_articles.manifest import canonical_url, manifest_key
+from discovery.discover_journal_articles.identity import TitleDeduper, key_for
 
 _DEFAULT_MODEL_NAME = "all-MiniLM-L6-v2"
 
@@ -46,14 +45,11 @@ def source_of(candidate: Candidate | Work) -> str:
 
 
 def _funnel_key(candidate: Candidate | Work) -> str:
-    """manifest_key, or whatever else identifies a candidate that has neither a DOI nor an OpenAlex id."""
-    key = manifest_key(candidate)
-    if key:
-        return key
-    url = canonical_url(candidate.urls[0]) if candidate.urls else ""
-    if url:
-        return url
-    return candidate.issuer_doc_id or candidate.source_id or ""
+    """The key it would be recorded under, or what the source calls it when it has none."""
+    try:
+        return key_for(candidate)
+    except ValueError:
+        return getattr(candidate, "source_id", None) or ""
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -114,25 +110,41 @@ def select_relevant(
     examined. Nothing more is pulled from `scored` once either ceiling is reached. Every candidate, abstract- or
     title-scored, meets the same threshold; nothing is admitted just because it couldn't be scored well
     (confirmed real 2026-09-02: letting no-abstract candidates fill leftover slots flooded the worklist with
-    off-topic ones). A repeat of an accepted title takes no max_results slot."""
+    off-topic ones). A repeat of an accepted title takes no max_results slot and is logged in `funnel`, as is the
+    ceiling that ended the selection."""
     selected: list[ScoredCandidate] = []
     deduper = TitleDeduper()
     examined = 0
-    if max_results <= 0 or max_examined <= 0:
-        return selected, examined
 
-    for item in scored:
+    def ceiling() -> str | None:
+        if len(selected) >= max_results:
+            return "max_results"
+        return "max_examined" if examined >= max_examined else None
+
+    reached = ceiling()
+    items = iter(scored)
+    while reached is None:
+        item = next(items, None)
+        if item is None:
+            break
         examined += 1
         candidate = item.candidate
-        if not deduper.is_duplicate(candidate.title):
-            if item.score is not None and item.score >= threshold:
-                selected.append(item)
-                deduper.add(candidate.title)
-            elif funnel is not None:
-                funnel.below_threshold(source_of(candidate), _funnel_key(candidate), candidate.title, item.score)
-        if len(selected) >= max_results or examined >= max_examined:
-            break
+        kept = deduper.duplicate_of(candidate)
+        if kept is not None:
+            if funnel is not None:
+                funnel.duplicate(source_of(candidate), _funnel_key(candidate), candidate.title, _funnel_key(kept))
+        elif item.score is not None and item.score >= threshold:
+            selected.append(item)
+            deduper.add(candidate)
+        elif funnel is not None:
+            funnel.below_threshold(source_of(candidate), _funnel_key(candidate), candidate.title, item.score)
+        reached = ceiling()
 
+    if reached:
+        limit = max_results if reached == "max_results" else max_examined
+        print(f"WARNING: the {reached} ceiling ({limit}) was reached; any candidates after it were not read.")
+        if funnel is not None:
+            funnel.ceiling_reached = reached
     return selected, examined
 
 

@@ -40,11 +40,13 @@ class Funnel:
         self.model = model
         self.threshold = threshold
         self.stopped_reason: str | None = None  # set if the run ended before trying every item
+        self.ceiling_reached: str | None = None  # "max_results" or "max_examined"; later candidates were not read
         self.date = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self._counts: dict[str, dict[str, int]] = {}
         self._skipped: list[dict] = []
         self._failures: list[dict] = []
         self._below_threshold: list[dict] = []
+        self._duplicates: list[dict] = []
 
     def count(self, source: str, stage: str, n: int = 1) -> None:
         if stage not in STAGES:
@@ -61,6 +63,10 @@ class Funnel:
     def below_threshold(self, source: str, key: str, title: str, score: float | None) -> None:
         self._below_threshold.append({"source": source, "key": key, "title": title, "score": score})
 
+    def duplicate(self, source: str, key: str, title: str, kept: str) -> None:
+        """A candidate dropped, or merged, as a repeat of the one under `kept` in the same run."""
+        self._duplicates.append({"source": source, "key": key, "title": title, "kept": kept})
+
     def record(self) -> dict:
         return {
             "run_id": self.run_id,
@@ -69,10 +75,12 @@ class Funnel:
             "model": self.model,
             "threshold": self.threshold,
             "stopped_reason": self.stopped_reason,
+            "ceiling_reached": self.ceiling_reached,
             "counts": self._counts,
             "skipped": self._skipped,
             "failures": self._failures,
             "below_threshold": self._below_threshold,
+            "duplicates": self._duplicates,
         }
 
     def write(self, articles_dir) -> Path:
@@ -143,6 +151,11 @@ def format_report(records: list[dict]) -> str:
 
     lines += [f"Stopped early ({r['stopped_reason']}): fetch rates are partial"
               for r in records if r.get("stopped_reason")]
+    lines += [f"Ceiling reached ({r['ceiling_reached']}): any later candidates were not read"
+              for r in records if r.get("ceiling_reached")]
+    duplicates = sum(len(r.get("duplicates") or []) for r in records)
+    if duplicates:
+        lines.append(f"Duplicates dropped: {duplicates} (listed in .discovery/runs.jsonl)")
 
     # A stopped run never tried some items, so it says nothing about how well a source fetches.
     for source, stages in _totals([r for r in records if not r.get("stopped_reason")]).items():

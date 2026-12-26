@@ -32,7 +32,9 @@ from discovery.discover_journal_articles.identity import record_relevant, transi
 from discovery.discover_journal_articles.manifest import (
     add_alias,
     canonical_url,
+    entry_identifiers,
     find_by_ids,
+    is_doi_key,
     load_manifest,
     load_project_folders,
     manifest_path,
@@ -57,6 +59,22 @@ def rejection_reason(title: str, url: str, kind: str) -> str:
     return ""
 
 
+def _retitled(manifest: dict, url: str, item: dict, doi: str | None, handled: set[str]) -> str | None:
+    """The one entry an earlier run recorded at `url` that `item` may be under a new title, or None. Titles that
+    disagree normally mean two documents on one page; the exception is a list rerun after a document number was
+    added or removed, so exactly one side has a number. `handled` holds the keys this run's items already have."""
+    if not url:
+        return None
+    numbered = bool(item.get("issuer") and item.get("issuer_doc_id"))
+    found = []
+    for key, entry in manifest.items():
+        known = entry_identifiers(key, entry)
+        if (key not in handled and url in known and not (doi and any(map(is_doi_key, known)))
+                and bool(entry.get("issuer") and entry.get("issuer_doc_id")) != numbered):
+            found.append(key)
+    return found[0] if len(found) == 1 else None
+
+
 def add_sources(items: list[dict], articles_dir, folder: str | None = None, project: str | None = None) -> list[dict]:
     """Records each item; returns one {"title", "key", "outcome", "reason"} per item (`reason` says why a rejected item was). `folder` is the default for items that
     name none. `project` is a project slug: entries get `projects: [slug]` (pinned; carried to the sidecar and card),
@@ -65,6 +83,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
     manifest = load_manifest(manifest_file)
     results: list[dict] = []
     project_dirs: set[str] = set()
+    handled: set[str] = set()
     for item in items:
         title, url = (item.get("title") or "").strip(), (item.get("url") or "").strip()
         kind = item.get("kind") or "report"
@@ -75,18 +94,26 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
         canonical = canonical_url(url)
         doi = item["doi"].strip().lower() if item.get("doi") else None
         key = doi or canonical
-        existing = find_by_ids(manifest, [key, canonical], item.get("issuer"), item.get("issuer_doc_id"))
+        existing = find_by_ids(manifest, [key, canonical], item.get("issuer"), item.get("issuer_doc_id"), title)
+        known_title = title
+        if existing is None:
+            existing = _retitled(manifest, canonical, item, doi, handled)
+            if existing is not None:
+                known_title = manifest[existing].get("title") or title
+                reason = f"same URL as {known_title!r}, taken to be that document retitled"
         if existing is None or manifest[existing].get("status") == "relevant":
             candidate = Candidate(
-                title=title, authors=item.get("authors") or [], year=item.get("year"), doi=doi,
+                title=known_title, authors=item.get("authors") or [], year=item.get("year"), doi=doi,
                 urls=[canonical or url], source="manual_list", issuer=item.get("issuer"),
                 issuer_doc_id=item.get("issuer_doc_id"), kind=kind,
             )
             existing = record_relevant(manifest, candidate, None, "none", key=key)
-        add_alias(manifest, existing, canonical)
+        handled.add(existing)
+        if canonical:
+            add_alias(manifest, existing, canonical)
         old = manifest[existing]
         if old.get("status") != "relevant":  # never downgraded
-            results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": ""})
+            results.append({"title": title, "key": existing, "outcome": "already_seen", "reason": reason})
             continue
         # A search may have found it first: what the list leaves out is kept.
         folder_name = sanitize_topic_name(item.get("folder") or folder) if (item.get("folder") or folder) else None
@@ -102,7 +129,7 @@ def add_sources(items: list[dict], articles_dir, folder: str | None = None, proj
         if project and folder_name:
             project_dirs.add(folder_name)
         transition(manifest, existing, "needs_manual", folder=folder_name, metadata=metadata)
-        results.append({"title": title, "key": existing, "outcome": "needs_manual", "reason": ""})
+        results.append({"title": title, "key": existing, "outcome": "needs_manual", "reason": reason})
     save_manifest(manifest_file, manifest)
     if project_dirs:
         write_json_atomic(project_folders_path(articles_dir), sorted(load_project_folders(articles_dir) | project_dirs))

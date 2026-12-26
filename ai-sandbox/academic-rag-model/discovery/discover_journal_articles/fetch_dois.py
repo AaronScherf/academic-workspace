@@ -126,6 +126,7 @@ def _record_and_acquire(args, manifest: dict, candidate: Candidate, reference_no
         folder = sanitize_topic_name(args.folder) if getattr(args, "folder", None) else old.get("folder")
     else:
         folder = _target_folder(args, candidate)
+        kept = {k: old[k] for k in ("url", "access_note") if old.get(k)}  # what only the owner's list knew
     project = getattr(args, "project", None)
     projects = list(dict.fromkeys([*(old.get("projects") or []), *([project] if project else [])]))
     transition(manifest, key, "relevant", folder=folder, metadata={

@@ -536,7 +536,7 @@ if __name__ == "__main__":
 import pytest
 
 from tests.discovery.discover_journal_articles.test_reference_gate import RecordedRegistry
-from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
 
 D = "discovery.discover_journal_articles.discover"
 RIGHT_TITLE = "Mobile money and household savings in Kenya"
@@ -678,7 +678,7 @@ import contextlib
 import io
 import os
 
-from discovery.discover_journal_articles.discover import identify, main
+from discovery.discover_journal_articles.discover import identify, main, retry_needs_manual
 from discovery.discover_journal_articles.funnel import Funnel, load_runs
 from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
@@ -1078,3 +1078,26 @@ def test_one_record_that_cannot_be_keyed_does_not_stop_the_run(tmp_path, capsys)
     assert "not recorded" in capsys.readouterr().out
     assert counts["failed_sources"] == ["openalex"]
     assert "not recorded" in load_runs(tmp_path)[0]["failures"][0]["reason"]
+
+
+def test_a_paper_merged_within_a_run_is_logged(tmp_path):
+    # Two titles, one DOI: the title check does not catch it, the manifest does.
+    works = [_real_work(1, "10.1234/a"), _real_work(2, "10.1234/A", title="Mobile money, revised")]
+    _run_checked(tmp_path, works)
+    assert load_runs(tmp_path)[0]["duplicates"] == [
+        {"source": "openalex", "key": "10.1234/A", "title": "Mobile money, revised", "kept": "10.1234/a"}]
+
+
+def test_retry_looks_up_dois_and_openalex_ids_only(tmp_path):
+    keys = ["10.1234/a", "https://openalex.org/W5", "wb:pad1", "https://gao.gov/a", "title:" + "a" * 40]
+    save_manifest(manifest_path(tmp_path), {k: {"status": "needs_manual", "title": k} for k in keys})
+    with patch(f"{D}.resolve_work_by_doi", return_value=_real_work(1, "10.1234/a")) as by_doi, \
+         patch(f"{D}.resolve_work_by_openalex_id", return_value=_real_work(5, "10.1234/five")) as by_id, \
+         patch(f"{D}.resolve_full_text",
+               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")):
+        counts = retry_needs_manual(_args(articles_dir=str(tmp_path), mailto="me@example.com", retry=keys))
+    assert [c.args[0] for c in by_doi.call_args_list] == ["10.1234/a"]
+    assert [c.args[0] for c in by_id.call_args_list] == ["https://openalex.org/W5"]
+    assert counts == {"fetched": 2, "needs_manual": 0, "not_found": 3}
+    entry = load_manifest(manifest_path(tmp_path))["https://openalex.org/W5"]
+    assert (tmp_path / entry["folder"] / entry["pdf_name"]).exists()

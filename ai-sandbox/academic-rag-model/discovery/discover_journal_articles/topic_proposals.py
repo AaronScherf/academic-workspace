@@ -17,7 +17,7 @@ from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.discovery import Topic
 from discovery.discover_journal_articles.manifest import load_manifest, manifest_path, save_manifest
 from discovery.discover_journal_articles.manifest import is_pinned, load_project_folders
-from discovery.discover_journal_articles.topic_routing import propose_folder, sanitize_topic_name
+from discovery.discover_journal_articles.topic_routing import paper_stem, propose_folder, sanitize_topic_name
 
 _ACTIVE_STATUSES = frozenset({"fetched", "downloaded"})
 
@@ -32,13 +32,6 @@ def topics_fingerprint(topics: list[Topic]) -> str:
     not on sidecar key ordering."""
     pairs = sorted((t.id, round(t.score, 6)) for t in topics)
     return hashlib.sha256(json.dumps(pairs, sort_keys=True).encode("utf-8")).hexdigest()
-
-
-def _sidecar_path_for(folder_dir: Path, key: str) -> Path:
-    # Same filename formula as topic_routing.pdf_filename()/discover.py's
-    # write_sidecar() call site, applied to the bare manifest key.
-    stem = sanitize_topic_name(key)[:80] or "paper"
-    return folder_dir / f"{stem}.meta.json"
 
 
 def build_proposals_ledger(manifest: dict, articles_dir, counts: dict | None = None) -> list[dict]:
@@ -64,7 +57,7 @@ def build_proposals_ledger(manifest: dict, articles_dir, counts: dict | None = N
             if counts is not None:
                 counts["skipped_pinned"] = counts.get("skipped_pinned", 0) + 1
             continue
-        sidecar = _sidecar_path_for(articles_dir / folder, key)
+        sidecar = articles_dir / folder / f"{paper_stem(key, manifest_entry)}.meta.json"
         if not sidecar.exists():
             if counts is not None:
                 counts["skipped_no_sidecar"] += 1
@@ -122,7 +115,7 @@ def resolve_folder_proposal(manifest: dict, articles_dir, key: str, chosen_folde
 
     articles_dir = Path(articles_dir)
     current_folder = entry.get("folder") or "misc"
-    stem = sanitize_topic_name(key)[:80] or "paper"
+    stem = paper_stem(key, entry)
     old_dir = articles_dir / current_folder
     new_dir = articles_dir / chosen_folder
     old_pdf, old_sidecar = old_dir / f"{stem}.pdf", old_dir / f"{stem}.meta.json"

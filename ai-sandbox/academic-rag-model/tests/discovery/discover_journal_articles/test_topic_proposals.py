@@ -278,5 +278,11 @@ class TestRejectHelpText(unittest.TestCase):
         self.assertNotIn("without changing anything else", buf.getvalue())
 
 
+def test_a_sidecar_is_found_by_the_recorded_file_name(tmp_path):
+    _write_sidecar(tmp_path / "misc", "10-1-abc", "A", [{"id": "T1", "display_name": "Farming", "score": 0.9}])
+    manifest = {"https://openalex.org/W1": {"status": "fetched", "folder": "misc", "pdf_name": "10-1-abc.pdf"}}
+    assert [e["key"] for e in build_proposals_ledger(manifest, tmp_path)] == ["https://openalex.org/W1"]
+
+
 if __name__ == "__main__":
     unittest.main()

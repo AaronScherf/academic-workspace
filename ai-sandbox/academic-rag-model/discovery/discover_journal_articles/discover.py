@@ -28,9 +28,10 @@ from discovery.discover_journal_articles.discovery import (
     resolve_work_by_openalex_id,
 )
 from discovery.discover_journal_articles.funnel import Funnel, format_report, load_runs
-from discovery.discover_journal_articles.identity import identity_decision, record_relevant, transition
+from discovery.discover_journal_articles.identity import identity_decision, key_for, record_relevant, transition
 from discovery.discover_journal_articles.manifest import (
-    is_title_key,
+    is_doi_key,
+    is_openalex_key,
     load_manifest,
     manifest_path,
     save_manifest,
@@ -206,7 +207,9 @@ def identify(
             funnel.failure(source, f"not recorded: {err}")
             continue
         funnel.count(source, f"identity_{verdict}")
-        if key not in relevant_keys:
+        if key in relevant_keys:  # merged with a paper this run already recorded
+            funnel.duplicate(source, key_for(candidate), candidate.title, key)
+        else:
             relevant_keys.append(key)
 
     save_manifest(manifest_path(args.articles_dir), manifest)
@@ -351,11 +354,14 @@ def retry_needs_manual(args: argparse.Namespace) -> dict:
 
     for key in args.retry:
         entry = manifest.get(key)
-        if entry is None or entry.get("status") != "needs_manual" or is_title_key(key):
+        if entry is None or entry.get("status") != "needs_manual":
             counts["not_found"] += 1
             continue
 
-        work = resolve_work_by_openalex_id(key, mailto) if key.startswith("http") else resolve_work_by_doi(key, mailto)
+        if is_doi_key(key):
+            work = resolve_work_by_doi(key, mailto)
+        else:  # any other key cannot be looked up
+            work = resolve_work_by_openalex_id(key, mailto) if is_openalex_key(key) else None
         if work is None:
             counts["not_found"] += 1
             continue
@@ -366,7 +372,7 @@ def retry_needs_manual(args: argparse.Namespace) -> dict:
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, work, entry.get("relevance_score"), result.tier)
-            transition(manifest, key, "fetched", folder=folder.name)
+            transition(manifest, key, "fetched", folder=folder.name, metadata={"pdf_name": pdf_path.name})
             counts["fetched"] += 1
         else:
             counts["needs_manual"] += 1
@@ -400,7 +406,7 @@ def main():
     )
     parser.add_argument(
         "--retry", action="append", default=[], metavar="ID",
-        help="Re-attempt access for this existing needs_manual manifest key (bare DOI only; repeatable). "
+        help="Re-attempt access for this existing needs_manual manifest key (a DOI or an OpenAlex ID; repeatable). "
              "Skips discovery/scoring entirely and touches no other manifest entry.",
     )
     parser.add_argument("--zotero", action="store_true", help="Also sync fetched papers into Zotero.")
