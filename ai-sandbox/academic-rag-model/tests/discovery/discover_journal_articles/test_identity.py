@@ -51,9 +51,24 @@ class TestIdentifiers(unittest.TestCase):
         full["issuer_doc_id"] = None
         self.assertEqual(key_for(_candidate(**full)), "https://e.org/a")
 
-    def test_key_for_without_any_identifier_raises(self):
+    def test_key_for_without_any_identifier_is_a_stable_title_key(self):
+        key = key_for(_candidate(title="Savings Groups: A Study", year=2020, authors=["Jane Doe"]))
+        self.assertRegex(key, r"^title:[0-9a-f]{40}$")
+        again = _candidate(title="savings groups - a study", year=2020, authors=["Doe, Jane", "Al Roe"])
+        self.assertEqual(key_for(again), key)
+        self.assertNotEqual(key_for(_candidate(title="Savings Groups: A Study", year=2021, authors=["Jane Doe"])), key)
+
+    def test_titles_in_other_scripts_get_different_keys(self):
+        self.assertNotEqual(key_for(_candidate(title="\u8caf\u84c4")), key_for(_candidate(title="\u9280\u884c")))
+
+    def test_key_for_without_a_title_either_raises(self):
         with self.assertRaises(ValueError):
-            key_for(_candidate())
+            key_for(_candidate(title=""))
+
+    def test_an_unparseable_url_is_not_an_identifier(self):
+        candidate = _candidate(title="T", urls=["http://[oops"])
+        self.assertTrue(key_for(candidate).startswith("title:"))
+        self.assertEqual(identifiers_of(candidate), [key_for(candidate)])
 
 
 class TestSharedUrls(unittest.TestCase):

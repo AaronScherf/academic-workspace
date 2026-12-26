@@ -17,6 +17,7 @@ from pathlib import Path
 
 from discovery.discover_journal_articles import discovery
 from discovery.discover_journal_articles.candidate import Candidate
+from discovery.discover_journal_articles.funnel import scrub
 from discovery.discover_journal_articles.query import Query
 
 _TITLE_MATCH_RATIO = 0.92
@@ -269,6 +270,9 @@ def _parse_csv(text: str) -> list[dict]:
 _PARSERS = {".ris": parse_ris, ".bib": parse_bibtex, ".bibtex": parse_bibtex, ".csv": _parse_csv}
 
 
+SUPPORTED_SUFFIXES = tuple(_PARSERS)
+
+
 def _title_key(title: str) -> str:
     return "".join(char for char in title.casefold() if char.isalnum())
 
@@ -372,7 +376,7 @@ class FileImportAdapter:
             try:
                 work = lookup(key, self.mailto)
             except Exception as exc:  # one bad lookup must not end the import
-                print(f"WARNING: {self.name}: lookup failed for {candidate.title!r}: {type(exc).__name__}: {exc}")
+                print(scrub(f"WARNING: {self.name}: lookup failed for {candidate.title!r}: {type(exc).__name__}: {exc}"))
                 continue
             if work is None or not _same_work(candidate, work):
                 continue

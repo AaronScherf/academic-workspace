@@ -878,12 +878,13 @@ def test_import_file_runs_without_topic_or_faculty(tmp_path):
         out = _main("--import-file", str(export), "--import-label", "econlit", "--relevance-prompt", "climate",
                     "--no-fetch", "--articles-dir", str(tmp_path))
     search.assert_not_called()
-    assert _statuses(tmp_path) == {"10.9/a": "relevant"}
-    # A record with nothing to identify it by is reported, not recorded, and does not end the run.
+    statuses = _statuses(tmp_path)
+    assert statuses.pop("10.9/a") == "relevant"
+    [(key, status)] = statuses.items()
+    assert key.startswith("title:") and status == "relevant"
     [record] = load_runs(tmp_path)
-    assert record["counts"]["file:econlit"]["found"] == 2
-    assert "Nameless" in record["failures"][0]["reason"]
-    assert "Nameless" in out
+    assert record["counts"]["file:econlit"]["found"] == 2 and record["failures"] == []
+    assert "Accepted (passed relevance threshold): 2" in out
 
 
 @pytest.mark.parametrize("argv, expected", [
@@ -907,3 +908,163 @@ def test_an_unreadable_query_file_is_a_usage_error(tmp_path, capsys):
     with pytest.raises(SystemExit):
         _main("--query-file", str(query_file), "--articles-dir", str(tmp_path))
     assert "--query-file" in capsys.readouterr().err.split("error:", 1)[1]
+
+
+# --- review and security fixes ----------------------------------------------------------------------------------
+
+LEAKY = ("GET https://api.openalex.org/authors?mailto=leaky.owner%40example.org&api_key=s3cret failed: "
+         "url: /v2/x?email=leaky.owner@example.org (Caused by X)")
+
+
+def test_source_failures_never_carry_addresses_or_keys(tmp_path, capsys):
+    with _fake_openalex(), patch(f"{OA}.resolve_author_id", side_effect=RuntimeError(LEAKY)):
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    written = (tmp_path / ".discovery" / "runs.jsonl").read_text(encoding="utf-8")
+    for text in (written, capsys.readouterr().out):
+        assert "leaky.owner" not in text and "s3cret" not in text
+        assert "mailto=REDACTED" in text and "Caused by X" in text
+    assert counts["failed_sources"] == ["openalex"]
+
+
+def test_funnel_failure_scrubs_its_reason():
+    funnel = Funnel("r", None)
+    funnel.failure("x", "u?a=1&apiKey=abc&access_token=def done")
+    assert funnel.record()["failures"][0]["reason"] == "u?a=1&apiKey=REDACTED&access_token=REDACTED done"
+
+
+def test_import_lookup_warnings_are_scrubbed(tmp_path, capsys):
+    export = tmp_path / "list.csv"
+    export.write_text("Title\nSomething\n", encoding="utf-8")
+    boom = RuntimeError(LEAKY)
+    with _fake_openalex(), patch(f"{OA}.resolve_work_by_title", side_effect=boom), \
+         patch(f"{OA}.resolve_work_by_title_crossref", side_effect=boom):
+        _main("--import-file", str(export), "--import-label", "l", "--relevance-prompt", "p", "--no-fetch",
+              "--articles-dir", str(tmp_path))
+    assert "leaky.owner" not in capsys.readouterr().out
+
+
+def test_acquire_relevant_honours_check_references(tmp_path):
+    works = [_real_work(1, "10.1234/a"), _real_work(2, "10.1234/b", title=OTHER_TITLE)]
+    with _fake_openalex(works):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
+    with patch(RESOLVE, side_effect=_fetch_ok) as access, patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        out = _main("--acquire-relevant", "--check-references", "--articles-dir", str(tmp_path))
+    assert access.call_count == 1
+    assert _statuses(tmp_path) == {"10.1234/a": "fetched", "10.1234/b": "relevant"}
+    assert "10.1234/b" in (tmp_path / ".discovery" / "reference_check.md").read_text(encoding="utf-8")
+    assert "Reference check: 1 defective and 0 held" in out
+    stages = load_runs(tmp_path)[-1]["counts"]["openalex"]
+    assert (stages["identity_confirmed"], stages["identity_held"], stages["fetched"]) == (1, 1, 1)
+
+
+def test_a_failed_source_exits_nonzero_after_the_summary(tmp_path, capsys):
+    export = tmp_path / "list.csv"
+    export.write_text("Title,DOI,Abstract\nImported one,10.9/a,x\n", encoding="utf-8")
+    with _fake_openalex(), patch(f"{OA}.resolve_author_id", side_effect=RuntimeError("503")), \
+         pytest.raises(SystemExit) as exit_info:
+        with patch(f"{D}.load_dotenv_override"), patch.dict(os.environ, ENV), \
+             patch("sys.argv", ["discover.py", "--faculty", "J", "--import-file", str(export), "--import-label",
+                                "l", "--relevance-prompt", "p", "--no-fetch", "--articles-dir", str(tmp_path)]):
+            main()
+    assert exit_info.value.code == 1
+    out = capsys.readouterr().out
+    assert "Accepted (passed relevance threshold): 1" in out and "openalex" in out.split("Retrieved")[1]
+    assert _statuses(tmp_path) == {"10.9/a": "relevant"}
+
+
+@pytest.mark.parametrize("name, content", [("missing.ris", None), ("notes.txt", "x")])
+def test_a_bad_import_file_is_a_usage_error_before_the_model_loads(tmp_path, capsys, name, content):
+    path = tmp_path / name
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    with patch(f"{D}.load_relevance_model") as model, pytest.raises(SystemExit) as exit_info:
+        _main("--import-file", str(path), "--import-label", "l", "--relevance-prompt", "p",
+              "--articles-dir", str(tmp_path))
+    assert exit_info.value.code == 2
+    assert name in capsys.readouterr().err
+    model.assert_not_called()
+
+
+def test_the_imported_file_is_read_before_the_topics_fill_the_ceiling(tmp_path):
+    export = tmp_path / "list.csv"
+    export.write_text("Title,DOI,Abstract\nImported one,10.9/a,x\n", encoding="utf-8")
+    with _fake_openalex(topic_works=[_oa(1)]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", faculty=[], topic=["t"], max_results=1,
+                  import_file=str(export), import_label="l", no_fetch=True))
+    assert list(_statuses(tmp_path)) == ["10.9/a"]
+
+
+def test_a_record_with_no_identifier_is_recorded_once_and_goes_to_manual_download(tmp_path):
+    export = tmp_path / "list.csv"
+    export.write_text("Title,Year,Authors,Abstract,URL\nNameless,2020,Jane Doe,x,http://[oops\n", encoding="utf-8")
+    args = dict(articles_dir=str(tmp_path), mailto="me@example.com", faculty=[], import_file=str(export),
+                import_label="l", no_fetch=True)
+    with _fake_openalex(), patch(f"{OA}.resolve_work_by_title", return_value=None), \
+         patch(f"{OA}.resolve_work_by_title_crossref", return_value=None):
+        run(_args(**args))
+        again = run(_args(**args))
+    assert (again["already_seen"], again["examined"]) == (1, 0)
+    [key] = _statuses(tmp_path)
+    assert key.startswith("title:")
+    assert load_manifest(manifest_path(tmp_path))[key]["identifiers"] == [key]
+    with patch(RESOLVE) as access, patch("discovery.discover_journal_articles.acquire.load_topic_index",
+                                          side_effect=OSError("offline")):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", acquire_relevant=True))
+    access.assert_not_called()
+    entry = load_manifest(manifest_path(tmp_path))[key]
+    assert (entry["status"], entry["failure_reason"]) == ("needs_manual", "no_file_offered")
+    assert "Nameless" in (tmp_path / "needs_manual_downloads.md").read_text(encoding="utf-8")
+
+
+def test_title_keys_are_not_looked_up_as_dois(tmp_path):
+    from discovery.discover_journal_articles.discover import retry_needs_manual
+    from discovery.discover_journal_articles.manifest import record_outcome, save_manifest
+    from discovery.discover_journal_articles.snowball import iter_seed_openalex_ids
+    key = "title:" + "a" * 40
+    manifest = {}
+    record_outcome(manifest, key, "needs_manual", folder="misc")
+    save_manifest(manifest_path(tmp_path), manifest)
+    with patch(f"{D}.resolve_work_by_doi") as lookup:
+        counts = retry_needs_manual(_args(articles_dir=str(tmp_path), mailto="me@example.com", retry=[key]))
+    assert counts["not_found"] == 1
+    lookup.assert_not_called()
+    manifest[key]["status"] = "downloaded"
+    with patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi") as lookup:
+        assert list(iter_seed_openalex_ids(manifest, "me@example.com", None)) == []
+    lookup.assert_not_called()
+
+
+def test_a_missing_query_file_is_named_in_the_usage_error(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        _main("--query-file", str(tmp_path / "nope.json"), "--articles-dir", str(tmp_path))
+    assert "nope.json does not exist" in capsys.readouterr().err
+
+
+def test_query_file_use_is_reported_and_unapplied_fields_warned(tmp_path, capsys):
+    query_file = tmp_path / "q.json"
+    with _fake_openalex():
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", query_file=str(query_file), no_fetch=True))
+    assert f"Saved this run's query to {query_file}" in capsys.readouterr().out
+    Query(authors=["J"], relevance_prompt="p", year_from=2000, kinds=["report"]).save(query_file)
+    with _fake_openalex():
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", query_file=str(query_file), no_fetch=True))
+    out = capsys.readouterr().out
+    assert f"Loaded query from {query_file}" in out
+    assert "year_from, kinds" in out and "not applied yet" in out
+
+
+def test_time_budget_warning_says_which_papers_need_a_rerun(tmp_path, capsys):
+    with _fake_openalex([_real_work(1, "10.1234/a")]), patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), \
+         patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", time_budget_seconds=1,
+                  check_references=True))
+    assert "rerun the search" in capsys.readouterr().out
+    with _fake_openalex([_oa(1)]), patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", time_budget_seconds=1))
+    assert "rerun the search" not in capsys.readouterr().out
+
+
+def test_no_fetch_message_names_the_module_to_run(tmp_path, capsys):
+    with _fake_openalex([_oa(1)]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
+    assert "discovery.discover_journal_articles.discover --acquire-relevant" in capsys.readouterr().out

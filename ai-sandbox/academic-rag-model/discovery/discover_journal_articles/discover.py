@@ -30,6 +30,7 @@ from discovery.discover_journal_articles.discovery import (
 from discovery.discover_journal_articles.funnel import Funnel, format_report, load_runs
 from discovery.discover_journal_articles.identity import identity_decision, record_relevant, transition
 from discovery.discover_journal_articles.manifest import (
+    is_title_key,
     load_manifest,
     manifest_path,
     save_manifest,
@@ -45,7 +46,7 @@ from discovery.discover_journal_articles.relevance import (
 )
 from discovery.discover_journal_articles.sources import search_all
 from discovery.discover_journal_articles.sources.base import SourceAdapter
-from discovery.discover_journal_articles.sources.file_import import FileImportAdapter
+from discovery.discover_journal_articles.sources.file_import import SUPPORTED_SUFFIXES, FileImportAdapter
 from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
@@ -105,21 +106,28 @@ def _query_for(args: argparse.Namespace) -> Query:
                    if getattr(args, name, None)]
         if ignored:
             print(f"WARNING: {query_file} supplies the query; ignoring {', '.join(ignored)}.")
-        return Query.load(query_file)
+        query = Query.load(query_file)
+        print(f"Loaded query from {query_file}")
+        unapplied = [name for name in ("year_from", "year_to", "kinds") if getattr(query, name)]
+        if unapplied:
+            print(f"WARNING: the query sets {', '.join(unapplied)}, which is not applied yet; results are not "
+                  "filtered by it.")
+        return query
     query = Query.from_args(args)
     if query_file:
         Path(query_file).parent.mkdir(parents=True, exist_ok=True)
         query.save(query_file)
+        print(f"Saved this run's query to {query_file}")
     return query
 
 
 def _adapters(args: argparse.Namespace, query: Query, mailto: str) -> list[SourceAdapter]:
     adapters: list[SourceAdapter] = []
+    import_file = getattr(args, "import_file", None)
+    if import_file:  # first, so the run's ceilings cannot be used up before the owner's list is read
+        adapters.append(FileImportAdapter(import_file, args.import_label, mailto))
     if query.topics or query.authors or query.seeds:
         adapters.append(OpenAlexAdapter(mailto))
-    import_file = getattr(args, "import_file", None)
-    if import_file:
-        adapters.append(FileImportAdapter(import_file, args.import_label, mailto))
     return adapters
 
 
@@ -191,12 +199,7 @@ def identify(
                 reference_note = decision.caveat or None
 
         candidate = work if isinstance(work, Candidate) else Candidate.from_work(work)
-        try:
-            key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
-        except ValueError as err:  # an imported record with nothing to identify it by
-            print(f"WARNING: not recorded: {err}")
-            funnel.failure(source, f"not recorded: {err}")
-            continue
+        key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
         funnel.count(source, f"identity_{verdict}")
         if key not in relevant_keys:
             relevant_keys.append(key)
@@ -205,10 +208,44 @@ def identify(
     return relevant_keys
 
 
-def _warn_stopped(counts: dict) -> None:
+def _warn_stopped(counts: dict, unrecorded: bool = False) -> None:
+    """`unrecorded`: the reference check stopped part way, so some relevant papers are not in the manifest."""
     if counts["stopped_reason"]:
         print("WARNING: the time budget ran out before every relevant paper was tried; papers recorded as relevant "
               "but not tried stay recorded as relevant. Fetch them with --acquire-relevant.")
+    if unrecorded:
+        print("WARNING: the reference check did not reach every paper, and those were not recorded: rerun the "
+              "search for them (--acquire-relevant will not find them).")
+
+
+def _check_recorded(
+    manifest: dict, articles_dir, funnel: Funnel, deadline: float | None, counts: dict,
+) -> list[str]:
+    """The reference check for --acquire-relevant: the keys of the "relevant" entries that may be fetched. A held
+    or defective one is counted, listed in reference_check.md and left "relevant"."""
+    client = make_client()
+    keys: list[str] = []
+    held: list[tuple[str, str]] = []
+    for key, entry in manifest.items():
+        if entry.get("status") != "relevant":
+            continue
+        if deadline is not None and time.monotonic() >= deadline:
+            counts["stopped_reason"] = "time_budget_exhausted"
+            break
+        candidate = Candidate.from_dict(entry["candidate"])
+        verdict, decision = identity_decision(candidate, client, True)
+        if candidate.doi is None:
+            counts["no_doi_unchecked"] += 1
+        funnel.count(source_of(candidate), f"identity_{verdict}")
+        if verdict == "held":
+            counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
+            held.append((build_citation(candidate), candidate.doi))
+            continue
+        if decision is not None and decision.caveat:
+            entry["reference_check_note"] = decision.caveat
+        keys.append(key)
+    write_reference_check_file(articles_dir, held)
+    return keys
 
 
 def _acquire_recorded(args: argparse.Namespace, mailto: str, core_api_key: str | None) -> dict:
@@ -217,9 +254,17 @@ def _acquire_recorded(args: argparse.Namespace, mailto: str, core_api_key: str |
     manifest = load_manifest(manifest_file)
     deadline = _deadline(args)
     funnel = Funnel(_new_run_id(), None)
+    checks: dict = {}
     try:
-        counts = acquire(args.articles_dir, manifest, None, mailto, core_api_key,
+        keys = None
+        if getattr(args, "check_references", False):
+            checks = {"reference_held": 0, "reference_defect": 0, "no_doi_unchecked": 0, "stopped_reason": None}
+            keys = _check_recorded(manifest, args.articles_dir, funnel, deadline, checks)
+        counts = acquire(args.articles_dir, manifest, keys, mailto, core_api_key,
                          deadline=deadline, funnel=funnel, zotero=_zotero_hook(args))
+        stopped = checks.pop("stopped_reason", None)
+        counts.update(checks)
+        counts["stopped_reason"] = stopped or counts["stopped_reason"]
         funnel.stopped_reason = counts["stopped_reason"]
     except BaseException:
         funnel.stopped_reason = "error"
@@ -258,11 +303,12 @@ def run(args: argparse.Namespace) -> dict:
     try:
         relevant_keys = identify(args, query, _adapters(args, query, mailto), manifest, funnel,
                                  counts=counts, held=held, deadline=deadline)
+        unrecorded = counts["stopped_reason"] is not None  # only the reference check stops identify
         if getattr(args, "check_references", False):
             write_reference_check_file(args.articles_dir, held)
         if getattr(args, "no_fetch", False):
             print(f"Not fetching (--no-fetch): {len(relevant_keys)} paper(s) recorded as relevant; fetch them "
-                  "with --acquire-relevant.")
+                  "with `python -m discovery.discover_journal_articles.discover --acquire-relevant`.")
         else:
             acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
                                deadline=deadline, funnel=funnel, zotero=_zotero_hook(args))
@@ -277,8 +323,11 @@ def run(args: argparse.Namespace) -> dict:
         save_manifest(manifest_file, manifest)  # files already written stay recorded
         funnel.write(args.articles_dir)
 
-    _warn_stopped(counts)
+    _warn_stopped(counts, unrecorded)
     write_needs_manual_worklist(manifest, args.articles_dir)
+    failed = [f["source"] for f in funnel.record()["failures"]]
+    if failed:  # added only then, so the CLIs can exit non-zero
+        counts["failed_sources"] = failed
     return counts
 
 
@@ -297,7 +346,7 @@ def retry_needs_manual(args: argparse.Namespace) -> dict:
 
     for key in args.retry:
         entry = manifest.get(key)
-        if entry is None or entry.get("status") != "needs_manual":
+        if entry is None or entry.get("status") != "needs_manual" or is_title_key(key):
             counts["not_found"] += 1
             continue
 
@@ -407,11 +456,20 @@ def main():
         counts = run(args)
         print(f"\nFetched: {counts['fetched']}")
         print(f"Needs manual download: {counts['needs_manual']}")
+        _print_reference_check(counts, args, "fetched")
         _print_outcome(counts, args)
         return
 
     if args.import_file and not args.import_label:
         parser.error("--import-file needs --import-label <name> to name the source")
+    if args.import_file:  # fail here, before the relevance model loads
+        if not Path(args.import_file).is_file():
+            parser.error(f"--import-file {args.import_file} does not exist")
+        if Path(args.import_file).suffix.lower() not in SUPPORTED_SUFFIXES:
+            parser.error(f"--import-file {args.import_file}: use one of {', '.join(SUPPORTED_SUFFIXES)}")
+    missing = ""
+    if args.query_file and not Path(args.query_file).exists():
+        missing = f"--query-file {args.query_file} does not exist, so the query is this run's flags. "
     if args.query_file and Path(args.query_file).exists():
         try:
             query = Query.load(args.query_file)
@@ -420,9 +478,9 @@ def main():
     else:
         query = Query.from_args(args)
     if not query.relevance_prompt:
-        parser.error(f"--relevance-prompt is required to search. {_WAYS_TO_RUN}")
+        parser.error(f"{missing}--relevance-prompt is required to search. {_WAYS_TO_RUN}")
     if not (query.topics or query.authors or query.seeds or args.import_file):
-        parser.error(f"nothing to search. {_WAYS_TO_RUN}")
+        parser.error(f"{missing}nothing to search. {_WAYS_TO_RUN}")
 
     counts = run(args)
 
@@ -432,13 +490,17 @@ def main():
     print(f"Accepted (passed relevance threshold): {counts['accepted']}")
     print(f"Fetched: {counts['fetched']}")
     print(f"Needs manual download: {counts['needs_manual']}")
-    if "reference_held" in counts:
-        print(f"Reference check: {counts['reference_defect']} defective and {counts['reference_held']} held "
-              f"(not fetched), {counts['no_doi_unchecked']} with no DOI "
-              f"{'recorded' if args.no_fetch else 'fetched'} unchecked.")
-        if counts["reference_defect"] or counts["reference_held"]:
-            print(f"Held DOIs: {Path(args.articles_dir) / '.discovery' / 'reference_check.md'}")
+    _print_reference_check(counts, args, "recorded" if args.no_fetch else "fetched")
     _print_outcome(counts, args)
+
+
+def _print_reference_check(counts: dict, args: argparse.Namespace, unchecked: str) -> None:
+    if "reference_held" not in counts:
+        return
+    print(f"Reference check: {counts['reference_defect']} defective and {counts['reference_held']} held "
+          f"(not fetched), {counts['no_doi_unchecked']} with no DOI {unchecked} unchecked.")
+    if counts["reference_defect"] or counts["reference_held"]:
+        print(f"Held DOIs: {Path(args.articles_dir) / '.discovery' / 'reference_check.md'}")
 
 
 def _print_outcome(counts: dict, args: argparse.Namespace) -> None:
@@ -450,6 +512,14 @@ def _print_outcome(counts: dict, args: argparse.Namespace) -> None:
     report = format_report(load_runs(args.articles_dir)[-1:])
     if report:
         print(f"\n{report}")
+    _exit_if_a_source_failed(counts)
+
+
+def _exit_if_a_source_failed(counts: dict) -> None:
+    """After the summary: a run that lost a source must not look like a success to a script."""
+    if counts.get("failed_sources"):
+        print(f"\nERROR: source(s) failed: {', '.join(counts['failed_sources'])}; see the reasons above.")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

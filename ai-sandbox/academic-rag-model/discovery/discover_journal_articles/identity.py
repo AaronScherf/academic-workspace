@@ -20,6 +20,7 @@ from discovery.discover_journal_articles.manifest import (
     free_key,
     identifiers_of,
     record_outcome,
+    title_key,
 )
 from discovery.discover_journal_articles.reference_gate import GateDecision, build_citation, decide
 
@@ -68,10 +69,18 @@ def key_for(candidate: Candidate | Work) -> str:
     issuer, doc_id = getattr(candidate, "issuer", None), getattr(candidate, "issuer_doc_id", None)
     if issuer and doc_id:
         return f"{issuer.strip()}:{doc_id.strip()}".lower()
-    urls = getattr(candidate, "urls", None)
-    if urls:
-        return canonical_url(urls[0])
-    raise ValueError(f"no DOI, OpenAlex id, document number or URL: {candidate.title!r}")
+    url = _first_url(candidate)
+    if url:
+        return url
+    key = title_key(candidate.title, candidate.year, candidate.authors)
+    if key:
+        return key
+    raise ValueError("no DOI, OpenAlex id, document number, URL or title")
+
+
+def _first_url(candidate: Candidate | Work) -> str | None:
+    """The canonical form of the first of its URLs that can be parsed."""
+    return next((u for u in map(canonical_url, getattr(candidate, "urls", None) or []) if u), None)
 
 
 def find_by_identifiers(manifest: dict, candidate: Candidate | Work) -> str | None:
@@ -104,7 +113,7 @@ def record_relevant(
         return existing
 
     key = free_key(manifest, key_for(candidate), candidate.issuer, candidate.issuer_doc_id)
-    link = doi_url(candidate) or (canonical_url(candidate.urls[0]) if candidate.urls else None)
+    link = doi_url(candidate) or _first_url(candidate)
     optional = {"doi_url": link, "kind": candidate.kind, "issuer": candidate.issuer,
                 "issuer_doc_id": candidate.issuer_doc_id, "reference_check_note": reference_check_note}
     record_outcome(manifest, key, "relevant", metadata={
@@ -130,7 +139,7 @@ def transition(
     carried = {k: old[k] for k in _CARRIED_FIELDS if k in old}
     if old.get("url"):  # `url` is not carried, so keep it matchable
         carried["identifiers"] = list(carried.get("identifiers") or [])
-        _merge_identifiers(carried, [canonical_url(old["url"])])
+        _merge_identifiers(carried, [u for u in (canonical_url(old["url"]),) if u])
     merged = {**carried, **(metadata or {})}
     merged.setdefault("entry_id", new_entry_id())
     record_outcome(manifest, key, status, folder=folder, metadata=merged)

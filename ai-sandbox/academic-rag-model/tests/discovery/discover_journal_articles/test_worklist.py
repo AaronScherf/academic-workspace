@@ -366,3 +366,28 @@ class TestWorklistMarks(unittest.TestCase):
             write_needs_manual_worklist(manifest, tmp)
             self.assertIn("A Paper", path.read_text(encoding="utf-8"))
             self.assertEqual(self._reload(tmp)["10.1/abc"]["status"], "needs_manual")
+
+
+class TestTitleKeyRows(unittest.TestCase):
+    KEY = "title:" + "a" * 40
+
+    def _manifest(self):
+        return {self.KEY: {"status": "needs_manual", "title": "Nameless report", "kind": "report",
+                           "folder": "misc"}}
+
+    def test_row_makes_no_doi_link_and_a_u_mark_is_applied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._manifest()
+            path = write_needs_manual_worklist(manifest, tmp)
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("doi.org", text)
+            self.assertIn(f"- [ ] [Nameless report]({self.KEY})", text)
+            self.assertIn("No DOI", text)
+            self.assertIn("search for the title", text)
+            path.write_text(text.replace("- [ ]", "- [u]"), encoding="utf-8")
+            write_needs_manual_worklist(manifest, tmp)
+            self.assertEqual(manifest[self.KEY]["status"], "skipped_irrelevant")
+
+    def test_the_key_is_never_used_as_a_doi(self):
+        from discovery.discover_journal_articles.manual_identity import _doi_of
+        self.assertIsNone(_doi_of(self.KEY, self._manifest()[self.KEY]))

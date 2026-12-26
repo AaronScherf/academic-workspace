@@ -17,7 +17,7 @@ from pathlib import Path
 from core.env.gemini_utils import load_dotenv_override
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
 from discovery.discover_journal_articles.discovery import resolve_work_by_doi, resolve_work_by_openalex_id
-from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+from discovery.discover_journal_articles.manifest import is_title_key, load_manifest, manifest_path
 from discovery.discover_journal_articles.topic_routing import sanitize_topic_name
 
 
@@ -38,6 +38,9 @@ def backfill_topics(manifest: dict, articles_dir, mailto: str) -> dict:
         sidecar = _sidecar_path_for(articles_dir, folder, key)
         if not sidecar.exists():
             counts["skipped_no_folder"] += 1
+            continue
+        if is_title_key(key):  # nothing to look it up by
+            counts["skipped_not_found"] += 1
             continue
         work = resolve_work_by_openalex_id(key, mailto) if key.startswith("http") else resolve_work_by_doi(key, mailto)
         if work is None:

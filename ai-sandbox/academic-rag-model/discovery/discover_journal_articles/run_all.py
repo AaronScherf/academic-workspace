@@ -39,6 +39,7 @@ import sys
 from pathlib import Path
 
 from core.env.gemini_utils import get_gemini_client, load_dotenv_override
+from discovery.discover_journal_articles.discover import _exit_if_a_source_failed
 from discovery.discover_journal_articles.discover import run as discover_run
 from discovery.discover_journal_articles.funnel import format_report, load_runs
 from pipelines.convert_journal_articles.convert_journal_articles import (
@@ -213,6 +214,7 @@ def main():
 
     counts = run_pipeline(args)
     _print_report(counts, args)
+    _exit_if_a_source_failed(counts)
 
 
 if __name__ == "__main__":

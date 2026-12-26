@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
-from discovery.discover_journal_articles.manifest import entry_kind, is_dataset_entry, load_manifest, manifest_path
+from discovery.discover_journal_articles.manifest import entry_kind, is_dataset_entry, is_title_key, load_manifest, manifest_path
 from discovery.discover_journal_articles.text_match import find_converted_md_files, normalize
 
 HEADER_CHARS = 6000
@@ -63,7 +63,7 @@ def header_match(doi: str | None, title: str | None, text: str) -> bool:
 
 
 def _doi_of(key: str, entry: dict) -> str | None:
-    if not key.startswith("http"):
+    if not key.startswith("http") and not is_title_key(key):
         return key
     url = entry.get("doi_url") or ""
     return url.split("doi.org/", 1)[1] if "doi.org/" in url else None

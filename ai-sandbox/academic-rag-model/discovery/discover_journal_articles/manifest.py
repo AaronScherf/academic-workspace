@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
@@ -43,16 +44,40 @@ _TRACKING_PARAM_RE = re.compile(r"^(utm_.*|ref|fbclid|gclid)$", re.IGNORECASE)
 _DOI_KEY_RE = re.compile(r"^10\.\S+/")
 _DOI_HOSTS = frozenset({"doi.org", "dx.doi.org"})
 _NON_JOURNAL_KINDS = frozenset({"report", "evaluation", "web_page", "dataset"})
+_TITLE_KEY_PREFIX = "title:"
+_NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv"})
 
 
 def is_doi_key(key: str) -> bool:
     return bool(_DOI_KEY_RE.match(key))
 
 
+def is_title_key(key: str) -> bool:
+    """True for the key of a document known only by its title: not a DOI, an OpenAlex id or an address."""
+    return key.startswith(_TITLE_KEY_PREFIX)
+
+
+def title_key(title: str | None, year: int | None, authors: list[str]) -> str | None:
+    """`title:<sha1 of title|year|first author's surname>`, stable across spellings of case, punctuation and
+    name order; None without a title."""
+    normalized = "".join(c for c in (title or "").casefold() if c.isalnum())
+    if not normalized:
+        return None
+    first = unicodedata.normalize("NFKD", (authors[0] if authors else "").split(",")[0].casefold())
+    words = re.findall(r"[^\W\d_]+", "".join(c for c in first if not unicodedata.combining(c)))
+    words = [w for w in words if len(w) > 1 and w not in _NAME_SUFFIXES]
+    text = f"{normalized}|{year or ''}|{words[-1] if words else ''}"
+    return _TITLE_KEY_PREFIX + hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
 def canonical_url(url: str) -> str:
     """One spelling per document URL, so the same report reached two ways dedups: https, lower-case host without
-    `www.`, no tracking parameters, no trailing slash, and no fragment unless it is a route (`#/...`, `#!...`)."""
-    parts = urlsplit(url.strip())
+    `www.`, no tracking parameters, no trailing slash, and no fragment unless it is a route (`#/...`, `#!...`).
+    "" for an address that cannot be parsed."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:  # e.g. an unclosed '[' from a hand-made list
+        return ""
     host = parts.netloc.lower()
     host = host[4:] if host.startswith("www.") else host
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not _TRACKING_PARAM_RE.match(k)])
@@ -97,6 +122,8 @@ def _match_form(name: str) -> str:
     if not name.lower().startswith("http"):
         return name
     url = canonical_url(name)
+    if not url:
+        return ""
     parts = urlsplit(url)
     doi = unquote(parts.path.lstrip("/"))
     return doi.lower() if parts.netloc in _DOI_HOSTS and is_doi_key(doi) else url
@@ -109,20 +136,25 @@ def _is_url_match_form(form: str) -> bool:
 
 def identifiers_of(candidate: Candidate | Work) -> list[str]:
     """Everything a candidate is known by: lower-cased DOI, OpenAlex id, `issuer:document number` lower-cased and
-    each URL (`oa_url` included) through canonical_url; a doi.org URL counts as its DOI."""
+    each URL (`oa_url` included) through canonical_url; a doi.org URL counts as its DOI. With none of those, its
+    title_key."""
     ids = [candidate.doi.strip().lower() if candidate.doi else None, candidate.openalex_id]
     pair = _doc_id_pair(getattr(candidate, "issuer", None), getattr(candidate, "issuer_doc_id", None))
     if pair:
         ids.append(":".join(pair))
     urls = (*getattr(candidate, "urls", []), getattr(candidate, "oa_url", None))
     ids += [_match_form(u) for u in urls if u and u.strip().lower().startswith("http")]
-    return list(dict.fromkeys(i for i in ids if i))
+    known = list(dict.fromkeys(i for i in ids if i))
+    if known:
+        return known
+    fallback = title_key(candidate.title, candidate.year, candidate.authors)
+    return [fallback] if fallback else []
 
 
 def entry_identifiers(key: str, entry: dict) -> set[str]:
     """Everything a manifest entry is known by, in match form: its key, `identifiers`, `aliases` and `url`."""
     names = (key, *(entry.get("identifiers") or []), *(entry.get("aliases") or []), entry.get("url"))
-    return {_match_form(n) for n in names if n}
+    return {form for n in names if n for form in (_match_form(n),) if form}
 
 
 def find_by_ids(manifest: dict, ids: list[str], issuer: str | None = None, doc_id: str | None = None) -> str | None:
@@ -131,6 +163,7 @@ def find_by_ids(manifest: dict, ids: list[str], issuer: str | None = None, doc_i
     DOIs or document numbers differ."""
     pair = _doc_id_pair(issuer, doc_id)
     wanted = {_match_form(i): i for i in ids if i}
+    wanted.pop("", None)  # an unparseable address matches nothing
     urls = {form for form in wanted if _is_url_match_form(form)}
     strong = wanted.keys() - urls
     for form in strong:

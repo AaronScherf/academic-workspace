@@ -14,7 +14,7 @@ from discovery.discover_journal_articles.access import _is_public_http_url, reso
 from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import doi_url
-from discovery.discover_journal_articles.funnel import Funnel
+from discovery.discover_journal_articles.funnel import Funnel, scrub
 from discovery.discover_journal_articles.identity import transition
 from discovery.discover_journal_articles.manifest import load_project_folders
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
@@ -45,7 +45,7 @@ def acquire(
             try:
                 topics.append((load_topic_index(topic_index_path(articles_dir)), load_relevance_model()))
             except Exception as err:
-                print(f"WARNING: the OpenAlex topic index is unavailable ({err})")
+                print(scrub(f"WARNING: the OpenAlex topic index is unavailable ({err})"))
                 topics.append((None, None))
         return topics[0]
 

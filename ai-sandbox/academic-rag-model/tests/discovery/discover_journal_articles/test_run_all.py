@@ -203,3 +203,17 @@ class TestNoFetchFlag(unittest.TestCase):
                            "--articles-dir", tmp, "--index-root", tmp, "--no-fetch"])
             self.assertTrue(disc.call_args.args[0].no_fetch)
             collect.assert_not_called()
+
+
+class TestSourceFailureExit(unittest.TestCase):
+    def test_exits_nonzero_after_converting_and_reporting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = _pdf(tmp)
+            env = {"OPENALEX_CONTACT_EMAIL": "me@example.com"}
+            counts = {"fetched": 1, "needs_manual": 0, "fetched_paths": [pdf], "failed_sources": ["openalex"]}
+            with patch(f"{M}.load_dotenv_override"), patch.dict(os.environ, env), \
+                    patch(f"{M}.discover_run", return_value=counts), patch(f"{CJA}._page_count", return_value=5), \
+                    patch(f"{M}._collect") as collect, self.assertRaises(SystemExit) as caught:
+                _run_argv(["--faculty", "J", "--relevance-prompt", "p", "--articles-dir", tmp, "--index-root", tmp])
+            self.assertEqual(caught.exception.code, 1)
+            collect.assert_called_once()

@@ -21,6 +21,7 @@ from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
 from discovery.discover_journal_articles.discovery import doi_url, iter_citing_works, resolve_work_by_doi
 from discovery.discover_journal_articles.manifest import (
     load_manifest,
+    is_title_key,
     manifest_key,
     manifest_path,
     record_outcome,
@@ -60,7 +61,7 @@ def iter_seed_openalex_ids(manifest: dict, mailto: str, seed_dois: list[str] | N
         return
 
     for key, entry in manifest.items():
-        if entry.get("status") not in ("fetched", "downloaded"):
+        if entry.get("status") not in ("fetched", "downloaded") or is_title_key(key):
             continue
         if key.startswith("http"):
             yield key, key

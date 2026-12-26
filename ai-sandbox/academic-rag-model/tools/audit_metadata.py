@@ -44,7 +44,7 @@ from discovery.discover_journal_articles.discovery import (
 )
 from discovery.discover_journal_articles.reference_gate import make_client
 from discovery.discover_journal_articles.manifest import (
-    is_journal_like, is_pinned, load_manifest, load_project_folders, manifest_path, project_folders_path,
+    is_journal_like, is_pinned, is_title_key, load_manifest, load_project_folders, manifest_path, project_folders_path,
     save_manifest,
 )
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
@@ -167,7 +167,7 @@ def _stored_metadata(entry: dict, pdf_path) -> tuple[str, list[str], object]:
 
 
 def check_folder(key: str, entry: dict, mailto: str) -> dict:
-    if key.startswith("http"):
+    if key.startswith("http") or is_title_key(key):
         return {"mismatch": False, "new_folder": None, "error": "non-DOI key, folder check skipped"}
     work = resolve_work_by_doi(key, mailto)
     if work is None:
@@ -472,7 +472,7 @@ def audit(articles_dir, index_root, mailto: str, recheck_all: bool = False, clie
 
         text = md_path.read_text(encoding="utf-8", errors="ignore")
         flags = [f for f in (check_title(entry, text), check_authors(entry, text)) if f]
-        if not key.startswith("http") and is_journal_like(key, entry):
+        if not key.startswith("http") and not is_title_key(key) and is_journal_like(key, entry):
             if client is not None:
                 title, authors, year = _stored_metadata(entry, pdf_path)
                 detail = registry_identity_flag(key, authors, year, title, client)

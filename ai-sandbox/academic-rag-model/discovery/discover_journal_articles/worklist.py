@@ -15,7 +15,7 @@ from pathlib import Path
 
 from discovery.discover_journal_articles.datasets import mark_downloaded, write_datasets_registry
 from discovery.discover_journal_articles.manifest import (
-    entry_kind, is_dataset_entry, is_doi_key, manifest_path, save_manifest)
+    entry_kind, is_dataset_entry, is_doi_key, is_title_key, manifest_path, save_manifest)
 from discovery.discover_journal_articles.text_match import find_converted_md_files, is_confirmed_downloaded
 
 _CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[.*?\]\((\S+)\)")
@@ -24,7 +24,7 @@ _CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[.*?\]\((\S+)\)")
 def _link_for(key: str, entry: dict) -> str:
     if entry.get("doi_url"):
         return entry["doi_url"]
-    if key.startswith("http"):
+    if key.startswith("http") or is_title_key(key):  # a title key has no page; it only tells rows apart
         return key
     return f"https://doi.org/{key}"
 
@@ -41,6 +41,8 @@ def _identity_lines(key: str, entry: dict) -> list[str]:
     if issuer:
         parts.append(issuer)
     lines = ["  - " + " \u00b7 ".join(parts)]
+    if is_title_key(key) and not entry.get("doi_url"):
+        lines.append("  - No link recorded: search for the title")
     if entry.get("access_note"):
         lines.append(f"  - Access: {entry['access_note']}")
     return lines

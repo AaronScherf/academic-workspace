@@ -50,8 +50,9 @@ def _funnel_key(candidate: Candidate | Work) -> str:
     key = manifest_key(candidate)
     if key:
         return key
-    if candidate.urls:
-        return canonical_url(candidate.urls[0])
+    url = canonical_url(candidate.urls[0]) if candidate.urls else ""
+    if url:
+        return url
     return candidate.issuer_doc_id or candidate.source_id or ""
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from discovery.discover_journal_articles.candidate import Candidate
+from discovery.discover_journal_articles.funnel import scrub
 from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.sources.base import SourceAdapter
 
@@ -25,7 +26,7 @@ def search_all(query: Query, adapters: list[SourceAdapter], batch_size: int, fun
         try:
             yield from adapter.search(query, batch_size)
         except Exception as exc:  # one broken source must not end the run
-            reason = f"{type(exc).__name__}: {exc}"
+            reason = scrub(f"{type(exc).__name__}: {exc}")
             print(f"WARNING: source {adapter.name!r} failed: {reason}")
             if funnel is not None:
                 funnel.failure(adapter.name, reason)

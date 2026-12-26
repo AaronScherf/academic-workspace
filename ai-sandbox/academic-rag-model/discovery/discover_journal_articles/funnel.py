@@ -8,6 +8,7 @@ per-source table.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,13 @@ STAGES = (
 _OUTCOME_STAGES = {"identity_confirmed", "identity_held", "identity_unchecked", "fetched", "needs_manual", "failed"}
 _ACQUIRE_STAGES = ("fetch_attempted", "fetched", "needs_manual", "failed")
 _LOW_FETCH_SHARE = 0.5
+# Query parameters that carry the owner's address or a key (mailto, email, api_key, access_token...).
+_SECRET_PARAM_RE = re.compile(r"""([?&][\w.-]*(?:mailto|email|key|token)=)[^&\s'"]+""", re.IGNORECASE)
+
+
+def scrub(text: str) -> str:
+    """`text` without secrets in request URLs. Use it on any error message before printing or recording it."""
+    return _SECRET_PARAM_RE.sub(r"\1REDACTED", text)
 
 
 class Funnel:
@@ -48,7 +56,7 @@ class Funnel:
         self._skipped.append({"source": source, "part": part})
 
     def failure(self, source: str, reason: str) -> None:
-        self._failures.append({"source": source, "reason": reason})
+        self._failures.append({"source": source, "reason": scrub(reason)})
 
     def below_threshold(self, source: str, key: str, title: str, score: float | None) -> None:
         self._below_threshold.append({"source": source, "key": key, "title": title, "score": score})

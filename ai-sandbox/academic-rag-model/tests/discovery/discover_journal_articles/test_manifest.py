@@ -184,3 +184,15 @@ class TestSkipAlreadySeen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUnparseableUrls(unittest.TestCase):
+    def test_canonical_url_drops_it(self):
+        from discovery.discover_journal_articles.manifest import canonical_url
+        self.assertEqual(canonical_url("http://[oops"), "")
+
+    def test_matching_ignores_it_on_either_side(self):
+        from discovery.discover_journal_articles.manifest import find_by_ids
+        manifest = {"10.1/a": {"url": "http://[oops", "identifiers": ["http://[oops"]}}
+        self.assertIsNone(find_by_ids(manifest, ["http://[bad"]))
+        self.assertEqual(find_by_ids(manifest, ["10.1/a", "http://[bad"]), "10.1/a")
