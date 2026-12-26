@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from discovery.discover_journal_articles.atomic_io import write_json_atomic
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 
 
@@ -17,7 +18,7 @@ def sidecar_path(pdf_path) -> Path:
     return Path(pdf_path).with_suffix(".meta.json")
 
 
-def write_sidecar(pdf_path, work: Work, relevance_score: float | None, source_tier: str | None,
+def write_sidecar(pdf_path, work: Work | Candidate, relevance_score: float | None, source_tier: str | None,
                   projects: list[str] | None = None, reference_note: str | None = None) -> None:
     data = {
         "title": work.title,

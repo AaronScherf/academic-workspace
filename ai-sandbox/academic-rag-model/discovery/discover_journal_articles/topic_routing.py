@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Topic, Work
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -24,7 +25,7 @@ def sanitize_topic_name(concept_display_name: str | None) -> str:
     return cleaned or "misc"
 
 
-def route_to_folder(articles_dir, work: Work) -> Path:
+def route_to_folder(articles_dir, work: Work | Candidate) -> Path:
     top_concept = work.concepts[0] if work.concepts else None
     folder_name = sanitize_topic_name(top_concept)
     folder = Path(articles_dir) / folder_name
@@ -32,7 +33,7 @@ def route_to_folder(articles_dir, work: Work) -> Path:
     return folder
 
 
-def pdf_filename(work: Work) -> str:
+def pdf_filename(work: Work | Candidate) -> str:
     """Lives here, not in discovery.py alongside Work, specifically to
     avoid a circular import: this needs sanitize_topic_name(), and
     discovery.py must never import from topic_routing.py (which already

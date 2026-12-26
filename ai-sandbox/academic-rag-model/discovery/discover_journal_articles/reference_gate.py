@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from discovery.discover_journal_articles.candidate import Candidate
+from discovery.discover_journal_articles.discovery import Work
 from reference_checker.checker import DEFAULT_CACHE, RegistryClient, check, citation_text, strict_tier
 
 NO_CITATION_REASON = "no citation text: name the work"
@@ -34,7 +36,7 @@ def make_client() -> RegistryClient:
     return RegistryClient(DEFAULT_CACHE)
 
 
-def build_citation(work) -> str:
+def build_citation(work: Work | Candidate) -> str:
     """'Smith et al. (2019). Title.' from an OpenAlex work."""
     return citation_text(work.authors, work.year, work.title)
 

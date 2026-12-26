@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
 
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.http_utils import (
     FetchError,
@@ -246,7 +247,7 @@ def _oa_candidates(work: Work, mailto: str, core_api_key: str | None):
 
 
 def resolve_full_text(
-    work: Work, mailto: str, core_api_key: str | None = None, deadline: float | None = None,
+    work: Work | Candidate, mailto: str, core_api_key: str | None = None, deadline: float | None = None,
 ) -> AccessResult:
     """deadline, when given, is a time.monotonic() timestamp checked
     before each individual download attempt -- A.5's per-run budget was
