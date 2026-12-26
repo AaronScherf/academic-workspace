@@ -13,6 +13,7 @@ import argparse
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
@@ -24,6 +25,7 @@ from discovery.discover_journal_articles.discovery import (
     resolve_work_by_openalex_id,
     resolve_works,
 )
+from discovery.discover_journal_articles.funnel import Funnel, format_report, load_runs
 from discovery.discover_journal_articles.manifest import (
     load_manifest,
     manifest_key,
@@ -33,10 +35,13 @@ from discovery.discover_journal_articles.manifest import (
     skip_already_seen,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.reference_gate import (
     build_citation, decide, make_client, write_reference_check_file,
 )
-from discovery.discover_journal_articles.relevance import load_relevance_model, select_relevant_works
+from discovery.discover_journal_articles.relevance import (
+    _DEFAULT_MODEL_NAME, load_relevance_model, select_relevant_works,
+)
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
 from discovery.discover_journal_articles.worklist import write_needs_manual_worklist
 from discovery.discover_journal_articles.zotero_sync import sync_to_zotero
@@ -45,6 +50,17 @@ _DEFAULT_BATCH_SIZE = 25
 _DEFAULT_MAX_RESULTS = 100
 _DEFAULT_MAX_EXAMINED = 300
 _DEFAULT_RELEVANCE_THRESHOLD = 0.5
+
+
+def _source_of(work) -> str:
+    """A Candidate names its source; a Work from resolve_works came from OpenAlex."""
+    return getattr(work, "source", "") or "openalex"
+
+
+def _count_stage(works, funnel: Funnel, stage: str):
+    for work in works:
+        funnel.count(_source_of(work), stage)
+        yield work
 
 
 def _count_retrieved(works, counts: dict):
@@ -95,13 +111,34 @@ def run(args: argparse.Namespace) -> dict:
     if check_references:
         counts.update({"reference_held": 0, "reference_defect": 0, "no_doi_unchecked": 0})
 
+    funnel = Funnel(
+        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"), Query.from_args(args),
+        model=_DEFAULT_MODEL_NAME, threshold=args.relevance_threshold,
+    )
+
+    def record_rejected(work, score):
+        funnel.below_threshold(_source_of(work), manifest_key(work), work.title, score)
+
     model = load_relevance_model()
     works = resolve_works(args.faculty, args.topic, mailto, args.batch_size)
-    unseen_works = skip_already_seen(_count_retrieved(works, counts), manifest, counts)
+    found_works = _count_stage(_count_retrieved(works, counts), funnel, "found")
+    unseen_works = _count_stage(skip_already_seen(found_works, manifest, counts), funnel, "new")
+    # "scored" counts what the scorer pulled and examined, not the one extra it reads to hit its ceiling.
+    examined_sources: list[str] = []
+
+    def note_sources(stream):
+        for work in stream:
+            examined_sources.append(_source_of(work))
+            yield work
+
     scored, examined = select_relevant_works(
-        unseen_works, model, args.relevance_prompt, args.relevance_threshold,
-        args.max_results, args.max_examined,
+        note_sources(unseen_works), model, args.relevance_prompt, args.relevance_threshold,
+        args.max_results, args.max_examined, on_rejected=record_rejected,
     )
+    for source in examined_sources[:examined]:
+        funnel.count(source, "scored")
+    for scored_work in scored:
+        funnel.count(_source_of(scored_work.work), "relevant")
     counts["examined"] = examined
     counts["accepted"] = len(scored)
 
@@ -135,6 +172,7 @@ def run(args: argparse.Namespace) -> dict:
             record_outcome(manifest, key, "fetched", folder=folder.name,
                            metadata={"reference_check_note": reference_note} if reference_note else None)
             counts["fetched"] += 1
+            funnel.count(_source_of(work), "fetched")
             counts["fetched_paths"].append(str(pdf_path))
             if args.zotero:
                 _sync_zotero_if_configured(work, pdf_path, folder.name, args)
@@ -148,11 +186,13 @@ def run(args: argparse.Namespace) -> dict:
                 **({"reference_check_note": reference_note} if reference_note else {}),
             })
             counts["needs_manual"] += 1
+            funnel.count(_source_of(work), "needs_manual")
 
     save_manifest(manifest_file, manifest)
     write_needs_manual_worklist(manifest, args.articles_dir)
     if check_references:
         write_reference_check_file(args.articles_dir, held)
+    funnel.write(args.articles_dir)
     return counts
 
 
@@ -274,6 +314,9 @@ def main():
         print(f"\nWARNING: run stopped early ({counts['stopped_reason']}); the counts above are partial.")
     if counts["needs_manual"] or counts["already_seen"]:
         print(f"Manual-download worklist: {Path(args.articles_dir) / 'needs_manual_downloads.md'}")
+    report = format_report(load_runs(args.articles_dir)[-1:])
+    if report:
+        print(f"\n{report}")
 
 
 if __name__ == "__main__":

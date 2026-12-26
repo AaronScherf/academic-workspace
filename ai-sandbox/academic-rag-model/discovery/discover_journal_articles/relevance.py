@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Callable, Iterable
 
 from discovery.discover_journal_articles.discovery import Work
 
@@ -84,6 +84,7 @@ def select_relevant_works(
     threshold: float,
     max_results: int,
     max_examined: int,
+    on_rejected: Callable[[Work, float | None], None] | None = None,
 ) -> tuple[list[ScoredWork], int]:
     """Consumes `works` lazily (spec S4 step 2): stops examining candidates
     once max_examined have been scored, or once max_results have passed
@@ -92,7 +93,9 @@ def select_relevant_works(
     admitted just because it couldn't be scored well (confirmed real
     2026-09-02: the old no-abstract-fills-leftover-slots behavior let
     completely off-topic candidates flood the worklist whenever one
-    heavily-cited seed paper's citers mostly lacked abstracts)."""
+    heavily-cited seed paper's citers mostly lacked abstracts).
+    `on_rejected`, if given, is told each scored work that failed the
+    threshold (score None if there was nothing to score)."""
     prompt_embedding = embed_text(model, relevance_prompt)
     scored: list[ScoredWork] = []
     seen_titles: set[str] = set()
@@ -113,5 +116,7 @@ def select_relevant_works(
             seen_titles.add(normalized_title)
             if len(scored) >= max_results:
                 break
+        elif on_rejected is not None:
+            on_rejected(work, score)
 
     return scored, examined
