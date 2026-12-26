@@ -199,7 +199,12 @@ def identify(
                 reference_note = decision.caveat or None
 
         candidate = work if isinstance(work, Candidate) else Candidate.from_work(work)
-        key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
+        try:
+            key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
+        except ValueError as err:  # one record that cannot be keyed must not stop the run
+            print(f"WARNING: not recorded: {err}")
+            funnel.failure(source, f"not recorded: {err}")
+            continue
         funnel.count(source, f"identity_{verdict}")
         if key not in relevant_keys:
             relevant_keys.append(key)

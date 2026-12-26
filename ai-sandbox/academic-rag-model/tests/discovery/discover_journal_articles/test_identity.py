@@ -61,6 +61,16 @@ class TestIdentifiers(unittest.TestCase):
     def test_titles_in_other_scripts_get_different_keys(self):
         self.assertNotEqual(key_for(_candidate(title="\u8caf\u84c4")), key_for(_candidate(title="\u9280\u884c")))
 
+    def test_a_title_with_no_letters_or_digits_still_gets_a_key(self):
+        key = key_for(_candidate(title="????"))
+        self.assertRegex(key, r"^title:[0-9a-f]{40}$")
+        self.assertEqual(key_for(_candidate(title="  ???? ")), key)
+        self.assertNotEqual(key_for(_candidate(title="??? ???")), key)
+
+    def test_titles_differing_only_in_vowel_marks_get_different_keys(self):
+        self.assertNotEqual(key_for(_candidate(title="\u0915\u093f\u0924\u093e\u092c")),
+                            key_for(_candidate(title="\u0915\u093e\u0924\u093f\u092c")))
+
     def test_key_for_without_a_title_either_raises(self):
         with self.assertRaises(ValueError):
             key_for(_candidate(title=""))

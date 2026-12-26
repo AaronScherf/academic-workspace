@@ -1068,3 +1068,13 @@ def test_no_fetch_message_names_the_module_to_run(tmp_path, capsys):
     with _fake_openalex([_oa(1)]):
         run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
     assert "discovery.discover_journal_articles.discover --acquire-relevant" in capsys.readouterr().out
+
+
+def test_one_record_that_cannot_be_keyed_does_not_stop_the_run(tmp_path, capsys):
+    works = [_oa(1, title="", doi=None, openalex_id=""), _oa(2)]
+    with _fake_openalex(works):
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", no_fetch=True))
+    assert _statuses(tmp_path) == {"10.1/2": "relevant"}
+    assert "not recorded" in capsys.readouterr().out
+    assert counts["failed_sources"] == ["openalex"]
+    assert "not recorded" in load_runs(tmp_path)[0]["failures"][0]["reason"]

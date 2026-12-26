@@ -196,3 +196,11 @@ class TestUnparseableUrls(unittest.TestCase):
         manifest = {"10.1/a": {"url": "http://[oops", "identifiers": ["http://[oops"]}}
         self.assertIsNone(find_by_ids(manifest, ["http://[bad"]))
         self.assertEqual(find_by_ids(manifest, ["10.1/a", "http://[bad"]), "10.1/a")
+
+
+class TestTitleKey(unittest.TestCase):
+    def test_only_an_empty_title_has_no_key(self):
+        from discovery.discover_journal_articles.manifest import title_key
+        for empty in (None, "", "   "):
+            self.assertIsNone(title_key(empty, 2020, []))
+        self.assertIsNotNone(title_key("????", None, []))

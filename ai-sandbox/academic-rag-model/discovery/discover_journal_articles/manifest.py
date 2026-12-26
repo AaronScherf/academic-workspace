@@ -59,8 +59,10 @@ def is_title_key(key: str) -> bool:
 
 def title_key(title: str | None, year: int | None, authors: list[str]) -> str | None:
     """`title:<sha1 of title|year|first author's surname>`, stable across spellings of case, punctuation and
-    name order; None without a title."""
-    normalized = "".join(c for c in (title or "").casefold() if c.isalnum())
+    name order; None only for an empty title. Letters, marks and digits of any script count; a title with none
+    of them (say "????" from a badly encoded export) is hashed as written."""
+    folded = unicodedata.normalize("NFKC", title or "").casefold()
+    normalized = "".join(c for c in folded if unicodedata.category(c)[0] in "LMN") or (title or "").strip()
     if not normalized:
         return None
     first = unicodedata.normalize("NFKD", (authors[0] if authors else "").split(",")[0].casefold())
