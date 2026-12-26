@@ -149,6 +149,45 @@ class AdapterTests(_Base):
         _, found = self.run_adapter("x.csv", 'Title\n"Cash transfers, revisited"\n')
         self.assertEqual((found[0].doi, found[0].abstract, found[0].openalex_id), (None, None, None))
 
+    def _enriched(self, text, work):
+        self.lookups["resolve_work_by_title"].return_value = work
+        self.lookups["resolve_work_by_title_crossref"].return_value = work
+        _, found = self.run_adapter("x.csv", text)
+        return found[0].doi
+
+    def test_enrichment_rejects_a_different_part_number(self):
+        title = "The economics of rural road building in developing countries, Part "
+        self.assertIsNone(self._enriched(f'Title\n"{title}I"\n', _work(f"{title}II")))
+        self.assertIsNone(self._enriched(f'Title\n"{title}1"\n', _work(f"{title}2")))
+        self.assertEqual(self._enriched(f'Title\n"{title}II"\n', _work(f"{title}II.")), "10.1/found")
+
+    def test_enrichment_rejects_a_different_report_year_in_the_title(self):
+        self.assertIsNone(self._enriched("Title\nAnnual Report of the Development Bank 2018\n",
+                                         _work("Annual Report of the Development Bank 2019")))
+
+    def test_enrichment_rejects_a_different_author_or_year(self):
+        row = "Title,Authors,Year\nCash transfers,Jane M\u00fcller,{}\n"
+        work = _work("Cash transfers")
+        work.authors, work.year = ["Anna Schmidt"], 2000
+        self.assertIsNone(self._enriched(row.format(2000), work))
+        work.authors = ["J. Muller"]
+        self.assertIsNone(self._enriched(row.format(2005), work))
+        self.assertEqual(self._enriched(row.format(2001), work), "10.1/found")
+
+    def test_placeholder_doi_text_is_dropped(self):
+        rows = "Title,DOI\nA,N/A\nB,-\nC,none\nD,doi: 10.5/ok\n"
+        _, found = self.run_adapter("x.csv", rows, enrich=False)
+        self.assertEqual([c.doi for c in found], [None, None, None, "10.5/ok"])
+
+    def test_file_with_no_records_warns(self):
+        path = self.dir / "empty.ris"
+        path.write_text("nothing here", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            found = list(FileImportAdapter(path, "test", "a@example.org").search(Query(), 10))
+        self.assertEqual(found, [])
+        self.assertIn("WARNING", out.getvalue())
+
     def test_record_with_no_match_stays_a_no_doi_candidate(self):
         _, found = self.run_adapter("x.ris", "TY  - RPRT\nTI  - Lonely report\nER  - \n")
         self.assertEqual((found[0].doi, found[0].kind, found[0].title), (None, "report", "Lonely report"))
