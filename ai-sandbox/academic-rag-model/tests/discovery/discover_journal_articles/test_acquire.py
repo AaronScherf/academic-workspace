@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,6 +9,7 @@ from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.funnel import Funnel
 from discovery.discover_journal_articles.identity import record_relevant
 from discovery.discover_journal_articles.manifest import record_outcome
+from discovery.discover_journal_articles.topic_match import TopicIndex
 
 A = "discovery.discover_journal_articles.acquire"
 PDF = AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")
@@ -18,6 +20,28 @@ def _public_dns():
     with patch("discovery.discover_journal_articles.access.socket.getaddrinfo",
                return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]):
         yield
+
+
+@pytest.fixture(autouse=True)
+def topic_index():
+    """No test reaches OpenAlex or downloads a model; by default the index is unavailable."""
+    with patch(f"{A}.load_topic_index", side_effect=OSError("offline")) as load, \
+            patch(f"{A}.load_relevance_model", return_value=_Model()):
+        yield load
+
+
+class _Vector(list):
+    def tolist(self):
+        return list(self)
+
+
+class _Model:
+    def encode(self, text, normalize_embeddings=True):
+        return _Vector([float("annual" in text.lower()), float("crop" in text.lower())])
+
+
+def _index():
+    return TopicIndex(names=["economics", "agricultural-science"], texts=["annual", "crop"], level="concept")
 
 
 def _paper(n=1, **fields):
@@ -201,3 +225,47 @@ def test_a_deadline_inside_one_papers_url_chain_leaves_it_relevant(tmp_path, pap
     assert access.call_count == 1 and counts["stopped_reason"] == "time_budget_exhausted"
     assert (counts["fetched"], counts["needs_manual"]) == (0, 0)
     assert [manifest[k]["status"] for k in keys] == ["relevant"] * papers
+
+
+def _sidecar(folder):
+    return json.loads(next(folder.glob("*.meta.json")).read_text(encoding="utf-8"))
+
+
+def test_reports_go_to_the_nearest_topic_and_the_index_loads_once(tmp_path, topic_index):
+    topic_index.side_effect = None
+    topic_index.return_value = _index()
+    manifest = {}
+    keys = [record_relevant(manifest, _report(title=t, urls=[f"https://example.org/{n}.pdf"]), 0.8, "abstract")
+            for n, t in enumerate(("Annual evaluation", "Crop survey"))]
+
+    _acquire(tmp_path, manifest)
+
+    assert [manifest[k]["folder"] for k in keys] == ["economics", "agricultural-science"]
+    assert _sidecar(tmp_path / "agricultural-science")["topic_match_score"] == 1.0
+    assert topic_index.call_count == 1
+
+
+def test_openalex_papers_need_no_topic_index(tmp_path, topic_index):
+    manifest = {}
+    record_relevant(manifest, _paper(), 0.8, "abstract")
+    _acquire(tmp_path, manifest)
+    assert topic_index.call_count == 0
+    assert "topic_match_score" not in _sidecar(tmp_path / "economics")
+
+
+def test_an_unavailable_index_is_tried_once_and_uses_misc(tmp_path, topic_index, capsys):
+    manifest = {}
+    keys = [record_relevant(manifest, _report(issuer_doc_id=d), 0.8, "abstract") for d in ("D1", "D2")]
+    _acquire(tmp_path, manifest)
+    assert [manifest[k]["folder"] for k in keys] == ["misc", "misc"]
+    assert topic_index.call_count == 1 and "WARNING" in capsys.readouterr().out
+
+
+def test_a_paper_with_a_listed_project_folder_goes_there(tmp_path, topic_index):
+    (tmp_path / ".discovery").mkdir()
+    (tmp_path / ".discovery" / "project_folders.json").write_text('["evidence-map"]', encoding="utf-8")
+    manifest = {}
+    key = record_relevant(manifest, _paper(), 0.8, "abstract")
+    manifest[key]["projects"] = ["other", "evidence-map"]
+    _acquire(tmp_path, manifest)
+    assert manifest[key]["folder"] == "evidence-map" and topic_index.call_count == 0

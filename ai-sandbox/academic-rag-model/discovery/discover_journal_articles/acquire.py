@@ -16,9 +16,11 @@ from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import doi_url
 from discovery.discover_journal_articles.funnel import Funnel
 from discovery.discover_journal_articles.identity import transition
+from discovery.discover_journal_articles.manifest import load_project_folders
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
-from discovery.discover_journal_articles.relevance import source_of
-from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
+from discovery.discover_journal_articles.relevance import load_relevance_model, source_of
+from discovery.discover_journal_articles.topic_match import load_topic_index, topic_index_path
+from discovery.discover_journal_articles.topic_routing import needs_topic_index, pdf_filename, route_with_score
 
 
 def acquire(
@@ -34,6 +36,18 @@ def acquire(
     def count(candidate: Candidate, stage: str) -> None:
         if funnel is not None:
             funnel.count(source_of(candidate), stage)
+
+    project_folders = load_project_folders(articles_dir)
+    topics: list[tuple] = []  # (index, model) once a paper has needed them
+
+    def topic_matcher() -> tuple:
+        if not topics:
+            try:
+                topics.append((load_topic_index(topic_index_path(articles_dir)), load_relevance_model()))
+            except Exception as err:
+                print(f"WARNING: the OpenAlex topic index is unavailable ({err})")
+                topics.append((None, None))
+        return topics[0]
 
     for key in list(manifest) if keys is None else keys:
         entry = manifest.get(key)
@@ -73,17 +87,20 @@ def acquire(
                 counts["stopped_reason"] = "time_budget_exhausted"
                 break
 
+        score = None
         if entry.get("folder"):
             folder = Path(articles_dir) / entry["folder"]
             folder.mkdir(parents=True, exist_ok=True)
         else:
-            folder = route_to_folder(articles_dir, candidate)
+            project = next((s for s in entry.get("projects") or [] if s in project_folders), None)
+            index, model = topic_matcher() if not project and needs_topic_index(candidate) else (None, None)
+            folder, score = route_with_score(articles_dir, candidate, project, index, model)
 
         if result is not None and result.status == "fetched":
             pdf_path = folder / pdf_filename(candidate)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, candidate, entry.get("relevance_score"), result.tier,
-                          projects=entry.get("projects"), reference_note=note)
+                          projects=entry.get("projects"), reference_note=note, topic_match_score=score)
             transition(manifest, key, "fetched", folder=folder.name, metadata=metadata)
             counts["fetched"] += 1
             counts["fetched_paths"].append(str(pdf_path))

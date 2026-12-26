@@ -34,6 +34,44 @@ def route_to_folder(articles_dir, work: Work | Candidate) -> Path:
     return folder
 
 
+def needs_topic_index(candidate: Work | Candidate) -> bool:
+    """False for an OpenAlex paper with concepts: it is routed by them, as before."""
+    return not (candidate.concepts and (getattr(candidate, "source", "") or "openalex") == "openalex")
+
+
+def route_with_score(
+    articles_dir, candidate: Work | Candidate, project_folder: str | None = None, index=None, model=None,
+) -> tuple[Path, float | None]:
+    """The paper's folder, and the topic match score when the nearest OpenAlex topic chose it: the project folder
+    if given; else concept routing for OpenAlex papers; else the nearest topic of `index` (a
+    topic_match.TopicIndex), which falls back to misc, with a warning, only when the index or model is missing."""
+    if project_folder:
+        folder, score = Path(articles_dir) / project_folder, None
+    elif not needs_topic_index(candidate):
+        return route_to_folder(articles_dir, candidate), None
+    else:
+        from discovery.discover_journal_articles.topic_match import nearest_topic  # it imports this module
+
+        name, score = "misc", None
+        if index is None or model is None:
+            print(f"WARNING: no topic index; {candidate.title!r} goes to misc")
+        else:
+            try:
+                name, score = nearest_topic(candidate, index, model)
+            except Exception as err:
+                print(f"WARNING: topic matching failed ({err}); {candidate.title!r} goes to misc")
+        folder = Path(articles_dir) / name
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder, score
+
+
+def route_candidate(
+    articles_dir, candidate: Work | Candidate, project_folder: str | None = None, index=None, model=None,
+) -> Path:
+    """route_with_score without the score."""
+    return route_with_score(articles_dir, candidate, project_folder, index, model)[0]
+
+
 def pdf_filename(work: Work | Candidate) -> str:
     """Lives here, not in discovery.py alongside Work, specifically to
     avoid a circular import: this needs sanitize_topic_name(), and
