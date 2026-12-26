@@ -95,7 +95,7 @@ def _settle_marks(manifest: dict, articles_dir) -> set[str]:
         elif mark == "x":
             if md_files is None:
                 md_files = find_converted_md_files(articles_dir)
-            match = is_confirmed_downloaded(None if key.startswith("http") else key, entry.get("title", ""), md_files,
+            match = is_confirmed_downloaded(key if is_doi_key(key) else None, entry.get("title", ""), md_files,
                                             (entry.get("issuer_doc_id") or "",))
             if match:
                 entry["status"] = "downloaded"

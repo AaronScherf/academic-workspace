@@ -1,12 +1,26 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from discovery.discover_journal_articles.worklist import (
     write_metadata_audit_flags_worklist,
     write_needs_manual_worklist,
     write_snowball_candidates_worklist,
 )
+
+
+class TestTickedKeyAsDoi(unittest.TestCase):
+    def test_only_a_doi_key_is_searched_for_as_a_doi(self):
+        keys = {"10.1/abc": "10.1/abc", "wb:pad1": None, "https://e.org/r": None}
+        for key, expected in keys.items():
+            manifest = {key: {"status": "needs_manual", "title": "T", "doi_url": "https://e.org/link"}}
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "needs_manual_downloads.md").write_text("- [x] [T](https://e.org/link)\n", encoding="utf-8")
+                with patch("discovery.discover_journal_articles.worklist.is_confirmed_downloaded",
+                           return_value=None) as confirm:
+                    write_needs_manual_worklist(manifest, tmp)
+            self.assertEqual(confirm.call_args.args[0], expected, key)
 
 
 class TestWriteNeedsManualWorklist(unittest.TestCase):
