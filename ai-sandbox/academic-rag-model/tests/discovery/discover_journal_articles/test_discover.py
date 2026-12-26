@@ -575,3 +575,33 @@ def test_check_references_writes_the_caveat_into_the_sidecar(tmp_path):
     sidecars = list(tmp_path.rglob("*.meta.json"))
     assert len(sidecars) == 1
     assert "no publication year" in json.loads(sidecars[0].read_text(encoding="utf-8"))["reference_check_note"]
+
+
+def _run_no_year(tmp_path, access):
+    from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant_works", return_value=([ScoredWork(work=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
+         patch(f"{D}.resolve_full_text", return_value=access), \
+         patch(f"{D}.make_client", return_value=NoYearRegistry()):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
+    from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+    return load_manifest(manifest_path(tmp_path))["10.1234/a"]
+
+
+def test_the_caveat_stays_on_the_manifest_entry_of_a_work_that_goes_to_manual_download(tmp_path):
+    entry = _run_no_year(tmp_path, AccessResult(status="needs_manual"))
+    assert entry["status"] == "needs_manual"
+    assert "no publication year" in entry["reference_check_note"]
+
+
+def test_the_caveat_stays_on_the_manifest_entry_of_a_fetched_work(tmp_path):
+    entry = _run_no_year(tmp_path, AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access"))
+    assert entry["status"] == "fetched"
+    assert "no publication year" in entry["reference_check_note"]
+
+
+def test_a_confirmed_work_has_no_note_on_its_manifest_entry(tmp_path):
+    counts, _ = _run_checked(tmp_path, [_real_work(1, "10.1234/a")], check_references=True)
+    from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
+    assert "reference_check_note" not in load_manifest(manifest_path(tmp_path))["10.1234/a"]

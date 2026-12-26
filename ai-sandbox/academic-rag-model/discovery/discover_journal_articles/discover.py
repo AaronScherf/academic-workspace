@@ -132,7 +132,8 @@ def run(args: argparse.Namespace) -> dict:
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, work, scored_work.score, result.tier, reference_note=reference_note)
-            record_outcome(manifest, key, "fetched", folder=folder.name)
+            record_outcome(manifest, key, "fetched", folder=folder.name,
+                           metadata={"reference_check_note": reference_note} if reference_note else None)
             counts["fetched"] += 1
             counts["fetched_paths"].append(str(pdf_path))
             if args.zotero:
@@ -144,6 +145,7 @@ def run(args: argparse.Namespace) -> dict:
                 "authors": work.authors,
                 "year": work.year,
                 "doi_url": doi_url(work),
+                **({"reference_check_note": reference_note} if reference_note else {}),
             })
             counts["needs_manual"] += 1
 

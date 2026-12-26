@@ -135,3 +135,12 @@ class TestStamping(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_the_sidecar_of_a_manual_download_carries_the_reference_check_note():
+    entry = {**_entry(TITLE_A, status="needs_manual"), "reference_check_note": "registry gives no publication year; author and title agree"}
+    assert mi.sidecar_data("10.1/aaa", entry)["reference_check_note"] == "registry gives no publication year; author and title agree"
+
+
+def test_a_manual_download_without_a_note_gets_no_note_key():
+    assert "reference_check_note" not in mi.sidecar_data("10.1/aaa", _entry(TITLE_A, status="needs_manual"))

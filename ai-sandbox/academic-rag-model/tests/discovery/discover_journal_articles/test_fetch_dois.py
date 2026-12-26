@@ -143,13 +143,14 @@ def _doi_file(tmp_path, text):
     return str(path)
 
 
-def _run_with_mocks(tmp_path, text, client=None, **overrides):
+def _run_with_mocks(tmp_path, text, client=None, access_result=None, **overrides):
     articles = tmp_path / "articles"
     articles.mkdir(exist_ok=True)
     with patch("discovery.discover_journal_articles.fetch_dois.resolve_work_by_doi",
                side_effect=lambda doi, mailto: _work(doi)) as resolve, \
          patch("discovery.discover_journal_articles.fetch_dois.resolve_full_text",
-               return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")) as access, \
+               return_value=access_result or AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")
+               ) as access, \
          patch(GATE_CLIENT, return_value=client or RecordedRegistry()):
         results = run(_args(str(articles), doi_file=_doi_file(tmp_path, text), folder="Check", **overrides))
     return results, articles, resolve, access
@@ -265,3 +266,15 @@ def test_report_footer_ignores_a_check_file_left_by_an_earlier_run(tmp_path, mon
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall")):
         fetch_dois.main()
     assert "reference_check.md" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("access_result,status", [
+    (AccessResult(status="needs_manual"), "needs_manual"),
+    (AccessResult(status="fetched", content=b"%PDF-1.4", tier="unpaywall"), "fetched")])
+def test_the_caveat_stays_on_the_manifest_entry(tmp_path, access_result, status):
+    from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
+    _, articles, _, _ = _run_with_mocks(
+        tmp_path, "10.1234/a  # Smith (2020). Mobile money and household savings in Kenya.\n",
+        client=NoYearRegistry(), access_result=access_result, check_references=True)
+    entry = load_manifest(manifest_path(articles))["10.1234/a"]
+    assert entry["status"] == status and "no publication year" in entry["reference_check_note"]

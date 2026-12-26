@@ -89,7 +89,7 @@ def sidecar_data(key: str, entry: dict) -> dict:
         "doi": _doi_of(key, entry), "openalex_id": entry.get("openalex_id"), "concepts": [], "topics": [],
         "source_tier": SOURCE_TIER, "relevance_score": None, "page_count": None,
         "kind": entry_kind(key, entry),
-        **{k: entry[k] for k in ("issuer", "issuer_doc_id", "url", "projects") if entry.get(k)},
+        **{k: entry[k] for k in ("issuer", "issuer_doc_id", "url", "projects", "reference_check_note") if entry.get(k)},
     }
 
 

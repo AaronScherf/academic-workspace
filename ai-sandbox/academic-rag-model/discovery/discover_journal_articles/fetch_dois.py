@@ -152,12 +152,14 @@ def run(args: argparse.Namespace) -> list[dict]:
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, work, None, result.tier, projects=projects, reference_note=reference_note)
             record_outcome(manifest, key, "fetched", folder=folder.name,
-                           metadata={"projects": projects} if projects else None)
+                           metadata={**({"projects": projects} if projects else {}),
+                                     **({"reference_check_note": reference_note} if reference_note else {})} or None)
             rec["outcome"], rec["tier"] = "fetched", result.tier
         else:
             record_outcome(manifest, key, "needs_manual", folder=folder.name, metadata={
                 "title": work.title, "authors": work.authors, "year": work.year, "doi_url": doi_url(work),
                 **({"projects": projects} if projects else {}),
+                **({"reference_check_note": reference_note} if reference_note else {}),
             })
             rec["outcome"] = "needs_manual"
         save_manifest(manifest_file, manifest)  # per DOI: an interrupted run keeps what it fetched

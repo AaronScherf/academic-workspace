@@ -170,7 +170,8 @@ def confirm(args) -> dict:
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, work, entry.get("relevance_score"), result.tier, reference_note=reference_note)
-            record_outcome(manifest, key, "fetched", folder=folder.name)
+            record_outcome(manifest, key, "fetched", folder=folder.name,
+                           metadata={"reference_check_note": reference_note} if reference_note else None)
             counts["fetched"] += 1
         else:
             record_outcome(manifest, key, "needs_manual", folder=folder.name, metadata={
@@ -178,6 +179,7 @@ def confirm(args) -> dict:
                 "authors": entry.get("authors", work.authors),
                 "year": entry.get("year", work.year),
                 "doi_url": entry.get("doi_url") or doi_url(work),
+                **({"reference_check_note": reference_note} if reference_note else {}),
             })
             counts["needs_manual"] += 1
 

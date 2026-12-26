@@ -231,7 +231,7 @@ README lists.
 | Result | What happens | Report outcome |
 |---|---|---|
 | Registry confirms the citation | fetched as usual | the usual outcome, `Checked: yes` |
-| Author and title agree but the registry record has no year | fetched; the paper's `.meta.json` gets a `reference_check_note` saying the year was not confirmed | the usual outcome, `Checked: yes` |
+| Author and title agree but the registry record has no year | fetched; the manifest entry and the paper's `.meta.json` get a `reference_check_note` saying the year was not confirmed (a work that goes to the manual-download list keeps the note, and `manual_identity` copies it into the sidecar of the file you download) | the usual outcome, `Checked: yes` |
 | DOI unregistered, or its record is a different work | not fetched, no manifest entry | `reference_defect` |
 | Label without a title (author and year only), no label at all, or a match the checker cannot settle | not fetched, no manifest entry | `reference_held` |
 | OpenAlex work with no DOI (`discover`) | fetched | counted as `no_doi_unchecked` |

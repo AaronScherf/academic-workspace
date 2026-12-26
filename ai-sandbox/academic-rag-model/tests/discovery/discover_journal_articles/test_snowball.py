@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from discovery.discover_journal_articles.access import AccessResult
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.relevance import ScoredWork
@@ -366,3 +368,20 @@ def test_confirm_summary_without_the_flag_has_no_reference_line(tmp_path):
     text = confirm_summary({"confirmed": 1, "fetched": 1, "needs_manual": 0}, str(tmp_path))
     assert "Reference check" not in text
 
+
+@patch("discovery.discover_journal_articles.snowball.make_client")
+@patch("discovery.discover_journal_articles.snowball.resolve_work_by_doi")
+@patch("discovery.discover_journal_articles.snowball.resolve_full_text")
+@pytest.mark.parametrize("status,content", [("needs_manual", None), ("fetched", b"%PDF-1.4")])
+def test_confirm_keeps_the_caveat_on_the_manifest_entry(mock_access, mock_by_doi, mock_client, status, content, tmp_path):
+    from discovery.discover_journal_articles.manifest import load_manifest
+    from tests.discovery.discover_journal_articles.test_reference_gate import NoYearRegistry
+    mock_client.return_value = NoYearRegistry()
+    path = _ticked_proposal(str(tmp_path), "10.1234/a")
+    work = _work(1, doi="10.1234/a")
+    work.title, work.authors, work.year = "Mobile money and household savings in Kenya", ["Ada Smith"], 2020
+    mock_by_doi.return_value = work
+    mock_access.return_value = AccessResult(status=status, content=content, tier="open_access")
+    confirm(_confirm_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
+    entry = load_manifest(path)["10.1234/a"]
+    assert entry["status"] == status and "no publication year" in entry["reference_check_note"]
