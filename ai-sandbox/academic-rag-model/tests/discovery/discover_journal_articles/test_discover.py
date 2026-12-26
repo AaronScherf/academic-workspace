@@ -31,7 +31,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_fetched_work_writes_pdf_and_sidecar_and_updates_manifest(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -57,7 +57,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_needs_manual_work_recorded_without_pdf(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -75,7 +75,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_needs_manual_work_still_gets_a_folder_and_link(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -101,7 +101,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_run_writes_needs_manual_worklist(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -121,7 +121,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works")
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_already_seen_work_is_filtered_before_relevance_scoring(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -159,7 +159,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.discover.sync_to_zotero")
     def test_zotero_sync_called_only_when_flag_set_and_configured(
         self, mock_sync, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
@@ -179,7 +179,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     @patch("discovery.discover_journal_articles.discover.sync_to_zotero")
     def test_zotero_sync_skipped_without_flag(
         self, mock_sync, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
@@ -196,7 +196,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_examined_and_accepted_are_reported_separately(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -213,7 +213,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works")
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_retrieved_counts_every_candidate_before_dedup(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -251,7 +251,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_stops_cleanly_when_time_budget_is_exhausted(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model, mock_monotonic
     ):
@@ -273,7 +273,7 @@ class TestRun(unittest.TestCase):
     @patch("discovery.discover_journal_articles.discover.load_relevance_model", return_value=MagicMock())
     @patch("discovery.discover_journal_articles.discover.resolve_works", return_value=iter([]))
     @patch("discovery.discover_journal_articles.discover.select_relevant")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_no_time_budget_means_stopped_reason_is_none(
         self, mock_resolve_full_text, mock_select, mock_resolve_works, mock_load_model
     ):
@@ -289,7 +289,7 @@ class TestRun(unittest.TestCase):
 
     @patch("discovery.discover_journal_articles.discover.load_relevance_model")
     @patch("discovery.discover_journal_articles.discover.resolve_works")
-    @patch("discovery.discover_journal_articles.discover.resolve_full_text")
+    @patch("discovery.discover_journal_articles.acquire.resolve_full_text")
     def test_rerun_does_not_spend_ceiling_on_known_papers(
         self, mock_resolve_full_text, mock_resolve_works, mock_load_model
     ):
@@ -536,6 +536,7 @@ if __name__ == "__main__":
 import pytest
 
 from tests.discovery.discover_journal_articles.test_reference_gate import RecordedRegistry
+from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
 
 D = "discovery.discover_journal_articles.discover"
 RIGHT_TITLE = "Mobile money and household savings in Kenya"
@@ -550,7 +551,7 @@ def _run_checked(tmp_path, works, **overrides):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=w, score=0.9) for w in works], len(works))), \
-         patch(f"{D}.resolve_full_text",
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")) as access, \
          patch(f"{D}.make_client", return_value=RecordedRegistry()):
         counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", **overrides))
@@ -575,7 +576,9 @@ def test_check_references_blocks_a_work_whose_doi_belongs_to_another_paper(tmp_p
 
 
 def test_check_references_fetches_a_work_with_no_doi_and_counts_it(tmp_path):
-    counts, access = _run_checked(tmp_path, [_real_work(1, None)], check_references=True)
+    work = _real_work(1, None)
+    work.oa_url = "https://example.org/a.pdf"  # with nothing to try, no download is attempted
+    counts, access = _run_checked(tmp_path, [work], check_references=True)
     assert counts["fetched"] == 1 and counts["no_doi_unchecked"] == 1 and access.call_count == 1
 
 
@@ -584,7 +587,7 @@ def test_flag_off_adds_no_reference_counts_and_never_builds_a_client(tmp_path):
         with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
              patch(f"{D}.resolve_works", return_value=iter([])), \
              patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/b"), score=0.9)], 1)), \
-             patch(f"{D}.resolve_full_text",
+             patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                    return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")):
             counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
     assert counts["fetched"] == 1
@@ -598,7 +601,7 @@ def test_check_references_writes_the_caveat_into_the_sidecar(tmp_path):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
-         patch(f"{D}.resolve_full_text",
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text",
                return_value=AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access")), \
          patch(f"{D}.make_client", return_value=NoYearRegistry()):
         counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
@@ -613,7 +616,7 @@ def _run_no_year(tmp_path, access):
     with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
          patch(f"{D}.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_real_work(1, "10.1234/a"), score=0.9)], 1)), \
-         patch(f"{D}.resolve_full_text", return_value=access), \
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text", return_value=access), \
          patch(f"{D}.make_client", return_value=NoYearRegistry()):
         run(_args(articles_dir=str(tmp_path), mailto="me@example.com", check_references=True))
     from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
@@ -636,3 +639,20 @@ def test_a_confirmed_work_has_no_note_on_its_manifest_entry(tmp_path):
     counts, _ = _run_checked(tmp_path, [_real_work(1, "10.1234/a")], check_references=True)
     from discovery.discover_journal_articles.manifest import load_manifest, manifest_path
     assert "reference_check_note" not in load_manifest(manifest_path(tmp_path))["10.1234/a"]
+
+
+def test_a_time_budget_stop_leaves_unattempted_papers_recorded_as_relevant(tmp_path, capsys):
+    with patch(f"{D}.load_relevance_model", return_value=MagicMock()), \
+         patch(f"{D}.resolve_works", return_value=iter([])), \
+         patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_work(1), score=0.9)], 1)), \
+         patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), \
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text") as access:
+        counts = run(_args(articles_dir=str(tmp_path), mailto="me@example.com", time_budget_seconds=1))
+    assert access.call_count == 0 and counts["stopped_reason"] == "time_budget_exhausted"
+    assert load_manifest(manifest_path(tmp_path))["10.1/abc"]["status"] == "relevant"
+    assert "recorded as relevant" in capsys.readouterr().out
+
+
+def test_a_repeat_of_one_doi_in_a_run_is_fetched_once(tmp_path):
+    counts, access = _run_checked(tmp_path, [_real_work(1, "10.1234/a"), _real_work(2, "10.1234/a")])
+    assert access.call_count == 1 and counts["fetched"] == 1

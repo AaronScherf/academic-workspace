@@ -66,3 +66,17 @@ def test_sidecar_records_a_reference_check_caveat_only_when_there_is_one(tmp_pat
     assert "reference_check_note" not in json.loads(sidecar_path(plain).read_text(encoding="utf-8"))
     assert json.loads(sidecar_path(noted).read_text(encoding="utf-8"))["reference_check_note"] == (
         "registry gives no publication year")
+
+
+def test_sidecar_records_source_kind_issuer_when_present_and_omits_them_otherwise(tmp_path):
+    from discovery.discover_journal_articles.candidate import Candidate
+
+    optional = ("source", "source_id", "kind", "issuer", "topic_match_score")
+    write_sidecar(tmp_path / "plain.pdf", _work(), 0.9, "open_access")
+    plain = json.loads((tmp_path / "plain.meta.json").read_text(encoding="utf-8"))
+    assert not set(optional) & set(plain)
+
+    report = Candidate(title="R", source="file_import", source_id="row-3", kind="evaluation", issuer="IEG")
+    write_sidecar(tmp_path / "report.pdf", report, 0.9, "open_access", topic_match_score=0.0)
+    data = json.loads((tmp_path / "report.meta.json").read_text(encoding="utf-8"))
+    assert [data[k] for k in optional] == ["file_import", "row-3", "evaluation", "IEG", 0.0]

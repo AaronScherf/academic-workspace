@@ -155,7 +155,7 @@ def test_run_appends_its_funnel_to_the_log(tmp_path):
     )
     with patch(f"{D}.load_relevance_model", return_value=_fake_model({"savings", "Kept", "Manual"})), \
          patch(f"{D}.resolve_works", return_value=iter(works)), \
-         patch(f"{D}.resolve_full_text", side_effect=[
+         patch("discovery.discover_journal_articles.acquire.resolve_full_text", side_effect=[
              AccessResult(status="fetched", content=b"%PDF-1.4", tier="open_access"),
              AccessResult(status="needs_manual"),
          ]):
@@ -165,7 +165,7 @@ def test_run_appends_its_funnel_to_the_log(tmp_path):
                            "stopped_reason", "fetched_paths"}
     [record] = load_runs(tmp_path)
     assert record["counts"] == {"openalex": {
-        "found": 3, "new": 3, "scored": 3, "relevant": 2, "fetched": 1, "needs_manual": 1,
+        "found": 3, "new": 3, "scored": 3, "relevant": 2, "fetch_attempted": 2, "fetched": 1, "needs_manual": 1,
     }}
     assert record["query"]["topics"] == ["cash"] and record["query"]["relevance_prompt"] == "savings"
     assert record["model"] == "all-MiniLM-L6-v2" and record["threshold"] == 0.5
@@ -225,7 +225,7 @@ def test_run_counts_works_the_reference_gate_holds(tmp_path):
          patch(f"{D}.resolve_works", return_value=iter([])), \
          patch(f"{D}.select_relevant", return_value=([ScoredCandidate(candidate=_work(1, "a"), score=0.9)], 0)), \
          patch(f"{D}.make_client", return_value=MagicMock()), \
-         patch(f"{D}.decide", return_value=held):
+         patch("discovery.discover_journal_articles.identity.decide", return_value=held):
         run(_args(tmp_path, check_references=True))
 
     [record] = load_runs(tmp_path)

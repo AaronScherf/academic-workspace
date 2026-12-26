@@ -270,7 +270,7 @@ class TestResolveFullText(unittest.TestCase):
 
         result = resolve_full_text(work, "me@example.com")
 
-        self.assertEqual(result, AccessResult(status="needs_manual"))
+        self.assertEqual(result, AccessResult(status="needs_manual", reason="no_open_access_copy"))
 
     @patch("discovery.discover_journal_articles.access.fetch_with_retries")
     def test_pdf_content_type_with_non_pdf_bytes_is_rejected(self, mock_fetch):
@@ -403,6 +403,38 @@ class TestLandingPageFollowSafety(unittest.TestCase):
         self.assertIsNone(_download("https://a.org/x"))
         self.assertEqual(mock_fetch.call_count, 2)  # landing + first hop; the internal Location is never fetched
         self.assertFalse(mock_fetch.call_args_list[1].kwargs.get("allow_redirects", True))
+
+
+class TestFailureReason(unittest.TestCase):
+    def _reason(self, *responses, **work_fields):
+        with patch("discovery.discover_journal_articles.access.fetch_with_retries", side_effect=list(responses)):
+            return resolve_full_text(_work(**{"doi": None, **work_fields}), "me@example.com").reason
+
+    @staticmethod
+    def _error(status):
+        from discovery.discover_journal_articles.http_utils import FetchError
+        return FetchError("failed", status_code=status)
+
+    def test_refused_download_is_a_paywall(self):
+        for status in (401, 402, 403):
+            self.assertEqual(self._reason(self._error(status), oa_url="https://x.com/p.pdf"), "paywall", status)
+
+    def test_missing_or_unreachable_is_link_dead(self):
+        for status in (404, 410, None):
+            self.assertEqual(self._reason(self._error(status), oa_url="https://x.com/p.pdf"), "link_dead", status)
+
+    def test_a_page_that_is_not_a_pdf_offers_no_file(self):
+        self.assertEqual(self._reason(_html_response(), oa_url="https://x.com/p"), "no_file_offered")
+
+    def test_paywall_outweighs_a_dead_link_elsewhere_in_the_chain(self):
+        reason = self._reason(self._error(404), self._error(403), oa_url="https://x.com/p.pdf", arxiv_id="2401.1")
+        self.assertEqual(reason, "paywall")
+
+    def test_no_candidate_url(self):
+        self.assertEqual(self._reason(), "no_open_access_copy")
+
+    def test_a_fetched_result_has_no_reason(self):
+        self.assertIsNone(self._reason(_pdf_response(), oa_url="https://x.com/p.pdf"))
 
 
 if __name__ == "__main__":

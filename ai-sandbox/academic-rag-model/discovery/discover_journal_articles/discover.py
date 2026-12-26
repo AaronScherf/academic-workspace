@@ -18,27 +18,26 @@ from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
 from discovery.discover_journal_articles.access import resolve_full_text
+from discovery.discover_journal_articles.acquire import acquire
 from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
+from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import (
-    doi_url,
     resolve_work_by_doi,
     resolve_work_by_openalex_id,
     resolve_works,
 )
 from discovery.discover_journal_articles.funnel import Funnel, format_report, load_runs
-from discovery.discover_journal_articles.identity import transition
+from discovery.discover_journal_articles.identity import identity_decision, record_relevant, transition
 from discovery.discover_journal_articles.manifest import (
     load_manifest,
-    manifest_key,
     manifest_path,
-    record_outcome,
     save_manifest,
     skip_already_seen,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
 from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.reference_gate import (
-    build_citation, decide, make_client, write_reference_check_file,
+    build_citation, make_client, write_reference_check_file,
 )
 from discovery.discover_journal_articles.relevance import (
     _DEFAULT_MODEL_NAME, load_relevance_model, score_candidates, select_relevant, source_of,
@@ -131,52 +130,40 @@ def run(args: argparse.Namespace) -> dict:
     counts["examined"] = examined
     counts["accepted"] = len(scored)
 
+    relevant_keys: list[str] = []
     for scored_work in scored:
-        if deadline is not None and time.monotonic() >= deadline:
-            counts["stopped_reason"] = "time_budget_exhausted"
-            break
-
         work = scored_work.candidate
-        key = manifest_key(work)
-
         reference_note = None
         if check_references:
+            # The check needs the network, so it stops at the deadline; an unchecked paper is not recorded.
+            if deadline is not None and time.monotonic() >= deadline:
+                counts["stopped_reason"] = "time_budget_exhausted"
+                break
             if work.doi is None:
                 counts["no_doi_unchecked"] += 1
             else:
-                citation = build_citation(work)
-                decision = decide(citation, work.doi, client)
-                if not decision.fetch:
+                verdict, decision = identity_decision(work, client, check_references)
+                if verdict == "held":
                     counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
-                    held.append((citation, work.doi))
+                    held.append((build_citation(work), work.doi))
                     funnel.count(source_of(work), "identity_held")
                     continue
                 reference_note = decision.caveat or None
 
-        result = resolve_full_text(work, mailto, core_api_key, deadline=deadline)
-        if result.status == "fetched":
-            folder = route_to_folder(args.articles_dir, work)
-            pdf_path = folder / pdf_filename(work)
-            write_bytes_atomic(pdf_path, result.content)
-            write_sidecar(pdf_path, work, scored_work.score, result.tier, reference_note=reference_note)
-            record_outcome(manifest, key, "fetched", folder=folder.name,
-                           metadata={"reference_check_note": reference_note} if reference_note else None)
-            counts["fetched"] += 1
-            funnel.count(source_of(work), "fetched")
-            counts["fetched_paths"].append(str(pdf_path))
-            if args.zotero:
-                _sync_zotero_if_configured(work, pdf_path, folder.name, args)
-        else:
-            folder = route_to_folder(args.articles_dir, work)
-            record_outcome(manifest, key, "needs_manual", folder=folder.name, metadata={
-                "title": work.title,
-                "authors": work.authors,
-                "year": work.year,
-                "doi_url": doi_url(work),
-                **({"reference_check_note": reference_note} if reference_note else {}),
-            })
-            counts["needs_manual"] += 1
-            funnel.count(source_of(work), "needs_manual")
+        candidate = work if isinstance(work, Candidate) else Candidate.from_work(work)
+        key = record_relevant(manifest, candidate, scored_work.score, scored_work.scored_from, reference_note)
+        if key not in relevant_keys:
+            relevant_keys.append(key)
+
+    zotero = (lambda c, path, folder: _sync_zotero_if_configured(c, path, folder, args)) if args.zotero else None
+    acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
+                       deadline=deadline, funnel=funnel, zotero=zotero)
+    for name in ("fetched", "needs_manual", "fetched_paths"):
+        counts[name] = acquired[name]
+    counts["stopped_reason"] = counts["stopped_reason"] or acquired["stopped_reason"]
+    if counts["stopped_reason"]:
+        print("WARNING: the time budget ran out before every relevant paper was tried; papers recorded as relevant "
+              "but not tried stay recorded as relevant.")
 
     save_manifest(manifest_file, manifest)
     write_needs_manual_worklist(manifest, args.articles_dir)

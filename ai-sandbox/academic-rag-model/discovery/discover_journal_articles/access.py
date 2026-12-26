@@ -58,6 +58,21 @@ class AccessResult:
     status: str  # "fetched" or "needs_manual"
     content: bytes | None = None
     tier: str | None = None
+    # Why nothing was fetched: "paywall", "no_file_offered", "link_dead" or "no_open_access_copy". None when a file
+    # was fetched, or when the deadline stopped the chain before any download.
+    reason: str | None = None
+
+
+# The most telling first: one reason is reported for a whole chain of attempted URLs.
+_REASON_ORDER = ("paywall", "no_file_offered", "link_dead")
+
+
+def _error_reason(error: FetchError) -> str:
+    if error.status_code in (401, 402, 403):
+        return "paywall"
+    if error.status_code in (None, 404, 410):
+        return "link_dead"
+    return "no_file_offered"
 
 
 def try_unpaywall(doi: str | None, mailto: str) -> str | None:
@@ -179,17 +194,18 @@ def _is_public_http_url(url: str) -> bool:
         return False
 
 
-def _fetch_followup_pdf(url: str) -> bytes | None:
+def _fetch_followup_pdf(url: str, failures: list[str]) -> bytes | None:
     """Fetches a page-advertised PDF link without credentials, following at most _MAX_FOLLOW_REDIRECTS redirects
     by hand so every Location is re-validated (requests would otherwise follow them unchecked)."""
     for _ in range(_MAX_FOLLOW_REDIRECTS + 1):
         if not _is_public_http_url(url):
-            return None
+            break
         try:
             response = fetch_with_retries(
                 "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30, allow_redirects=False,
             )
-        except FetchError:
+        except FetchError as err:
+            failures.append(_error_reason(err))
             return None
         location = response.headers.get("Location")
         if response.status_code in (301, 302, 303, 307, 308) and location:
@@ -197,30 +213,36 @@ def _fetch_followup_pdf(url: str) -> bytes | None:
             continue
         if response.status_code == 200 and is_pdf_response(response) and is_valid_pdf_bytes(response.content):
             return response.content
-        return None
+        break
+    failures.append("no_file_offered")
     return None
 
 
-def _download(url: str, _follow_landing: bool = True) -> bytes | None:
+def _download(url: str, failures: list[str] | None = None, _follow_landing: bool = True) -> bytes | None:
+    """The PDF at url, or None with why appended to `failures`."""
+    failures = [] if failures is None else failures
     try:
         response = fetch_with_retries(
             "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30,
         )
-    except FetchError:
+    except FetchError as err:
         # Confirmed live 2026-09-02: a real "open access" URL (aeaweb.org)
         # returned a permanent 403 -- fetch_with_retries() raises rather
         # than returning a response for a non-retryable status. This tier
         # simply didn't work for this paper; the caller falls through to
         # the next tier / needs_manual, exactly like a non-PDF response.
+        failures.append(_error_reason(err))
         return None
     if response.status_code == 200 and not is_pdf_response(response) and _follow_landing:
         # A landing page, not a PDF: follow its advertised PDF link once, without credentials. Bot-blocking publishers still fail here and fall through to the
         # next tier / needs_manual exactly as before.
         pdf_url = _citation_pdf_url(response)
         if pdf_url and pdf_url != url:
-            return _fetch_followup_pdf(pdf_url)
+            return _fetch_followup_pdf(pdf_url, failures)
+        failures.append("no_file_offered")
         return None
     if response.status_code != 200 or not is_pdf_response(response) or not is_valid_pdf_bytes(response.content):
+        failures.append("no_file_offered")
         return None
     return response.content
 
@@ -258,20 +280,29 @@ def resolve_full_text(
         return deadline is not None and time.monotonic() >= deadline
 
     seen_urls: set[str] = set()
+    failures: list[str] = []
+    cut_off = False
     for tier, url in _oa_candidates(work, mailto, core_api_key):
         if url in seen_urls:
             continue
         seen_urls.add(url)
         if _deadline_exhausted():
-            return AccessResult(status="needs_manual")
-        content = _download(url)
+            cut_off = True
+            break
+        content = _download(url, failures)
         if content:
             return AccessResult(status="fetched", content=content, tier=tier)
 
     arxiv_url = try_arxiv_url(work.arxiv_id)
-    if arxiv_url and not _deadline_exhausted():
-        content = _download(arxiv_url)
-        if content:
-            return AccessResult(status="fetched", content=content, tier="arxiv")
+    if arxiv_url and not cut_off:
+        if _deadline_exhausted():
+            cut_off = True
+        else:
+            content = _download(arxiv_url, failures)
+            if content:
+                return AccessResult(status="fetched", content=content, tier="arxiv")
 
-    return AccessResult(status="needs_manual")
+    reason = next((r for r in _REASON_ORDER if r in failures), None)
+    if reason is None and not cut_off:
+        reason = "no_open_access_copy"
+    return AccessResult(status="needs_manual", reason=reason)

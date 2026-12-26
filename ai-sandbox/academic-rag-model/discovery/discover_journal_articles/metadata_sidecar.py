@@ -19,7 +19,8 @@ def sidecar_path(pdf_path) -> Path:
 
 
 def write_sidecar(pdf_path, work: Work | Candidate, relevance_score: float | None, source_tier: str | None,
-                  projects: list[str] | None = None, reference_note: str | None = None) -> None:
+                  projects: list[str] | None = None, reference_note: str | None = None,
+                  topic_match_score: float | None = None) -> None:
     data = {
         "title": work.title,
         "authors": work.authors,
@@ -32,6 +33,13 @@ def write_sidecar(pdf_path, work: Work | Candidate, relevance_score: float | Non
         "relevance_score": relevance_score,
         "page_count": work.page_count,
     }
+    # Only a Candidate has these; an empty one is left out.
+    for name in ("source", "source_id", "kind", "issuer"):
+        value = getattr(work, name, None)
+        if value:
+            data[name] = value
+    if topic_match_score is not None:
+        data["topic_match_score"] = topic_match_score
     from discovery.discover_journal_articles.projects import folder_project, merge_projects
 
     slug = folder_project(pdf_path)  # a paper written into a project folder belongs to that project

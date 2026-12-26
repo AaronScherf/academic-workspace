@@ -1,0 +1,93 @@
+"""
+acquire.py
+Full text for manifest entries whose status is "relevant". Each entry ends as
+"fetched" (PDF and sidecar written) or "needs_manual" with why in
+`failure_reason`. The manifest is changed in memory; the caller saves it.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+from pathlib import Path
+
+from discovery.discover_journal_articles.access import resolve_full_text
+from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
+from discovery.discover_journal_articles.candidate import Candidate
+from discovery.discover_journal_articles.discovery import doi_url
+from discovery.discover_journal_articles.funnel import Funnel
+from discovery.discover_journal_articles.identity import transition
+from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
+from discovery.discover_journal_articles.relevance import source_of
+from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
+
+
+def acquire(
+    articles_dir, manifest: dict, keys: list[str] | None, mailto: str, core_api_key: str | None,
+    deadline: float | None = None, funnel: Funnel | None = None, zotero=None,
+) -> dict:
+    """Takes every "relevant" entry, or those among `keys`. `deadline` is a time.monotonic() timestamp checked
+    before each entry; entries not reached stay "relevant". `zotero`, when given, is called with
+    (candidate, pdf_path, folder_name) after a fetch. `skipped_no_url` counts the needs_manual entries that had
+    nothing to try."""
+    counts = {"fetched": 0, "needs_manual": 0, "skipped_no_url": 0, "fetched_paths": [], "stopped_reason": None}
+
+    def count(candidate: Candidate, stage: str) -> None:
+        if funnel is not None:
+            funnel.count(source_of(candidate), stage)
+
+    for key in list(manifest) if keys is None else keys:
+        entry = manifest.get(key)
+        if not entry or entry.get("status") != "relevant":
+            continue
+        if deadline is not None and time.monotonic() >= deadline:
+            counts["stopped_reason"] = "time_budget_exhausted"
+            break
+
+        candidate = Candidate.from_dict(entry["candidate"])
+        note = entry.get("reference_check_note")
+        metadata = {
+            "title": candidate.title,
+            "authors": candidate.authors,
+            "year": candidate.year,
+            "doi_url": doi_url(candidate) or entry.get("doi_url"),
+            **({"reference_check_note": note} if note else {}),
+        }
+
+        # A report with no DOI is often known only by where it was listed.
+        target = candidate
+        if not candidate.doi and not candidate.oa_url and candidate.urls:
+            target = replace(candidate, oa_url=candidate.urls[0])
+
+        if not (target.doi or target.oa_url or target.arxiv_id):
+            result = None
+            counts["skipped_no_url"] += 1
+        else:
+            count(candidate, "fetch_attempted")
+            result = resolve_full_text(target, mailto, core_api_key, deadline=deadline)
+
+        if entry.get("folder"):
+            folder = Path(articles_dir) / entry["folder"]
+            folder.mkdir(parents=True, exist_ok=True)
+        else:
+            folder = route_to_folder(articles_dir, candidate)
+
+        if result is not None and result.status == "fetched":
+            pdf_path = folder / pdf_filename(candidate)
+            write_bytes_atomic(pdf_path, result.content)
+            write_sidecar(pdf_path, candidate, entry.get("relevance_score"), result.tier,
+                          projects=entry.get("projects"), reference_note=note)
+            transition(manifest, key, "fetched", folder=folder.name, metadata=metadata)
+            counts["fetched"] += 1
+            counts["fetched_paths"].append(str(pdf_path))
+            count(candidate, "fetched")
+            if zotero is not None:
+                zotero(candidate, pdf_path, folder.name)
+        else:
+            reason = "no_file_offered" if result is None else result.reason
+            if reason:
+                metadata["failure_reason"] = reason
+            transition(manifest, key, "needs_manual", folder=folder.name, metadata=metadata)
+            counts["needs_manual"] += 1
+            count(candidate, "needs_manual")
+
+    return counts

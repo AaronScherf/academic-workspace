@@ -16,7 +16,11 @@ import requests
 
 
 class FetchError(RuntimeError):
-    """Raised when an HTTP request fails after exhausting all retries."""
+    """Raised when an HTTP request fails after exhausting all retries. status_code is None when no response came."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _parse_retry_after(value: str | None) -> float | None:
@@ -79,7 +83,8 @@ def fetch_with_retries(
 
     if last_response is not None:
         raise FetchError(
-            f"{method} {url} failed with status {last_response.status_code} after {retries} attempts"
+            f"{method} {url} failed with status {last_response.status_code} after {retries} attempts",
+            status_code=last_response.status_code,
         )
     raise FetchError(f"{method} {url} failed after {retries} attempts: {last_error}")
 

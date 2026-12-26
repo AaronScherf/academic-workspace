@@ -8,6 +8,7 @@ own follow-on section, S9).
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,8 +39,16 @@ def pdf_filename(work: Work | Candidate) -> str:
     avoid a circular import: this needs sanitize_topic_name(), and
     discovery.py must never import from topic_routing.py (which already
     imports Work from discovery.py)."""
-    key = work.doi or work.openalex_id or work.title
-    return f"{sanitize_topic_name(key)[:80] or 'paper'}.pdf"
+    key = work.doi or work.openalex_id
+    if key:
+        return f"{sanitize_topic_name(key)[:80] or 'paper'}.pdf"
+    issuer, doc_id = getattr(work, "issuer", None), getattr(work, "issuer_doc_id", None)
+    urls = getattr(work, "urls", None)
+    key = f"{issuer}:{doc_id}" if issuer and doc_id else (urls[0] if urls else work.title)
+    name = sanitize_topic_name(key)
+    if len(name) > 80:  # long URLs often share their first 80 characters
+        name = f"{name[:71]}-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:8]}"
+    return f"{name}.pdf"
 
 
 @dataclass
