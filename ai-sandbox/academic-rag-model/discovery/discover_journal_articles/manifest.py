@@ -85,18 +85,55 @@ def _doc_id_pair(issuer: str | None, doc_id: str | None) -> tuple[str, str] | No
     return None
 
 
-def find_existing(manifest: dict, key: str, issuer: str | None = None, doc_id: str | None = None) -> str | None:
-    """The manifest key already holding this document, or None. Matches the key itself, any entry's `aliases`, or
-    the (issuer, issuer_doc_id) pair, so one report reached by two URLs is one entry."""
-    if key in manifest:
-        return key
-    wanted = _doc_id_pair(issuer, doc_id)
+def _match_form(name: str) -> str:
+    """The spelling two identifiers are compared in: DOIs ignore case, URLs are canonical."""
+    name = name.strip()
+    if is_doi_key(name):
+        return name.lower()
+    if name.lower().startswith("http"):
+        return canonical_url(name)
+    return name
+
+
+def identifiers_of(candidate: Candidate | Work) -> list[str]:
+    """Everything a candidate is known by: lower-cased DOI, OpenAlex id, `issuer:document number` lower-cased and
+    each URL through canonical_url."""
+    ids = [candidate.doi.strip().lower() if candidate.doi else None, candidate.openalex_id]
+    pair = _doc_id_pair(getattr(candidate, "issuer", None), getattr(candidate, "issuer_doc_id", None))
+    if pair:
+        ids.append(":".join(pair))
+    ids += [canonical_url(u) for u in getattr(candidate, "urls", []) if u.strip().lower().startswith("http")]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
+def entry_identifiers(key: str, entry: dict) -> set[str]:
+    """Everything a manifest entry is known by, in match form: its key, `identifiers`, `aliases` and `url`."""
+    names = (key, *(entry.get("identifiers") or []), *(entry.get("aliases") or []), entry.get("url"))
+    return {_match_form(n) for n in names if n}
+
+
+def find_by_ids(manifest: dict, ids: list[str], issuer: str | None = None, doc_id: str | None = None) -> str | None:
+    """The manifest key already holding a document known by any of `ids` or by (issuer, document number), or None."""
+    for i in ids:
+        if i in manifest:
+            return i
+    wanted = {_match_form(i) for i in ids if i}
+    pair = _doc_id_pair(issuer, doc_id)
+    if pair:
+        wanted.add(":".join(pair))
     for existing_key, entry in manifest.items():
-        if key in (entry.get("aliases") or []):
+        if pair and _doc_id_pair(entry.get("issuer"), entry.get("issuer_doc_id")) == pair:
             return existing_key
-        if wanted and _doc_id_pair(entry.get("issuer"), entry.get("issuer_doc_id")) == wanted:
+        if not wanted.isdisjoint(entry_identifiers(existing_key, entry)):
             return existing_key
     return None
+
+
+def find_existing(manifest: dict, key: str, issuer: str | None = None, doc_id: str | None = None) -> str | None:
+    """The manifest key already holding this document, or None. Matches the key itself, any entry's
+    `identifiers`, `aliases` or `url` (DOIs ignoring case), or the (issuer, issuer_doc_id) pair, so one report
+    reached by two URLs is one entry."""
+    return find_by_ids(manifest, [key], issuer, doc_id)
 
 
 def add_alias(manifest: dict, existing_key: str, alias: str) -> None:
@@ -139,20 +176,11 @@ def record_outcome(
     manifest[key] = entry
 
 
-def _known_urls(manifest: dict) -> set[str]:
-    names = (name for key, entry in manifest.items() for name in (key, *(entry.get("aliases") or [])))
-    return {canonical_url(name) for name in names if name.startswith("http")}
-
-
 def is_known(manifest: dict, candidate: Candidate | Work) -> bool:
-    """True if the manifest already holds this document under its DOI, OpenAlex id, (issuer, document number)
-    or one of its URLs. A candidate may have none of the first two."""
-    issuer, doc_id = getattr(candidate, "issuer", None), getattr(candidate, "issuer_doc_id", None)
-    ids = [i for i in (candidate.doi, candidate.openalex_id) if i] or [""]
-    if any(find_existing(manifest, i, issuer, doc_id) is not None for i in ids):
-        return True
-    urls = {canonical_url(u) for u in getattr(candidate, "urls", []) if u.strip().lower().startswith("http")}
-    return bool(urls) and not urls.isdisjoint(_known_urls(manifest))
+    """True if the manifest already holds this document under any of its identifiers. A candidate may have
+    neither a DOI nor an OpenAlex id."""
+    return find_by_ids(manifest, identifiers_of(candidate), getattr(candidate, "issuer", None),
+                       getattr(candidate, "issuer_doc_id", None)) is not None
 
 
 def skip_already_seen(works, manifest: dict, counts: dict):

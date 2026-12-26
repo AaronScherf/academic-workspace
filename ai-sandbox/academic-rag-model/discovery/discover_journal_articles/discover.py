@@ -26,6 +26,7 @@ from discovery.discover_journal_articles.discovery import (
     resolve_works,
 )
 from discovery.discover_journal_articles.funnel import Funnel, format_report, load_runs
+from discovery.discover_journal_articles.identity import transition
 from discovery.discover_journal_articles.manifest import (
     load_manifest,
     manifest_key,
@@ -216,7 +217,7 @@ def retry_needs_manual(args: argparse.Namespace) -> dict:
             pdf_path = folder / pdf_filename(work)
             write_bytes_atomic(pdf_path, result.content)
             write_sidecar(pdf_path, work, entry.get("relevance_score"), result.tier)
-            record_outcome(manifest, key, "fetched", folder=folder.name)
+            transition(manifest, key, "fetched", folder=folder.name)
             counts["fetched"] += 1
         else:
             counts["needs_manual"] += 1

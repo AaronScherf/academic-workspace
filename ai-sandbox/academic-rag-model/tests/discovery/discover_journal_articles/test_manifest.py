@@ -5,6 +5,7 @@ from pathlib import Path
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.manifest import (
+    find_existing,
     is_seen,
     load_manifest,
     manifest_key,
@@ -17,6 +18,25 @@ from discovery.discover_journal_articles.manifest import (
 
 def _work(doi="10.1/abc", openalex_id="W1"):
     return Work(openalex_id=openalex_id, doi=doi, title="T", authors=[], year=2024, abstract=None)
+
+
+class TestIdentifierMatching(unittest.TestCase):
+    def test_find_existing_searches_identifiers_url_and_ignores_doi_case(self):
+        manifest = {"W5": {"identifiers": ["10.1/abc", "wb:pad1"], "url": "https://e.org/r"}}
+        for key in ("10.1/ABC", "http://www.e.org/r/", "wb:pad1"):
+            self.assertEqual(find_existing(manifest, key), "W5", key)
+        self.assertEqual(find_existing(manifest, "x", "WB", "PAD1"), "W5")
+        self.assertIsNone(find_existing(manifest, "10.1/other"))
+
+    def test_skip_already_seen_matches_old_and_new_entries_on_any_identifier(self):
+        manifest = {"10.1/OLD": {"status": "fetched"},
+                    "W2": {"status": "relevant", "identifiers": ["https://e.org/new"]}}
+        counts = {"already_seen": 0}
+        works = [_work(doi="10.1/old", openalex_id="W9"),
+                 Candidate(title="T", urls=["http://www.e.org/new"]),
+                 _work(doi="10.1/fresh", openalex_id="W3")]
+        self.assertEqual(len(list(skip_already_seen(works, manifest, counts))), 1)
+        self.assertEqual(counts["already_seen"], 2)
 
 
 class TestManifestPath(unittest.TestCase):

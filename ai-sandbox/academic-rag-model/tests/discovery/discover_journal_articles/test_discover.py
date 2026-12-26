@@ -400,7 +400,8 @@ class TestRetryNeedsManual(unittest.TestCase):
             path = manifest_path(tmp)
             manifest = load_manifest(path)
             record_outcome(manifest, "10.1/abc", "needs_manual", folder="climate-change",
-                            metadata={"title": "Paper 1", "authors": [], "year": 2024, "doi_url": "https://doi.org/10.1/abc"})
+                            metadata={"title": "Paper 1", "authors": [], "year": 2024, "doi_url": "https://doi.org/10.1/abc",
+                                      "relevance_score": 0.8, "projects": ["p"]})
             save_manifest(path, manifest)
 
             mock_resolve_by_doi.return_value = _work(1, doi="10.1/abc")
@@ -412,7 +413,10 @@ class TestRetryNeedsManual(unittest.TestCase):
 
             self.assertEqual(counts["fetched"], 1)
             manifest = load_manifest(path)
-            self.assertEqual(manifest["10.1/abc"]["status"], "fetched")
+            entry = manifest["10.1/abc"]
+            self.assertEqual(entry["status"], "fetched")
+            self.assertEqual((entry["relevance_score"], entry["projects"]), (0.8, ["p"]))
+            self.assertIn("entry_id", entry)
 
     @patch("discovery.discover_journal_articles.discover.resolve_work_by_doi")
     @patch("discovery.discover_journal_articles.discover.resolve_full_text")

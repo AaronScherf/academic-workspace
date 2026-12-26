@@ -14,26 +14,16 @@ this one scoring step, never compared against anything indexer/ produces
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
 from discovery.discover_journal_articles.funnel import Funnel
+from discovery.discover_journal_articles.identity import TitleDeduper
 from discovery.discover_journal_articles.manifest import canonical_url, manifest_key
 
 _DEFAULT_MODEL_NAME = "all-MiniLM-L6-v2"
-_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
-
-
-def _normalize_title(title: str) -> str:
-    """Confirmed real 2026-09-02: the same paper legitimately appears
-    under multiple DOIs (an SSRN working-paper revision vs. its journal
-    version) -- normalizing catches an exact title match regardless of
-    case or punctuation, without the false-positive risk a fuzzy/edit-
-    distance match would carry between genuinely different papers."""
-    return _NON_ALNUM_RE.sub("", title.lower())
 
 
 @dataclass
@@ -125,7 +115,7 @@ def select_relevant(
     (confirmed real 2026-09-02: letting no-abstract candidates fill leftover slots flooded the worklist with
     off-topic ones). A repeat of an accepted title takes no max_results slot."""
     selected: list[ScoredCandidate] = []
-    seen_titles: set[str] = set()
+    deduper = TitleDeduper()
     examined = 0
     if max_results <= 0 or max_examined <= 0:
         return selected, examined
@@ -133,11 +123,10 @@ def select_relevant(
     for item in scored:
         examined += 1
         candidate = item.candidate
-        normalized_title = _normalize_title(candidate.title)
-        if not normalized_title or normalized_title not in seen_titles:
+        if not deduper.is_duplicate(candidate.title):
             if item.score is not None and item.score >= threshold:
                 selected.append(item)
-                seen_titles.add(normalized_title)
+                deduper.add(candidate.title)
             elif funnel is not None:
                 funnel.below_threshold(source_of(candidate), _funnel_key(candidate), candidate.title, item.score)
         if len(selected) >= max_results or examined >= max_examined:
