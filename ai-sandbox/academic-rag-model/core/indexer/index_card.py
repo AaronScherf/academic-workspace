@@ -493,6 +493,19 @@ def check_prefilled(
                          "(source_kind, companion_role and companion_of_file_id)")
 
 
+def _require_card_current_for_prefilled(old_card: dict, prefilled: dict, content_hash: str | None, file_id: str) -> None:
+    """An existing card given a payload must already be this payload's card, or the caller must
+    delete it first; otherwise a changed chapter would look current with its old summary."""
+    if old_card.get("needs_indexing"):
+        raise ValueError(f"card {file_id} is a needs_indexing card: delete it and rebuild it with the payload")
+    if old_card.get("content_hash") != content_hash:
+        raise ValueError(f"card {file_id} has a different content_hash than the chapter file: "
+                         "delete it and rebuild it with the payload")
+    if old_card.get("split_result_id") != prefilled["split_result_id"]:
+        raise ValueError(f"card {file_id} has split_result_id {old_card.get('split_result_id')!r}, "
+                         f"the payload has {prefilled['split_result_id']!r}: delete it and rebuild it")
+
+
 def make_failure_card(
     file_id: str, path: str, source_pdf_path: str | None, course: str, folder_category: str,
     content_hash: str | None = None, source_asset_path: str | None = None,
@@ -668,16 +681,23 @@ def reconcile_and_write(
     (the card a caller removed to force regeneration), and that card's `link_state`.
 
     `prefilled` (a chapter's validated metadata, see check_prefilled) replaces the generation call
-    for genuinely new content only; it adds the card's `split_result_id`. A reconciled existing card
-    is never rewritten from it, so a rebuild with an unchanged hash keeps the stored
-    `split_result_id`. `previous_card`'s embedding is reused when its title and summary are exactly
-    the prefilled ones."""
+    for genuinely new content only; it adds the card's `split_result_id`, and `content_hash` is then
+    required. An existing card is never rewritten from it: given a payload, the call raises
+    ValueError before writing anything unless the card is current for it (same `content_hash`, same
+    `split_result_id`, not a needs_indexing card). The caller deletes the card and rebuilds it with
+    the new payload. With no payload, or with a matching one, a rebuild leaves the card as it is and
+    keeps its `split_result_id`. `previous_card`'s embedding is reused when its title and summary
+    are exactly the prefilled ones."""
     if prefilled is not None:
         check_prefilled(prefilled, known_doc_types, source_kind, companion_role, companion_of_file_id)
+        if not content_hash:
+            raise ValueError("a prefilled card needs the chapter file's content_hash")
     found = find_card_by_file_id(academic_hub_root, file_id)
 
     if found is not None:
         old_course, old_card = found
+        if prefilled is not None:
+            _require_card_current_for_prefilled(old_card, prefilled, content_hash, file_id)
         resolved_asset_path = (
             source_asset_path if source_asset_path is not None else old_card.get("source_asset_path")
         )

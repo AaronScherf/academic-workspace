@@ -104,13 +104,71 @@ def test_rebuild_with_unchanged_hash_keeps_split_result_id(tmp_path):
     assert load_shard(str(tmp_path), "c")[0]["split_result_id"] == "20261226T163926.933222Z"
 
 
-def test_reconcile_never_rewrites_an_existing_card_from_prefilled(tmp_path):
-    reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
+def test_same_hash_same_id_payload_leaves_the_existing_card_as_it_is(tmp_path):
+    first = reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
     client = fake_client()
-    other = prefilled(split_result_id="20270101T000000Z", summary="A different summary of the chapter " * 3)
-    card = reconcile_and_write(str(tmp_path), prefilled=other, **kwargs(client))
+    again = reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(client))
+    client.models.generate_content.assert_not_called()
     client.models.embed_content.assert_not_called()
-    assert card["split_result_id"] == "20261226T163926.933222Z" and card["summary"] == SUMMARY
+    assert again == first and load_shard(str(tmp_path), "c")[0] == first
+
+
+def _stored(tmp_path):
+    return load_shard(str(tmp_path), "c")[0]
+
+
+def test_payload_for_a_changed_chapter_is_refused_and_the_card_is_not_touched(tmp_path):
+    reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
+    before = _stored(tmp_path)
+    client = fake_client()
+    with pytest.raises(ValueError, match="different content_hash"):
+        reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(client, content_hash="hash-2"))
+    client.models.embed_content.assert_not_called()
+    assert _stored(tmp_path) == before and before["content_hash"] == "hash-1"
+
+
+def test_payload_with_a_different_split_result_id_is_refused(tmp_path):
+    reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
+    before = _stored(tmp_path)
+    with pytest.raises(ValueError, match="split_result_id"):
+        reconcile_and_write(str(tmp_path), prefilled=prefilled(split_result_id="20270101T000000Z"),
+                            **kwargs(fake_client()))
+    assert _stored(tmp_path) == before
+
+
+def test_payload_for_a_card_built_the_usual_way_is_refused(tmp_path):
+    reconcile_and_write(str(tmp_path), **kwargs(fake_client()))  # no payload: generated, no split_result_id
+    before = _stored(tmp_path)
+    assert "split_result_id" not in before
+    with pytest.raises(ValueError, match="split_result_id"):
+        reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
+    assert _stored(tmp_path) == before
+
+
+def test_payload_for_a_needs_indexing_card_is_refused(tmp_path):
+    failing = fake_client()
+    failing.models.embed_content.side_effect = RuntimeError("quota")
+    reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(failing))
+    before = _stored(tmp_path)
+    assert before["needs_indexing"] is True
+    with pytest.raises(ValueError, match="needs_indexing"):
+        reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
+    assert _stored(tmp_path) == before
+
+
+def test_rebuild_with_no_payload_still_refreshes_the_hash_as_before(tmp_path):
+    reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(fake_client()))
+    card = reconcile_and_write(str(tmp_path), **kwargs(fake_client(), content_hash="hash-2"))
+    assert card["content_hash"] == "hash-2" and card["split_result_id"] == "20261226T163926.933222Z"
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+def test_prefilled_requires_a_content_hash(tmp_path, empty):
+    client = fake_client()
+    with pytest.raises(ValueError, match="content_hash"):
+        reconcile_and_write(str(tmp_path), prefilled=prefilled(), **kwargs(client, content_hash=empty))
+    client.models.embed_content.assert_not_called()
+    assert load_shard(str(tmp_path), "c") == []
 
 
 def test_previous_card_embedding_is_reused_only_for_identical_title_and_summary(tmp_path):
