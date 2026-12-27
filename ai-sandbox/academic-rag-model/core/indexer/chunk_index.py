@@ -288,12 +288,29 @@ def _split_by_paragraphs(body: str) -> list[_Span]:
     ]
 
 
-def _page_range_for_span(start: int, end: int, markers: list[tuple[int, int]]) -> list[int] | None:
-    in_span = [page for page, offset in markers if start <= offset < end]
-    if in_span:
-        return [min(in_span), max(in_span)]
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _page_range_for_span(
+    start: int, end: int, markers: list[tuple[int, int]], body: str | None = None,
+) -> list[int] | None:
+    """First and last page with text in [start, end). A marker opens its page, so a span with text
+    before its first marker also covers the page already open, and a marker with no text after it
+    inside the span adds no page. Without `body`, only the marker offsets are considered."""
+    def has_text(a: int, b: int) -> bool:
+        return body is not None and bool(_COMMENT_RE.sub("", body[a:b]).strip())
+
+    in_span = [(page, offset) for page, offset in markers if start <= offset < end]
+    if body is not None:
+        while len(in_span) > 0 and not has_text(in_span[-1][1], end):
+            last = in_span.pop()
+            if not in_span and not has_text(start, last[1]):
+                return [last[0], last[0]]
+    pages = [page for page, _ in in_span]
     before = [page for page, offset in markers if offset <= start]
-    return [before[-1], before[-1]] if before else None
+    if before and (not in_span or has_text(start, in_span[0][1])):
+        pages.append(before[-1])
+    return [min(pages), max(pages)] if pages else None
 
 
 _BLANK_LINE_RUN_RE = re.compile(r"\n{3,}")
@@ -324,7 +341,7 @@ def _finalize_chunks(spans: list[_Span], body: str) -> list[dict]:
             "tier": span.tier,
             "heading_path": span.heading_path,
             "problem_label": span.problem_label,
-            "page_range": _page_range_for_span(span.start, span.end, markers),
+            "page_range": _page_range_for_span(span.start, span.end, markers, body),
             "paragraph_range": span.paragraph_range,
         })
     return result
