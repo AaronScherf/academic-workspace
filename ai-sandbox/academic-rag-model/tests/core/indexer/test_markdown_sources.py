@@ -187,6 +187,31 @@ def test_part_book_chapter_and_hint_link_to_relocated_parents(tmp_path):
     assert rows[hint]["companion_of_file_id"] == "problem"
 
 
+def test_chapters_link_to_a_parent_whose_rag_md_path_is_the_reading_copy(tmp_path):
+    folder = "econometrics/part_1/textbooks/processed_outputs/Book"
+    reading = f"academic_resources/{folder}/Book.rag.md"
+    chapter = f"academic_notes/{folder}/chapters/01_intro.rag.md"
+    _md(tmp_path, reading, "full book text")
+    _md(tmp_path, chapter, "chapter text")
+    save_shard(str(tmp_path), "econometrics", [
+        {"file_id": "book", "path": f"academic_resources/{folder}/Book.md", "rag_md_path": reading,
+         "doc_type": "textbook", "course": "econometrics", "embedding": [1, 0]}])
+    row = {r["path"]: r for r in markdown_preview(str(tmp_path), "econometrics")}[chapter]
+    assert row["classification"] == "generated_companion"
+    assert (row["companion_of_file_id"], row["companion_role"]) == ("book", "chapter")
+
+
+def test_sibling_book_folder_with_a_different_name_does_not_match(tmp_path):
+    chapter = "academic_notes/econometrics/textbooks/processed_outputs/Other/chapters/01_intro.rag.md"
+    _md(tmp_path, chapter, "chapter text")
+    save_shard(str(tmp_path), "econometrics", [
+        {"file_id": "book", "path": "academic_resources/econometrics/textbooks/processed_outputs/Book/Book.md",
+         "rag_md_path": "academic_resources/econometrics/textbooks/processed_outputs/Book/Book.rag.md",
+         "doc_type": "textbook", "course": "econometrics", "embedding": [1, 0]}])
+    row = {r["path"]: r for r in markdown_preview(str(tmp_path), "econometrics")}[chapter]
+    assert row["classification"] == "unknown_origin" and row["companion_of_file_id"] is None
+
+
 def test_recursive_discovery_and_producer_ownership(tmp_path):
     root = tmp_path
     unknown = _md(root, "academic_notes/econometrics/problem_sets/processed_outputs/problem_set_1.md")

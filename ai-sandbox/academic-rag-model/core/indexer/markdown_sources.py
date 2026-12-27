@@ -99,8 +99,14 @@ def _book_parent(rel_path: str, cards: list[dict]) -> tuple[dict | None, bool]:
     output_at = parts.index("processed_outputs", textbook_at + 1)
     if len(parts) < output_at + 4 or parts[output_at + 2] != "chapters":
         return None, False
-    prefix = "/".join(parts[:output_at + 2]) + "/"
-    matches = [c for c in cards if c.get("doc_type") == "textbook" and (c.get("rag_md_path") or "").startswith(prefix)]
+    prefixes = {"/".join(parts[:output_at + 2]) + "/"}
+    # A book's chapters are published under academic_notes, while its card's rag_md_path may name the
+    # reading copy under academic_resources (or the reverse): both are the same book folder.
+    sibling_root = {"academic_notes": "academic_resources", "academic_resources": "academic_notes"}.get(parts[0])
+    if sibling_root:
+        prefixes.add("/".join([sibling_root, *parts[1:output_at + 2]]) + "/")
+    matches = [c for c in cards if c.get("doc_type") == "textbook"
+               and (c.get("rag_md_path") or "").startswith(tuple(prefixes))]
     return (matches[0] if len(matches) == 1 else None), len(matches) > 1
 
 
