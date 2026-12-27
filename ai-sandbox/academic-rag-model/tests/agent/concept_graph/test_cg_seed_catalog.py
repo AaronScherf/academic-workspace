@@ -117,7 +117,7 @@ def test_collect_warns_about_each_material_limit_outside_the_card(tmp_path, caps
     for role, count, offering, source in (
         ("instructor", 60, None, "slides"),
         ("recitation", 50, None, "recitation"),
-        ("instructor", 30, "2025", "slides-2025"),
+        ("instructor", 60, "2025", "slides-2025"),
         ("student_notes", 60, None, "lecture"),
     ):
         for i in range(count + 1):
@@ -146,7 +146,7 @@ def test_collect_warns_about_each_material_limit_outside_the_card(tmp_path, caps
 
     assert sorted(warnings) == sorted(f"WARNING: {warning}" for warning in expected_warnings)
     assert Counter(p["source"] for p in run.task("seed")["passages"]) == {
-        "syllabus": 2, "slides": 60, "recitation": 50, "slides-2025": 30, "lecture": 60,
+        "syllabus": 2, "slides": 60, "recitation": 50, "slides-2025": 60, "lecture": 60,
     }
     assert "WARNING:" not in card
     assert "1" * 12_000 in card and "2" * 12_000 in card
@@ -192,18 +192,17 @@ def test_the_seed_card_says_class_material_outranks_the_students_notes(tmp_path)
 
 
 def test_an_earlier_offering_keeps_its_late_topics(tmp_path):
-    # microecon 2024 has pre- and post-lecture versions of each deck plus proofs (about 21 decks); the late topics
-    # (risk and uncertainty) are why earlier offerings are offered at all, so a cap must not cut them off.
+    # An earlier offering can have pre- and post-lecture decks across both parts of the course.
     hub = tmp_path / "hub"
     mats = []
-    for i in range(1, 12):
+    for i in range(1, 20):
         for kind in ("pre", "post"):
             rel = f"academic_notes/{ECON}/class_2024/{kind}/processed_outputs/{i}.Topic_{i}_{kind}.md"
             write(hub / rel, f"Definition\nConcept {i} {kind} is defined here\n")
             mats.append(Material(path=rel, role="instructor", format="slides", offering="2024", order=[i, "", rel]))
     _, passages = seed.outline_context(str(hub), ECON, catalog=Catalog(course=ECON, materials=mats))
     refs = {p.ref for p in passages if p.source == "slides-2024"}
-    assert "Topic 11 post" in refs and "Topic 11 pre" in refs
+    assert refs == {f"Topic {i} {kind}" for i in range(1, 20) for kind in ("pre", "post")}
 
 
 def test_an_earlier_offering_offers_instructor_material_of_any_format(tmp_path):

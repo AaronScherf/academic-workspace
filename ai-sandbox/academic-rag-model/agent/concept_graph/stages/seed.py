@@ -202,7 +202,7 @@ def _bullets(items: list[str]) -> str:
 
 MAX_SYLLABUS_CHARS = 12_000
 # Upper bounds on passages per kind of material, so one role cannot crowd out the rest.
-ROLE_CAPS = {"instructor": 60, "student_notes": 60, "recitation": 50, "prior": 30}  # prior: per earlier offering
+ROLE_CAPS = {"instructor": 60, "student_notes": 60, "recitation": 50, "prior": 60}  # prior: per earlier offering
 _CHAPTER_FILE = re.compile(r"/chapters/(\d+)_[^/]*$")
 
 
