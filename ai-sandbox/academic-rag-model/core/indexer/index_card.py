@@ -371,8 +371,11 @@ def generate_index_card(
     offering_label: str | None = None,
     source_kind: str | None = None, companion_of_file_id: str | None = None,
     companion_role: str | None = None, relationship_basis: str | None = None,
+    prefilled: dict | None = None, embedding: list[float] | None = None,
 ) -> dict:
-    """One structured-JSON generation call plus one embedding call. Never
+    """One structured-JSON generation call plus one embedding call. With `prefilled` (a validated
+    chapter payload, see check_prefilled) the generation call is skipped: only the embedding call
+    remains, and `embedding` (a vector for exactly this title and summary) skips that too. Never
     proposes `tags` -- that's the corpus-wide retag pass's job (spec §5),
     kept deliberately out of scope for a single-document call.
 
@@ -385,46 +388,55 @@ def generate_index_card(
     "textbook" or "handwritten_notes", neither of which is remotely
     correct -- the four-value enum was baked into the prompt string
     itself, not just the post-hoc validation)."""
-    doc_type_options = ", ".join(f'"{t}"' for t in sorted(known_doc_types))
-    prompt = _PROMPT_TEMPLATE.format(
-        folder_category=folder_category, content_sample=content_sample, doc_type_options=doc_type_options,
-    )
-    response = call_with_retries(lambda: client.models.generate_content(
-        model=GENERATION_MODEL,
-        contents=prompt,
-        config={
-            "response_mime_type": "application/json",
-            "temperature": 0,
-            "thinking_config": {"thinking_level": "minimal"},
-        },
-    ))
-    parsed = json.loads(response.text)
-    if isinstance(parsed, list):
-        # Confirmed live: despite response_mime_type="application/json"
-        # and prompt instructions asking for a bare object,
-        # gemini-3.1-flash-lite sometimes wraps an otherwise
-        # well-formed response in a one-element array (reproduced
-        # against LN_Linear Algebra.md). Unwrap rather than crash --
-        # every field below already falls back gracefully if the
-        # unwrapped value isn't a dict either.
-        parsed = parsed[0] if parsed and isinstance(parsed[0], dict) else {}
+    if prefilled is not None:
+        check_prefilled(prefilled, known_doc_types, source_kind, companion_role, companion_of_file_id)
+        title = prefilled["title"].strip()
+        doc_type = prefilled["doc_type"]
+        summary = prefilled["summary"].strip()
+        level = prefilled["level"]
+        has_solutions = prefilled["has_solutions"]
+    else:
+        doc_type_options = ", ".join(f'"{t}"' for t in sorted(known_doc_types))
+        prompt = _PROMPT_TEMPLATE.format(
+            folder_category=folder_category, content_sample=content_sample, doc_type_options=doc_type_options,
+        )
+        response = call_with_retries(lambda: client.models.generate_content(
+            model=GENERATION_MODEL,
+            contents=prompt,
+            config={
+                "response_mime_type": "application/json",
+                "temperature": 0,
+                "thinking_config": {"thinking_level": "minimal"},
+            },
+        ))
+        parsed = json.loads(response.text)
+        if isinstance(parsed, list):
+            # Confirmed live: despite response_mime_type="application/json"
+            # and prompt instructions asking for a bare object,
+            # gemini-3.1-flash-lite sometimes wraps an otherwise
+            # well-formed response in a one-element array (reproduced
+            # against LN_Linear Algebra.md). Unwrap rather than crash --
+            # every field below already falls back gracefully if the
+            # unwrapped value isn't a dict either.
+            parsed = parsed[0] if parsed and isinstance(parsed[0], dict) else {}
 
-    title = str(parsed.get("title") or "").strip()
-    doc_type = parsed.get("doc_type")
-    if doc_type not in known_doc_types:
-        doc_type = folder_category
-    summary = str(parsed.get("summary") or "").strip()
-    level = parsed.get("level")
-    if level not in KNOWN_LEVELS:
-        level = "introductory"
-    has_solutions = bool(parsed.get("has_solutions", False))
+        title = str(parsed.get("title") or "").strip()
+        doc_type = parsed.get("doc_type")
+        if doc_type not in known_doc_types:
+            doc_type = folder_category
+        summary = str(parsed.get("summary") or "").strip()
+        level = parsed.get("level")
+        if level not in KNOWN_LEVELS:
+            level = "introductory"
+        has_solutions = bool(parsed.get("has_solutions", False))
 
-    embed_response = client.models.embed_content(
-        model=EMBEDDING_MODEL,
-        contents=f"{title}\n\n{summary}",
-        config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIMENSIONALITY),
-    )
-    embedding = list(embed_response.embeddings[0].values)
+    if embedding is None:
+        embed_response = client.models.embed_content(
+            model=EMBEDDING_MODEL,
+            contents=f"{title}\n\n{summary}",
+            config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIMENSIONALITY),
+        )
+        embedding = list(embed_response.embeddings[0].values)
 
     card = {
         "file_id": file_id,
@@ -450,7 +462,35 @@ def generate_index_card(
     if source_kind is not None:
         card.update(source_kind=source_kind, companion_of_file_id=companion_of_file_id,
                     companion_role=companion_role, relationship_basis=relationship_basis)
+    if prefilled is not None:
+        card["split_result_id"] = prefilled["split_result_id"]
     return card
+
+
+PREFILLED_KEYS = frozenset({"title", "doc_type", "summary", "level", "has_solutions", "split_result_id"})
+
+
+def check_prefilled(
+    prefilled: dict, known_doc_types: frozenset[str], source_kind: str | None,
+    companion_role: str | None, companion_of_file_id: str | None,
+) -> None:
+    """Raises ValueError unless `prefilled` is exactly a chapter's validated metadata (pipelines/
+    chapter_metadata/validate.py has already checked it against the file) and the card is a chapter
+    companion of a book. Nothing else, such as tags, can be injected through it."""
+    if not isinstance(prefilled, dict) or set(prefilled) != PREFILLED_KEYS:
+        raise ValueError(f"prefilled must have exactly the keys {sorted(PREFILLED_KEYS)}")
+    for key in ("title", "summary", "split_result_id"):
+        if not isinstance(prefilled[key], str) or not prefilled[key].strip():
+            raise ValueError(f"prefilled {key} must be a non-empty string")
+    if prefilled["doc_type"] not in known_doc_types:
+        raise ValueError(f"prefilled doc_type {prefilled['doc_type']!r} is not a known document type")
+    if prefilled["level"] not in KNOWN_LEVELS:
+        raise ValueError(f"prefilled level {prefilled['level']!r} is not one of {KNOWN_LEVELS}")
+    if not isinstance(prefilled["has_solutions"], bool):
+        raise ValueError("prefilled has_solutions must be a boolean")
+    if source_kind != "generated_companion" or companion_role != "chapter" or not companion_of_file_id:
+        raise ValueError("a prefilled card must be a generated_companion chapter of its parent book "
+                         "(source_kind, companion_role and companion_of_file_id)")
 
 
 def make_failure_card(
@@ -610,7 +650,7 @@ def reconcile_and_write(
     source_asset_path: str | None = None, offering_label: str | None = None,
     source_kind: str | None = None, companion_of_file_id: str | None = None,
     companion_role: str | None = None, relationship_basis: str | None = None,
-    previous_card: dict | None = None,
+    previous_card: dict | None = None, prefilled: dict | None = None,
 ) -> dict:
     """The single entry point both pipeline hooks (and rebuild) call.
     Implements spec §4.3: never treats `path` as identity -- reconciles by
@@ -625,7 +665,15 @@ def reconcile_and_write(
 
     Note identity (`carry_note_identity`): a card keeps its `hub_id`; one with none takes the hub_id
     stamped in its `.md`. A newly generated card takes the file's hub_id, else `previous_card`'s
-    (the card a caller removed to force regeneration), and that card's `link_state`."""
+    (the card a caller removed to force regeneration), and that card's `link_state`.
+
+    `prefilled` (a chapter's validated metadata, see check_prefilled) replaces the generation call
+    for genuinely new content only; it adds the card's `split_result_id`. A reconciled existing card
+    is never rewritten from it, so a rebuild with an unchanged hash keeps the stored
+    `split_result_id`. `previous_card`'s embedding is reused when its title and summary are exactly
+    the prefilled ones."""
+    if prefilled is not None:
+        check_prefilled(prefilled, known_doc_types, source_kind, companion_role, companion_of_file_id)
     found = find_card_by_file_id(academic_hub_root, file_id)
 
     if found is not None:
@@ -684,6 +732,14 @@ def reconcile_and_write(
         return updated
 
     # No match anywhere -- genuinely new content (spec §4.3).
+    reused_embedding = None
+    if prefilled is not None and previous_card:
+        old_vector = previous_card.get("embedding") or []
+        if (previous_card.get("embedding_model") == EMBEDDING_MODEL_ID
+                and len(old_vector) == EMBEDDING_DIMENSIONALITY
+                and (previous_card.get("title") or "").strip() == prefilled["title"].strip()
+                and (previous_card.get("summary") or "").strip() == prefilled["summary"].strip()):
+            reused_embedding = list(old_vector)
     try:
         card = generate_index_card(
             file_id=file_id, path=path, source_pdf_path=source_pdf_path, course=course,
@@ -693,6 +749,7 @@ def reconcile_and_write(
             offering_label=offering_label,
             source_kind=source_kind, companion_of_file_id=companion_of_file_id,
             companion_role=companion_role, relationship_basis=relationship_basis,
+            prefilled=prefilled, embedding=reused_embedding,
         )
     except Exception as err:
         print(f"WARNING: index card generation failed for {path} ({err}); writing needs_indexing card.")
