@@ -98,7 +98,8 @@ def format_runs(pages: list[int]) -> str:
     return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs) or "none"
 
 
-def figure_gaps(markdown: str, page_texts: list[str], first: int = 0, last: int | None = None) -> dict:
+def figure_gaps(markdown: str, page_texts: list[str], first: int = 0, last: int | None = None,
+                drawn: dict[int, set[str]] | None = None) -> dict:
     """
     Numbered captions found in the source page texts versus image links in the
     converted pages. page_texts[i] is the text layer of PDF page i.
@@ -107,6 +108,8 @@ def figure_gaps(markdown: str, page_texts: list[str], first: int = 0, last: int 
     partial = a page with more captions than image links (a figure or panel may be lost,
     or a figure may have been merged; look at the page).
     Only pages first..last-1 are checked (a --page-range conversion covers a window).
+    drawn (from recover_figures.drawn_figure_labels) keeps only captions that have a figure next to
+    them on the source page, which drops sentences that merely mention a figure.
     """
     _, pages = _split_pages(markdown)
     per_page: dict[int, list[str]] = {}
@@ -115,6 +118,8 @@ def figure_gaps(markdown: str, page_texts: list[str], first: int = 0, last: int 
             continue
         for match in _FIGURE_CAPTION_RE.finditer(text or ""):
             label = re.sub(r"\s", "", match.group(1))
+            if drawn is not None and label not in drawn.get(index, ()):
+                continue
             if label not in per_page.setdefault(index, []):
                 per_page[index].append(label)
     missing, partial = [], []
@@ -228,7 +233,12 @@ def main(argv=None) -> int:
         texts = source_page_texts(args.pdf)
         in_window = texts[first:total]
         text_pages = sum(1 for t in in_window if len(t.strip()) > 100)
-        gaps = figure_gaps(markdown, texts, first, total)
+        try:
+            from pipelines.convert_textbook.recover_figures import drawn_figure_labels
+            drawn = drawn_figure_labels(args.pdf, first, total)
+        except ImportError:
+            drawn = None  # no PyMuPDF: text-only check
+        gaps = figure_gaps(markdown, texts, first, total, drawn)
         print(f"  figures: {gaps['captions']} numbered captions in the source text layer "
               f"({text_pages}/{len(in_window)} pages have text); {len(gaps['missing'])} on pages with no image link, "
               f"{len(gaps['partial'])} pages with fewer images than captions")

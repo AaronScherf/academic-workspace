@@ -38,6 +38,7 @@ MIN_FIGURE_SIDE = 30.0
 MAX_CAPTION_CHARS = 220    # a longer block is a paragraph, not a caption
 LABEL_PAD = 14.0           # text blocks this close to the drawing are axis labels
 CROP_PAD = 5.0
+HEADER_FRACTION = 0.11     # nothing above this fraction of the page height is a figure
 
 
 def _label(text: str) -> str | None:
@@ -81,8 +82,8 @@ def figure_clusters(page):
         thin = r.height < 2.5 or r.width < 2.5
         if thin and (r.width > 0.7 * width or r.height > 0.7 * height):
             continue                      # page rules, running headers and footers
-        if r.y1 < 0.07 * height or r.y0 > 0.94 * height:
-            continue                      # header and footer zones
+        if r.y1 < HEADER_FRACTION * height or r.y0 > 0.94 * height:
+            continue                      # header (rule, chapter box) and footer zones
         rects.append(r)
     try:
         for info in page.get_image_info():
@@ -130,9 +131,12 @@ def _text_free_gap(page, caption_rect):
     """Fallback: the empty band above the caption, below the nearest long text block."""
     import pymupdf
 
-    top = page.rect.height * 0.07
+    top = page.rect.height * HEADER_FRACTION
     for block in page.get_text("blocks"):
-        if block[6] == 0 and len(block[4].strip()) > 80 and block[3] <= caption_rect.y0 + 1:
+        # A paragraph or the previous caption bounds the band; short blocks (labels under a row of
+        # dots, axis names) belong to the figure and do not.
+        text = block[4].strip()
+        if block[6] == 0 and block[3] <= caption_rect.y0 - 1 and (len(text) > 80 or _label(text)):
             top = max(top, block[3])
     if caption_rect.y0 - top >= 60:
         return pymupdf.Rect(page.rect.x0 + 36, top + 2, page.rect.x1 - 36, caption_rect.y0 - 2)
@@ -181,11 +185,39 @@ def locate_figures(page):
     return located
 
 
-def _crop_png(page, box):
+def _crop_png(page, box, caption_rect=None, above=True, padless=False):
     import pymupdf
 
-    clip = pymupdf.Rect(box.x0 - CROP_PAD, box.y0 - CROP_PAD, box.x1 + CROP_PAD, box.y1 + CROP_PAD) & page.rect
+    pad = 0.0 if padless else CROP_PAD
+    clip = pymupdf.Rect(box.x0 - pad, box.y0 - pad, box.x1 + pad, box.y1 + pad) & page.rect
+    if caption_rect is not None:
+        # never run into the caption text itself (it is already in the markdown)
+        if above:
+            clip.y1 = min(clip.y1, caption_rect.y0 - 1)
+        else:
+            clip.y0 = max(clip.y0, caption_rect.y1 + 1)
     return page.get_pixmap(clip=clip, dpi=CROP_DPI), clip
+
+
+def drawn_figure_labels(pdf_path: str, first: int = 0, last: int | None = None) -> dict[int, set[str]]:
+    """
+    {page: labels} for the captions that have a figure next to them: a drawing or image
+    cluster beside the caption, or a short caption standing over a clean blank band. A line that
+    only mentions a figure inside a paragraph has neither, so it is not listed.
+    """
+    import pymupdf
+
+    result: dict[int, set[str]] = {}
+    with pymupdf.open(pdf_path) as document:
+        stop = len(document) if last is None else min(last, len(document))
+        for index in range(max(first, 0), stop):
+            page = document[index]
+            if not _label(page.get_text()):
+                continue
+            labels = {item["label"] for item in locate_figures(page) if item["box"] is not None}
+            if labels:
+                result[index] = labels
+    return result
 
 
 def _insert_link(page_body: str, label: str, link: str, above: bool) -> tuple[str, bool]:
@@ -232,7 +264,8 @@ def recover(markdown: str, pdf_path: str, images_dir: str, link_prefix: str = "i
                 records.append({"page": page_index, "label": label, "method": "caption not found as a block",
                                 "crop": None, "box": None, "above": True, "caption_in_markdown": False})
                 continue
-            pix, clip = _crop_png(page, item["box"])
+            pix, clip = _crop_png(page, item["box"], item["caption_rect"], item["above"],
+                                 padless=item["method"].startswith("fallback"))
             name = f"fig_p{page_index + 1}_{re.sub(r'[^0-9A-Za-z.-]', '_', label)}.png"
             pix.save(os.path.join(images_dir, name))
             records.append({"page": page_index, "label": label, "method": item["method"], "crop": name,
