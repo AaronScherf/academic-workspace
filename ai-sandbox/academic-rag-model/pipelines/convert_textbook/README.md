@@ -434,8 +434,7 @@ mid-run, `convert_textbook.py` itself now detects it -- it measures what
 fraction of a chunk's pages fell back to raw PyPDF text extraction, and if
 more than half did, it prints a `FATAL:` line and exits instead of marking
 that chunk `.done`. The watchdog sees the nonzero exit, cleans up any
-stale `surya-vllm-*` container or orphaned `surya.ocr_error.server`
-process, and relaunches -- up to 5 times, 15 seconds apart, all inside the
+stale `surya-vllm-*` container, and relaunches -- up to 5 times, 15 seconds apart, all inside the
 same `convert` session, before giving up. Already-finished books and
 already-good chunks skip automatically on each retry.
 
@@ -446,14 +445,13 @@ in when:
 - `grep -c 'FATAL' ~/convert_log.txt` is nonzero *and* `tmux has-session -t
   convert` reports the session has ended -- the watchdog exhausted all 5
   attempts.
-- A health check finds `sudo docker ps` or `pgrep -fa
-  surya.ocr_error.server` empty *while the `convert` session is also
+- A health check finds `sudo docker ps` empty *while the `convert` session is also
   gone* -- the watchdog itself died, not just one attempt inside it.
 
 This has been confirmed live for four distinct underlying reasons in one
 real batch: a stale `surya-vllm-*` container left over from before this
 watchdog existed (two orphaned containers together held 22.4GB of an L4's
-23GB), an orphaned `surya.ocr_error.server` process reparented to init, a
+23GB), an orphaned `surya.ocr_error.server` process reparented to init (surya 0.2x only; 0.24.1 has none), a
 Linux kernel OOM-kill, and once with no diagnosable cause beyond a bare
 Docker `"TaskDelete"` event. The watchdog's blind cleanup-and-relaunch
 fixes the first, second, and fourth outright. **It does not fully fix the
@@ -724,7 +722,7 @@ Note: this step depends on `run_config.json` being present in the book's output 
 - `metadata.json` now records `converter_versions` (marker-pdf, surya-ocr and others). marker-pdf is still installed unpinned.
 - `--llm-bib` is off by default because it is a paid Vertex call (about 100 tokens a book). Its old default, `gemini-3.6-flash` in `us-central1`, returned 404, so every book fell back to regex naming. The defaults are now `gemini-3.8-flash` in `global` with thinking level `low`; tested on the VM 2026-12-26. `describe_images.py` and `split_chapters.py` still name `gemini-3.6-flash` and have not been checked.
 - `start_conversion.sh --keep-vllm` leaves the vLLM container running for an immediately following batch. The default deletes it when the run ends.
-- `start_conversion.sh` no longer looks for `surya.ocr_error.server` (surya-ocr 0.24.1 has no such module). Mentions of it further down this README and in `AGENT_INSTRUCTIONS.md` are out of date for that surya version.
+- `start_conversion.sh` no longer looks for `surya.ocr_error.server` (surya-ocr 0.24.1 has no such module); the stale mentions in this README, `AGENT_INSTRUCTIONS.md` and `convert_textbook.py`'s FATAL message were updated 2026-12-27. It now re-parses its `%q`-quoted input names with `eval`, so PDF names with spaces reach `convert_textbook.py` as one argument (before, `my book.pdf` arrived as `my\` and `book.pdf`).
 - On `g2-standard-4` (16 GB RAM) host memory peaked near 15 GB and one run hung; add swap or use a larger machine. Convert all books in one invocation, because each invocation restarts the vLLM server (about 5 minutes).
 
 ## Requirements

@@ -112,7 +112,10 @@ run_conversion_with_retries() {
             cleanup_stale_inference_state
         fi
         cd ~/academic-rag-model
-        SURYA_INFERENCE_KEEP_ALIVE=$KEEP_VLLM python3 -u -m pipelines.convert_textbook.convert_textbook $REQUOTED_INPUTS --output $REQUOTED_OUTPUT
+        # eval, not a bare expansion: REQUOTED_* hold %q-escaped words (a name like
+        # `my\ book.pdf`), and a plain $VAR expansion would split them at the space
+        # and keep the backslash. eval re-parses the escapes into single arguments.
+        eval "SURYA_INFERENCE_KEEP_ALIVE=$KEEP_VLLM python3 -u -m pipelines.convert_textbook.convert_textbook $REQUOTED_INPUTS --output $REQUOTED_OUTPUT"
         exit_code=$?
 
         if [ "$exit_code" -eq 0 ]; then

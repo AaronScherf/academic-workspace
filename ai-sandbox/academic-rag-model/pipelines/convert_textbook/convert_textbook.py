@@ -1164,10 +1164,9 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
                       f"PyPDF text extraction on {pypdf_fallback_ratio:.0%} of pages in this chunk "
                       f"-- the local Marker/VLM inference server is effectively dead, not just "
                       f"struggling on one hard page. Refusing to checkpoint this chunk as done.")
-                print("Check `sudo docker ps` for a live surya-vllm-* container and "
-                      "`pgrep -fa surya.ocr_error.server` for the standalone OCR-error server; "
-                      "restart whichever is missing/dead and rerun -- already-completed chunks "
-                      "will be skipped.")
+                print("Check `sudo docker ps` for a live surya-vllm-* container; "
+                      "restart it if it is missing or dead and rerun -- already-completed "
+                      "chunks will be skipped.")
                 sys.exit(1)
 
             chunk_text, unresolved_pages = repair_empty_pages(

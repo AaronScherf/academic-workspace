@@ -579,7 +579,7 @@ on re-run.
   - **You only need to look at this appendix entry when:** `grep -c
     'FATAL' ~/convert_log.txt` is nonzero (retries were exhausted -- a
     genuinely broken environment, not a transient death) or a health check
-    finds `sudo docker ps` / `pgrep -fa surya.ocr_error.server` empty
+    finds `sudo docker ps` empty
     *while the "convert" tmux session is also gone* (the watchdog itself
     died, not just one attempt inside it).
   - `grep -c 'VLM bypassed\|Layout inference failed' ~/convert_log.txt` is
@@ -604,12 +604,12 @@ on re-run.
     competing for the same GPU memory as a fresh one (confirmed live:
     two orphaned containers together held 22.4GB of the L4's 23GB total,
     leaving no headroom for real work).
-  - `pgrep -fa surya.ocr_error.server` -- should show exactly one process.
-    This one is NOT a Docker container -- it's a plain
-    `python3 -m surya.ocr_error.server` process that gets reparented to
-    init (PPID 1) when the "convert" tmux session is killed, and survives
-    independently holding its own slice of GPU memory (~500MB observed).
-    `sudo docker ps` alone will not show this leak.
+  - Older surya versions (0.2x) also ran a standalone
+    `surya.ocr_error.server` host process that could be orphaned when the
+    "convert" session was killed. surya-ocr 0.24.1 (marker-pdf 2.2.1, checked
+    2026-12-26) has no such module, so `sudo docker ps` is the only server
+    check. If `nvidia-smi` ever shows a python process holding GPU memory
+    after "convert" is killed, a host-side server has come back.
   - `dmesg 2>/dev/null | grep -i 'killed process'` -- a hit here means the
     Linux kernel's own OOM-killer killed the inference process because
     system RAM (not GPU VRAM) ran out. `g2-standard-4` has only ~15GB
