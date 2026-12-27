@@ -10,14 +10,28 @@
 # ended up inside a heredoc body and got executed on the VM instead of the
 # docker container it was meant for).
 #
-# Usage: bash ~/start_conversion.sh <output-gcs-path> <input-gcs-uri> [<input-gcs-uri> ...]
+# Usage: bash ~/start_conversion.sh [--keep-vllm] <output-gcs-path> <input-gcs-uri> [<input-gcs-uri> ...]
+#
+# By default the vLLM server container is deleted when the run ends (success or
+# failure) and at the start of the next one, so nothing holds the GPU. Pass
+# --keep-vllm only when you know for certain another batch will be started
+# right after this one on the same VM: the container is left running, and the
+# next launch with --keep-vllm reuses it and skips the ~5 minute server start-up.
+# A retry after a failure always clears it first, and a launch without the flag
+# deletes it. Remember to launch the last batch without --keep-vllm.
 set -e
+
+KEEP_VLLM=0
+if [ "$1" = "--keep-vllm" ]; then
+    KEEP_VLLM=1
+    shift
+fi
 
 OUTPUT_PATH="$1"
 shift
 
 if [ -z "$OUTPUT_PATH" ] || [ "$#" -eq 0 ]; then
-    echo "Usage: bash ~/start_conversion.sh <output-gcs-path> <input-gcs-uri> [<input-gcs-uri> ...]" >&2
+    echo "Usage: bash ~/start_conversion.sh [--keep-vllm] <output-gcs-path> <input-gcs-uri> [<input-gcs-uri> ...]" >&2
     exit 1
 fi
 
@@ -84,16 +98,21 @@ export -f cleanup_stale_inference_state
 MAX_RETRIES=5
 RETRY_DELAY_S=15
 RAM_SAMPLE_INTERVAL_S=15
-export MAX_RETRIES RETRY_DELAY_S RAM_SAMPLE_INTERVAL_S REQUOTED_INPUTS REQUOTED_OUTPUT
+export MAX_RETRIES RETRY_DELAY_S RAM_SAMPLE_INTERVAL_S REQUOTED_INPUTS REQUOTED_OUTPUT KEEP_VLLM
 
 run_conversion_with_retries() {
     local attempt=1
     local exit_code=1
     while [ "$attempt" -le "$MAX_RETRIES" ]; do
         echo "[System] Conversion attempt $attempt of $MAX_RETRIES."
-        cleanup_stale_inference_state
+        if [ "$KEEP_VLLM" = "1" ] && [ "$attempt" -eq 1 ] \
+                && [ -n "$(sudo docker ps -q --filter 'name=surya-vllm-')" ]; then
+            echo "[System] --keep-vllm: reusing the running vLLM server container."
+        else
+            cleanup_stale_inference_state
+        fi
         cd ~/academic-rag-model
-        python3 -u -m pipelines.convert_textbook.convert_textbook $REQUOTED_INPUTS --output $REQUOTED_OUTPUT
+        SURYA_INFERENCE_KEEP_ALIVE=$KEEP_VLLM python3 -u -m pipelines.convert_textbook.convert_textbook $REQUOTED_INPUTS --output $REQUOTED_OUTPUT
         exit_code=$?
 
         if [ "$exit_code" -eq 0 ]; then
@@ -138,6 +157,15 @@ run_conversion_with_ram_sampling() {
     local result=$?
 
     kill "$sampler_pid" 2>/dev/null || true
+    if [ "$KEEP_VLLM" != "1" ]; then
+        cleanup_stale_inference_state
+        echo "[System] vLLM server container removed (no --keep-vllm)."
+    elif [ "$result" -ne 0 ]; then
+        cleanup_stale_inference_state
+        echo "[System] Conversion failed, so the vLLM container was removed even with --keep-vllm."
+    else
+        echo "[System] --keep-vllm: vLLM server container left running for the next batch."
+    fi
     return "$result"
 }
 export -f run_conversion_with_ram_sampling
@@ -148,7 +176,7 @@ tmux kill-session -t convert 2>/dev/null || true
 # unrelated earlier launch -- retries WITHIN this run still append (-a
 # inside the loop), so one launch's full retry history stays in one file.
 : > ~/convert_log.txt
-tmux new-session -d -s convert "run_conversion_with_ram_sampling 2>&1 | tee -a ~/convert_log.txt"
+tmux new-session -d -s convert "KEEP_VLLM=$KEEP_VLLM run_conversion_with_ram_sampling 2>&1 | tee -a ~/convert_log.txt"
 
 echo "[System] Started -- this connection can drop safely now."
 echo "[System] Check progress: gcloud compute ssh \$VM_INSTANCE_NAME --zone=\$GCP_ZONE --tunnel-through-iap --command=\"tail -n 40 ~/convert_log.txt\""

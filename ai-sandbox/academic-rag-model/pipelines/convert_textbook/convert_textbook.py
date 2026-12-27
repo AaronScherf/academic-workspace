@@ -35,13 +35,12 @@ import os
 # Must be set before marker/surya are imported below -- surya reads this at
 # module-load time to decide whether its VLM inference server (a Docker
 # container on GPU machines) tears itself down on exit or stays running.
-# Leaving it running means a *later invocation of this script, within the
-# same VM session*, attaches to the already-running server instead of
-# re-pulling the container image and re-loading model weights from scratch.
-# This does NOT help the very first run after a fresh VM boot (or after
-# `gcloud compute instances stop`, which kills the container regardless) --
-# only back-to-back reruns on a VM you're keeping up between them.
-os.environ.setdefault("SURYA_INFERENCE_KEEP_ALIVE", "1")
+# Leaving it running ("1") lets a *later invocation of this script, within the
+# same VM session*, attach to the already-running server instead of reloading
+# the model (about 5 minutes). Off by default so a finished run never leaves a
+# container holding the GPU; start_conversion.sh --keep-vllm sets it to 1 when
+# the caller knows another batch follows immediately.
+os.environ.setdefault("SURYA_INFERENCE_KEEP_ALIVE", "0")
 
 # Running totals across the whole batch invocation (not reset per book) --
 # feeds RAM_SIZING_START's cumulative_* fields, see
@@ -916,16 +915,21 @@ def extract_bibliographic_info_via_llm(md_text: str, project: str, location: str
                 # sending both in one request is a 400 -- confirmed via a
                 # real "INVALID_ARGUMENT" from the live API when this still
                 # said thinking_budget against gemini-3.6-flash. "minimal"
+                # worked on 3.6 but gemini-3.8-flash/3.7-flash reject it (400,
+                # checked 2026-12-26); "low" is accepted and costs ~90 tokens.
                 # is the lowest level Flash-tier models support (Pro-tier
                 # models can't go below "low" and can't disable thinking at
                 # all -- irrelevant here since this only ever uses Flash).
-                "thinking_config": {"thinking_level": "minimal"},
+                "thinking_config": {"thinking_level": "low"},
             },
         )
         parsed = json.loads(response.text)
         if isinstance(parsed, dict):
             for key in ("title", "author", "year"):
                 value = parsed.get(key)
+                # gemini-3.8-flash returns the year as a JSON number.
+                if isinstance(value, int) and not isinstance(value, bool):
+                    value = str(value)
                 if isinstance(value, str):
                     info[key] = value.strip()
     except Exception as llm_err:
@@ -1439,7 +1443,7 @@ def parse_args():
              "This is a paid API call, so it needs the owner's explicit permission, and the "
              "--llm-model must exist in --llm-location: the old default, gemini-3.6-flash, "
              "returned 404 in us-central1 on 2026-12-26 and every book fell back to the regex "
-             "heuristic anyway. Without it the title comes from the PDF metadata, the markdown "
+             "heuristic anyway. gemini-3.8-flash answered correctly in the global location. Without it the title comes from the PDF metadata, the markdown "
              "title page (regex) and the source filename, in that order."
     )
     parser.add_argument(
@@ -1448,12 +1452,12 @@ def parse_args():
              "Credentials, already configured on this VM)."
     )
     parser.add_argument(
-        "--llm-location", default="us-central1",
-        help="Vertex AI region for the Gemini call (default: us-central1)."
+        "--llm-location", default="global",
+        help="Vertex AI location for the Gemini call (default: global; gemini-3.8-flash is not in us-central1)."
     )
     parser.add_argument(
-        "--llm-model", default="gemini-3.6-flash",
-        help="Gemini model name for bibliographic extraction (default: gemini-3.6-flash)."
+        "--llm-model", default="gemini-3.8-flash",
+        help="Gemini model name for bibliographic extraction (default: gemini-3.8-flash)."
     )
     return parser.parse_args()
 

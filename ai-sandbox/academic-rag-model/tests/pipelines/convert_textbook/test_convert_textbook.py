@@ -45,6 +45,29 @@ class TestPageRange(unittest.TestCase):
         self.assertEqual(ct.range_chunk_boundaries(3, 3, 150), [(3, 4)])
 
 
+class TestLlmBibliographicInfo(unittest.TestCase):
+    def _run(self, response_text):
+        client = MagicMock()
+        client.models.generate_content.return_value = MagicMock(text=response_text)
+        genai = MagicMock()
+        genai.Client.return_value = client
+        google = MagicMock(genai=genai)
+        with patch.dict(sys.modules, {"google": google, "google.genai": genai}), \
+                patch.object(ct, "resolve_vertex_project", return_value="proj", create=True):
+            out = ct.extract_bibliographic_info_via_llm("title page", "proj", "global", "gemini-3.8-flash")
+        return out, client
+
+    def test_numeric_year_is_kept_and_thinking_level_is_low(self):
+        out, client = self._run('{"title": "T", "author": "A B", "year": 2019}')
+        self.assertEqual(out, {"title": "T", "author": "A B", "year": "2019"})
+        config = client.models.generate_content.call_args.kwargs["config"]
+        self.assertEqual(config["thinking_config"], {"thinking_level": "low"})
+
+    def test_string_year_is_unchanged(self):
+        out, _ = self._run('{"title": "T", "author": "A", "year": "1988"}')
+        self.assertEqual(out["year"], "1988")
+
+
 class TestConverterVersions(unittest.TestCase):
     def test_reports_versions_and_none_for_missing_packages(self):
         fake = {"marker-pdf": "2.2.1", "surya-ocr": "0.24.1"}
