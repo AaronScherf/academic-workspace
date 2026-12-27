@@ -92,7 +92,7 @@ def format_runs(pages: list[int]) -> str:
     return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs) or "none"
 
 
-def figure_gaps(markdown: str, page_texts: list[str]) -> dict:
+def figure_gaps(markdown: str, page_texts: list[str], first: int = 0, last: int | None = None) -> dict:
     """
     Numbered captions found in the source page texts versus image links in the
     converted pages. page_texts[i] is the text layer of PDF page i.
@@ -100,10 +100,13 @@ def figure_gaps(markdown: str, page_texts: list[str]) -> dict:
     missing = a captioned page whose output has no image link at all;
     partial = a page with more captions than image links (a figure or panel may be lost,
     or a figure may have been merged; look at the page).
+    Only pages first..last-1 are checked (a --page-range conversion covers a window).
     """
     _, pages = _split_pages(markdown)
     per_page: dict[int, list[str]] = {}
     for index, text in enumerate(page_texts):
+        if index < first or (last is not None and index >= last):
+            continue
         for match in _FIGURE_CAPTION_RE.finditer(text or ""):
             label = re.sub(r"\s", "", match.group(1))
             if label not in per_page.setdefault(index, []):
@@ -206,12 +209,13 @@ def main(argv=None) -> int:
     print(f"  UNEXPLAINED ({len(unexplained)}): {format_runs(unexplained)}")
     if args.figures:
         texts = source_page_texts(args.pdf)
-        text_pages = sum(1 for t in texts if len(t.strip()) > 100)
-        gaps = figure_gaps(markdown, texts)
+        in_window = texts[first:total]
+        text_pages = sum(1 for t in in_window if len(t.strip()) > 100)
+        gaps = figure_gaps(markdown, texts, first, total)
         print(f"  figures: {gaps['captions']} numbered captions in the source text layer "
-              f"({text_pages}/{len(texts)} pages have text); {len(gaps['missing'])} on pages with no image link, "
+              f"({text_pages}/{len(in_window)} pages have text); {len(gaps['missing'])} on pages with no image link, "
               f"{len(gaps['partial'])} pages with fewer images than captions")
-        if text_pages < len(texts) * 0.5:
+        if text_pages < len(in_window) * 0.5:
             print("  NOTE: mostly a scan, so captions cannot be read; this check is not meaningful here")
         if gaps["missing"]:
             print("  figures REVIEW, no image link: " + ", ".join(f"p{p}:{l}" for p, l in gaps["missing"]))

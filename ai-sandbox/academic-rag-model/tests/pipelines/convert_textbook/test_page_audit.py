@@ -89,6 +89,13 @@ class TestFigureGaps(unittest.TestCase):
         self.assertEqual(gaps["missing"], [(2, "3.4")])
         self.assertEqual(gaps["partial"], [])
 
+    def test_only_the_window_is_checked(self):
+        md = "<!-- page 0 -->\n\ntext\n\n<!-- page 1 -->\n\ntext\n\n<!-- page 2 -->\n\ntext"
+        texts = ["Figure 1.1. Out", "Figure 2.2. In", "Figure 3.3. Out"]
+        gaps = page_audit.figure_gaps(md, texts, first=1, last=2)
+        self.assertEqual(gaps["missing"], [(1, "2.2")])
+        self.assertEqual(gaps["captions"], 1)
+
     def test_more_captions_than_images_is_partial(self):
         md = "<!-- page 0 -->\n\n![](a.jpeg)"
         texts = ["Figure 2.1. First\nFigure 2.2. Second"]
