@@ -13,7 +13,7 @@ Payload (exact keys; anything else, including `title`, `tags` and `pages`, is re
 
 Design: docs in the hub, winter_review/handoffs/textbook-reuse-writer-and-dedupe-design-v1.md §4.
 
-    python -m pipelines.chapter_metadata.validate --hub-root PATH --book-dir DIR \
+    python -m pipelines.chapter_metadata.validate --book-dir DIR --chapters DIR \
         --payloads FILE.json --out REPORT.json
 """
 from __future__ import annotations
@@ -26,6 +26,7 @@ import re
 import sys
 from dataclasses import dataclass
 
+from core.indexer.chunk_index import description_free_key
 from core.indexer.index_card import KNOWN_LEVELS, compute_content_hash
 
 ALLOWED_KEYS = frozenset({
@@ -58,12 +59,13 @@ def norm(text: str) -> str:
 
 
 def page_texts(text: str) -> dict[int, str]:
-    """Normalised text of each page, keyed by the page number in its marker."""
+    """Normalised text of each page, keyed by the page number in its marker. Image-description blocks
+    are model-written, not the book's words, so they are removed and can never count as evidence."""
     marks = list(_PAGE_MARKER.finditer(text))
     pages: dict[int, str] = {}
     for i, m in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
-        pages[int(m.group(1))] = pages.get(int(m.group(1)), "") + " " + norm(text[m.end():end])
+        pages[int(m.group(1))] = pages.get(int(m.group(1)), "") + " " + description_free_key(text[m.end():end])
     return {p: t.strip() for p, t in pages.items()}
 
 
@@ -166,6 +168,32 @@ def validate_batch(payloads: list[dict], chapters_dir: str, split_result: dict) 
     return {"accepted": accepted, "rejected": rejected}
 
 
+def select_split_run(book_dir: str) -> dict:
+    """The split result the published chapters came from. Prefer the run named in the book's
+    split_source.json; otherwise the newest. Refuse a result that was not a successful publish."""
+    runs_dir = os.path.join(book_dir, ".split_runs")
+    named = None
+    source_path = os.path.join(book_dir, "split_source.json")
+    if os.path.isfile(source_path):
+        with open(source_path, "r", encoding="utf-8") as f:
+            named = json.load(f).get("run")
+    if named:
+        path = os.path.join(runs_dir, named, "result.json")
+        if not os.path.isfile(path):
+            raise SystemExit(f"split_source.json names run {named}, but {path} does not exist")
+    else:
+        runs = sorted(glob.glob(os.path.join(runs_dir, "*", "result.json")))
+        if not runs:
+            raise SystemExit("no split run result found under --book-dir")
+        path = runs[-1]
+    with open(path, "r", encoding="utf-8") as f:
+        result = json.load(f)
+    if result.get("mode") != "publish" or result.get("status") != "ok":
+        raise SystemExit(f"split run {result.get('runid')} is not a successful publish "
+                         f"(mode={result.get('mode')!r}, status={result.get('status')!r})")
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("--book-dir", required=True, help="resources book folder holding .split_runs/")
@@ -173,11 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--payloads", required=True, help="JSON list of payloads from the quota model")
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
-    runs = sorted(glob.glob(os.path.join(args.book_dir, ".split_runs", "*", "result.json")))
-    if not runs:
-        raise SystemExit("no split run result found under --book-dir")
-    with open(runs[-1], "r", encoding="utf-8") as f:
-        split_result = json.load(f)
+    split_result = select_split_run(args.book_dir)
     with open(args.payloads, "r", encoding="utf-8") as f:
         payloads = json.load(f)
     report = validate_batch(payloads, args.chapters, split_result)

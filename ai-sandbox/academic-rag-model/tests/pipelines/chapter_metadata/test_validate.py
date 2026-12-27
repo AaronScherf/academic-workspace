@@ -132,3 +132,57 @@ def test_batch_uses_live_hash_title_and_pages_from_the_cut(tmp_path):
     assert accepted["title"] == "2 Review of Probability" and (accepted["first_page"], accepted["last_page"]) == (55, 56)
     assert len(out["rejected"]) == 3
     json.dumps(out)
+
+
+def test_image_descriptions_cannot_be_quoted_as_evidence():
+    described = TEXT.replace(
+        "<!-- page 56 -->",
+        "<!-- page 56 -->\n![](fig.png)\n\n> **Image description:** A worked solutions table showing every\n"
+        "> exercise answer in detail for the chapter.\n",
+    )
+    assert "worked solutions table" not in v.page_texts(described)[56]
+    quote = "A worked solutions table showing every exercise answer in detail for the chapter."
+    p = good()
+    p["evidence"] = [{"supports": "has_solutions", "page": 56, "quote": quote}]
+    out = v.validate_payload(p, facts(text=described))
+    assert any("verbatim" in e for e in out)
+    assert v.validate_payload(good(), facts(text=described)) == []  # real text on the page still works
+
+
+def _write_run(book_dir, runid, **result):
+    d = book_dir / ".split_runs" / runid
+    d.mkdir(parents=True)
+    (d / "result.json").write_text(json.dumps({"runid": runid, "mode": "publish", "status": "ok", **result}),
+                                   encoding="utf-8")
+
+
+def test_select_split_run_prefers_the_run_named_in_split_source(tmp_path):
+    _write_run(tmp_path, "20261226T100000Z")
+    _write_run(tmp_path, "20261226T120000Z")
+    (tmp_path / "split_source.json").write_text(json.dumps({"run": "20261226T100000Z"}), encoding="utf-8")
+    assert v.select_split_run(str(tmp_path))["runid"] == "20261226T100000Z"
+
+
+def test_select_split_run_falls_back_to_newest_and_requires_a_published_ok_run(tmp_path):
+    _write_run(tmp_path, "20261226T100000Z")
+    _write_run(tmp_path, "20261226T120000Z")
+    assert v.select_split_run(str(tmp_path))["runid"] == "20261226T120000Z"
+    other = tmp_path / "b"
+    _write_run(other, "20261226T130000Z", mode="preview")
+    try:
+        v.select_split_run(str(other))
+    except SystemExit as err:
+        assert "not a successful publish" in str(err)
+    else:
+        raise AssertionError("a preview run must be refused")
+
+
+def test_select_split_run_errors_when_the_named_run_is_missing(tmp_path):
+    _write_run(tmp_path, "20261226T100000Z")
+    (tmp_path / "split_source.json").write_text(json.dumps({"run": "nope"}), encoding="utf-8")
+    try:
+        v.select_split_run(str(tmp_path))
+    except SystemExit as err:
+        assert "does not exist" in str(err)
+    else:
+        raise AssertionError("a missing named run must be an error")
