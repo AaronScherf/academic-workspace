@@ -494,6 +494,10 @@ def main():
         help="List which images would be processed (and which are already cached) without calling the API.",
     )
     parser.add_argument(
+        "--keep-names", action="store_true",
+        help="Don't rename book folders to the re-derived name first (use for folders whose names were set by hand).",
+    )
+    parser.add_argument(
         "--use-paid-key", action="store_true",
         help="Use PAID_GEMINI_KEY from ai-sandbox/.env instead of GEMINI_API_KEY -- same flag as "
              "notes/route_notes_transcribe.py, for when GEMINI_API_KEY is a low-quota free-tier key.",
@@ -521,7 +525,8 @@ def main():
     try:
         with lease:
             for book_dir in book_dirs:
-                book_dir = reconcile_book_naming(book_dir, str(academic_hub_dir), dry_run=args.dry_run)
+                if not args.keep_names:
+                    book_dir = reconcile_book_naming(book_dir, str(academic_hub_dir), dry_run=args.dry_run)
                 process_book(
                     book_dir, client, args.model, str(academic_hub_dir),
                     args.context_paragraphs_before, args.context_paragraphs_after,

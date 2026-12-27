@@ -527,3 +527,21 @@ def test_recovered_figure_links_are_found_and_described():
         ("pg_3_a.png", 3), ("fig_p57_2.1.png", 57)]
     out = build_rag_markdown(text, {"fig_p57_2.1.png": {"skip": False, "description": "A box."}})
     assert "![Figure 2.1](fig_p57_2.1.png)\n\n> **Image description:** A box.\n<!-- /image description -->" in out
+
+
+def test_keep_names_skips_the_folder_rename(tmp_path, monkeypatch):
+    from pipelines.convert_textbook import describe_images as di
+
+    renamed = []
+    monkeypatch.setattr(di, "reconcile_book_naming", lambda book, *a, **k: renamed.append(book) or book)
+    monkeypatch.setattr(di, "discover_book_dirs", lambda *a: [str(tmp_path / "Book")])
+    monkeypatch.setattr(di, "process_book", lambda *a, **k: None)
+    monkeypatch.setattr(di, "load_dotenv_override", lambda: None)
+    argv = ["describe_images", "--textbook-subdir", "x", "--dry-run"]
+
+    monkeypatch.setattr("sys.argv", argv + ["--keep-names"])
+    di.main()
+    assert renamed == []
+    monkeypatch.setattr("sys.argv", argv)
+    di.main()
+    assert renamed == [str(tmp_path / "Book")]
