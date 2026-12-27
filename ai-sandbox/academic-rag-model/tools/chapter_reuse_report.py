@@ -203,7 +203,8 @@ def _chunk_source(path: str, doc_type: str, category: str, front_matter_end) -> 
     return chunk_file(text.replace("\r\n", "\n"), doc_type, category, front_matter_end), body
 
 
-def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | None) -> dict:
+def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | None,
+        all_courses: bool = False) -> dict:
     from pipelines.convert_textbook.describe_images import load_front_matter_end
 
     found = None
@@ -223,8 +224,13 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
     parent_stale = not content_hash_matches(parent_abs, parent.get("content_hash"))
     snapshot["files"][parent["path"]] = compute_content_hash(parent_abs)
 
-    card_hashes = {c["file_id"]: c.get("content_hash") for c in cards}
-    stored = reduce_stored(load_chunks(hub_root, course), card_hashes)
+    courses = list_courses(hub_root) if all_courses else [course]
+    card_hashes: dict[str, str | None] = {}
+    raw_chunks: list[dict] = []
+    for name in courses:  # all_courses: look for the same text anywhere in the hub's stored vectors
+        card_hashes.update({c["file_id"]: c.get("content_hash") for c in load_shard(hub_root, name)})
+        raw_chunks += load_chunks(hub_root, name)
+    stored = reduce_stored(raw_chunks, card_hashes)
 
     category = _folder_category_from_path(parent["path"])
     fme = load_front_matter_end(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
@@ -285,9 +291,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--parent", required=True, help="parent card file_id or (part of) its path")
     ap.add_argument("--chapters", required=True, help="folder holding the chapter .md files")
     ap.add_argument("--merged-source", help="pinned merged source the split came from (recovered-source control)")
+    ap.add_argument("--all-courses", action="store_true", help="match stored vectors from every course, not just the parent's")
     ap.add_argument("--out", required=True, help="JSON report path (per-passage detail)")
     args = ap.parse_args(argv)
-    report = run(args.hub_root, args.parent, args.chapters, args.merged_source)
+    report = run(args.hub_root, args.parent, args.chapters, args.merged_source, args.all_courses)
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(report, f, indent=1, ensure_ascii=False)
         f.write("\n")
