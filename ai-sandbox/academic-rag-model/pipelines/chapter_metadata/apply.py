@@ -170,6 +170,7 @@ def apply_prefilled(hub_root: str, plan: list[dict], client, max_embeddings: int
                 card = generate_index_card(prefilled=payload, embedding=reuse,
                                            known_doc_types=KNOWN_DOC_TYPES, **_card_args(row, client))
                 carry_note_identity(hub_root, card, old_card)
+                card["tags"] = list(old_card.get("tags") or [])
                 cards = load_shard(hub_root, old_course)
                 save_shard(hub_root, old_course, [card if c.get("file_id") == row["file_id"] else c for c in cards])
                 recompute_course_entry(hub_root, old_course)
@@ -197,18 +198,23 @@ def main(argv: list[str] | None = None) -> int:
     course, parent = find_parent(args.hub_root, args.parent)
     with open(args.accepted, "r", encoding="utf-8") as f:
         accepted = json.load(f)["accepted"]
-    plan = plan_prefilled(args.hub_root, parent, accepted, course=course)
-    summary = summarize(plan)
-    print(f"parent: {parent['path']}")
-    print(f"decisions: {summary['decisions']}; paid embeddings: {summary['paid_embeddings']}; generation calls: 0")
-    output: dict = {"parent": parent["path"], "summary": summary, "plan": plan}
     if args.apply:
         if args.max_embeddings is None:
             raise SystemExit("--apply needs --max-embeddings N")
         from core.env.gemini_utils import get_gemini_client
-        client = get_gemini_client("PAID_GEMINI_KEY") if summary["paid_embeddings"] else None
+        # The plan is made inside the lock so it cannot go stale before the writes.
         with corpus_write_lock([args.hub_root], "chapter metadata prefill"):
+            plan = plan_prefilled(args.hub_root, parent, accepted, course=course)
+            summary = summarize(plan)
+            client = get_gemini_client("PAID_GEMINI_KEY") if summary["paid_embeddings"] else None
             results = apply_prefilled(args.hub_root, plan, client, args.max_embeddings)
+    else:
+        plan = plan_prefilled(args.hub_root, parent, accepted, course=course)
+        summary = summarize(plan)
+    print(f"parent: {parent['path']}")
+    print(f"decisions: {summary['decisions']}; paid embeddings: {summary['paid_embeddings']}; generation calls: 0")
+    output: dict = {"parent": parent["path"], "summary": summary, "plan": plan}
+    if args.apply:
         output["results"] = results
         statuses: dict[str, int] = {}
         for r in results:

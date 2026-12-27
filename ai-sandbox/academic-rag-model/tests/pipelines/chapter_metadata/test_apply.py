@@ -126,10 +126,37 @@ def test_embedding_failure_on_replace_leaves_old_card(tmp_path):
     bad = MagicMock()
     bad.models.embed_content.side_effect = RuntimeError("quota")
     out = apply_prefilled(root, plan, bad, max_embeddings=1)
-    assert out[0]["status"] in ("failed", "needs_indexing")
+    assert out[0]["status"] == "failed"
     card = find_card_by_file_id(root, "ch2")[1]
-    if out[0]["status"] == "failed":
-        assert card["split_result_id"] == "S1" and not card.get("needs_indexing")
+    assert card["split_result_id"] == "S1" and not card.get("needs_indexing")
+
+
+def test_replace_keeps_old_tags(tmp_path):
+    root, c = str(tmp_path), client()
+    write_card(root, row(), record(), c)
+    course, old = find_card_by_file_id(root, "ch2")
+    old["tags"] = ["demand"]
+    from core.indexer.index_card import save_shard
+    save_shard(root, course, [old])
+    plan = plan_prefilled(root, PARENT, [record(split="S2", summary=SUMMARY + " Changed.")], rows=[row(action="unchanged")])
+    apply_prefilled(root, plan, client(), max_embeddings=1)
+    assert find_card_by_file_id(root, "ch2")[1]["tags"] == ["demand"]
+
+
+def test_apply_plans_inside_the_lock(tmp_path, monkeypatch):
+    import json
+    from pipelines.chapter_metadata import apply as mod
+    events = []
+    class Lock:
+        def __enter__(self): events.append("lock")
+        def __exit__(self, *a): events.append("unlock")
+    monkeypatch.setattr(mod, "corpus_write_lock", lambda *a, **k: Lock())
+    monkeypatch.setattr(mod, "find_parent", lambda r, p: ("c", PARENT))
+    monkeypatch.setattr(mod, "plan_prefilled", lambda *a, **k: events.append("plan") or [])
+    monkeypatch.setattr(mod, "apply_prefilled", lambda *a, **k: events.append("apply") or [])
+    f = tmp_path / "a.json"; f.write_text(json.dumps({"accepted": []}))
+    mod.main(["--hub-root", str(tmp_path), "--parent", "x", "--accepted", str(f), "--apply", "--max-embeddings", "0"])
+    assert events == ["lock", "plan", "apply", "unlock"]
 
 
 def test_move_and_metadata_updates_are_deferred(tmp_path):
