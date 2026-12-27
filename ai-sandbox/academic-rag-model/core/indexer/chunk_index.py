@@ -63,6 +63,36 @@ def save_chunks(academic_hub_root: str, course: str, chunks: list[dict]) -> None
             os.unlink(temporary)
 
 
+class _PassageStore:
+    """One run's copy of the passage files, which are large and slow to parse. A file is read
+    again only when it changed on disk, so another writer's passages are never overwritten."""
+
+    def __init__(self) -> None:
+        self._cached: dict[str, tuple[tuple[int, int, int] | None, list[dict]]] = {}
+
+    @staticmethod
+    def _signature(path: str) -> tuple[int, int, int] | None:
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+    def load(self, academic_hub_root: str, course: str) -> list[dict]:
+        """The course's passages. Callers must not mutate the returned list."""
+        path = chunks_path(academic_hub_root, course)
+        signature = self._signature(path)
+        cached = self._cached.get(path)
+        if cached is None or cached[0] != signature:
+            cached = self._cached[path] = (signature, load_chunks(academic_hub_root, course))
+        return cached[1]
+
+    def save(self, academic_hub_root: str, course: str, chunks: list[dict]) -> None:
+        save_chunks(academic_hub_root, course, chunks)
+        path = chunks_path(academic_hub_root, course)
+        self._cached[path] = (self._signature(path), chunks)
+
+
 _FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n\n?", re.DOTALL)
 _PAGE_MARKER_RE = re.compile(r"<!-- page (\d+) -->")
 
@@ -419,11 +449,14 @@ def _usable_vector(chunk_record: dict) -> bool:
             and all(math.isfinite(x) for x in vector) and any(vector))
 
 
-def load_vector_memo(academic_hub_root: str) -> dict[str, list[float]]:
+def load_vector_memo(
+    academic_hub_root: str, store: _PassageStore | None = None,
+) -> dict[str, list[float]]:
     """Exact passage text -> stored vector of the current model, across every course."""
     memo: dict[str, list[float]] = {}
+    store = store or _PassageStore()
     for course in list_courses(academic_hub_root):
-        for record in load_chunks(academic_hub_root, course):
+        for record in store.load(academic_hub_root, course):
             if _usable_vector(record):
                 memo.setdefault(record["text"], record["embedding"])
     return memo
@@ -471,6 +504,7 @@ def _assign_chunk_ids(file_id: str, texts: list[str], previous: list[dict]) -> l
 
 def generate_chunks_for_file(
     academic_hub_root: str, course: str, card: dict, client, memo: dict[str, list[float]] | None = None,
+    store: _PassageStore | None = None,
 ) -> dict:
     """Chunk + embed one file's content, atomically (spec §5): parses
     structure locally first (no API cost via chunk_file()), then embeds
@@ -481,9 +515,11 @@ def generate_chunks_for_file(
     half-updated set for this file in .index/chunks/<course>.json).
     Skips entirely (no API calls at all) when the file's chunks are
     already up to date with its card and its chunk source. `memo` is
-    load_vector_memo()'s result, shared across a run."""
+    load_vector_memo()'s result and `store` the passage cache, both shared
+    across a run."""
     file_id = card["file_id"]
-    existing = load_chunks(academic_hub_root, course)
+    store = store or _PassageStore()
+    existing = store.load(academic_hub_root, course)
     current_for_file = [c for c in existing if c["file_id"] == file_id]
     if _chunks_current(academic_hub_root, card, current_for_file):
         return {"chunks_written": 0}
@@ -491,7 +527,7 @@ def generate_chunks_for_file(
     source_hash = _chunk_source_hash(academic_hub_root, card)
     raw_chunks = _chunks_from_source(academic_hub_root, card)
     if memo is None:
-        memo = load_vector_memo(academic_hub_root)
+        memo = load_vector_memo(academic_hub_root, store)
     chunk_ids = _assign_chunk_ids(file_id, [raw["text"] for raw in raw_chunks], current_for_file)
 
     new_chunks = []
@@ -519,7 +555,7 @@ def generate_chunks_for_file(
         new_chunks.append(record)
 
     remaining = [c for c in existing if c["file_id"] != file_id]
-    save_chunks(academic_hub_root, course, remaining + new_chunks)
+    store.save(academic_hub_root, course, remaining + new_chunks)
     return {"chunks_written": len(new_chunks)}
 
 
@@ -543,7 +579,8 @@ def chunk(
     selected: dict | None = None
     target_written = 0
     target_status = "missing_card"
-    memo = load_vector_memo(academic_hub_root)
+    store = _PassageStore()
+    memo = load_vector_memo(academic_hub_root, store)
     if dry_run:
         stats.update(passages_reused=0, passages_to_embed=0, approx_tokens_to_embed=0)
 
@@ -580,7 +617,7 @@ def chunk(
                 continue
 
             if dry_run:
-                existing = load_chunks(academic_hub_root, course_name)
+                existing = store.load(academic_hub_root, course_name)
                 current = [c for c in existing if c["file_id"] == card["file_id"]]
                 try:
                     if _chunks_current(academic_hub_root, card, current) or (
@@ -603,7 +640,7 @@ def chunk(
                 continue
 
             try:
-                result = generate_chunks_for_file(academic_hub_root, course_name, card, client, memo)
+                result = generate_chunks_for_file(academic_hub_root, course_name, card, client, memo, store)
             except Exception as err:
                 if file_id is None:
                     print(f"WARNING: chunking failed for {card['path']} ({err}); "
