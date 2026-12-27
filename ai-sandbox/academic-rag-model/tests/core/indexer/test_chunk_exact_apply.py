@@ -24,7 +24,7 @@ def test_file_id_selector_touches_exactly_one_suffix_colliding_card(tmp_path, mo
     index_card.save_shard(str(root), "econ", cards)
     touched = []
     monkeypatch.setattr(chunk_index, "generate_chunks_for_file",
-                        lambda _, course, card, client: touched.append(card["file_id"]) or {"chunks_written": 1})
+                        lambda _, course, card, client, memo=None: touched.append(card["file_id"]) or {"chunks_written": 1})
 
     result = chunk_index.chunk(str(root), object(), course="econ", file_id="id-0")
     assert result == {"file_id": "id-0", "matched": True, "chunks_written": 1,

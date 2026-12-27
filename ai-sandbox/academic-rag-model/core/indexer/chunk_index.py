@@ -15,7 +15,9 @@ control over when that cost is paid.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -24,7 +26,10 @@ from dataclasses import dataclass
 from google.genai import types
 
 from core.env.gemini_utils import call_with_retries
-from core.indexer.index_card import EMBEDDING_DIMENSIONALITY, EMBEDDING_MODEL, EMBEDDING_MODEL_ID, content_hash_matches, list_courses, load_shard
+from core.indexer.index_card import (
+    EMBEDDING_DIMENSIONALITY, EMBEDDING_MODEL, EMBEDDING_MODEL_ID,
+    compute_content_hash, content_hash_matches, list_courses, load_shard,
+)
 
 
 def chunks_dir(academic_hub_root: str) -> str:
@@ -349,41 +354,154 @@ def _embed_chunk_text(client, text: str) -> list[float]:
     return list(response.embeddings[0].values)
 
 
-def generate_chunks_for_file(academic_hub_root: str, course: str, card: dict, client) -> dict:
-    """Chunk + embed one file's content, atomically (spec §5): parses
-    structure locally first (no API cost via chunk_file()), then embeds
-    every resulting chunk one at a time through call_with_retries (each
-    call already retried/backed-off independently -- if any single
-    chunk's embedding call ultimately fails after retries, the whole
-    file's update is abandoned before anything is written, so a partial
-    failure never leaves a half-updated, inconsistent set for this file
-    in .index/chunks/<course>.json). Skips entirely (no API calls at
-    all) when the file's chunks are already up to date with its current
-    content_hash."""
-    file_id = card["file_id"]
-    existing = load_chunks(academic_hub_root, course)
-    current_for_file = [c for c in existing if c["file_id"] == file_id]
-    if current_for_file and all(c["content_hash"] == card["content_hash"] for c in current_for_file):
-        return {"chunks_written": 0}
+def chunk_source_path(academic_hub_root: str, card: dict) -> str:
+    """The hub-relative file a card's passages are read from. A converted textbook's card points at
+    the plain .md; its passages come from the .rag.md beside it (same text plus image descriptions),
+    or from the recorded rag_md_path when there is no sibling."""
+    path = card["path"]
+    if card.get("doc_type") != "textbook" and not card.get("rag_md_path"):
+        return path
+    sibling = None
+    if path.endswith(".md") and not path.endswith(".rag.md"):
+        sibling = path[:-len(".md")] + ".rag.md"
+    for candidate in (sibling, card.get("rag_md_path")):
+        if candidate and os.path.isfile(os.path.join(academic_hub_root, candidate)):
+            return candidate
+    return path
 
-    md_path = os.path.join(academic_hub_root, card["path"])
-    with open(md_path, "r", encoding="utf-8") as f:
+
+def _chunk_source_hash(academic_hub_root: str, card: dict) -> str | None:
+    """None when passages come from the card's own file (content_hash already covers it)."""
+    source = chunk_source_path(academic_hub_root, card)
+    if source == card["path"]:
+        return None
+    return compute_content_hash(os.path.join(academic_hub_root, source))
+
+
+def source_current(academic_hub_root: str, card: dict, chunks: list[dict]) -> bool:
+    """True if `chunks` were built from the file the card's passages are read from, as it is now."""
+    wanted = _chunk_source_hash(academic_hub_root, card)
+    return all(c.get("chunk_source_hash") == wanted for c in chunks)
+
+
+def _chunks_current(academic_hub_root: str, card: dict, chunks: list[dict]) -> bool:
+    return (bool(chunks) and all(c["content_hash"] == card["content_hash"] for c in chunks)
+            and source_current(academic_hub_root, card, chunks))
+
+
+def has_no_passages(card: dict) -> bool:
+    """A split book's front-matter chapter: title page and contents, not worth retrieving."""
+    return (card.get("companion_role") == "chapter"
+            and card["path"].rsplit("/", 1)[-1].startswith("00_front_matter"))
+
+
+def _chunks_from_source(academic_hub_root: str, card: dict) -> list[dict]:
+    """Structure only: no API calls."""
+    if has_no_passages(card):
+        return []
+    with open(os.path.join(academic_hub_root, chunk_source_path(academic_hub_root, card)),
+              "r", encoding="utf-8") as f:
         text = f.read()
 
     front_matter_end = None
     if card["doc_type"] == "textbook":
         from pipelines.convert_textbook.describe_images import load_front_matter_end
-        book_dir = os.path.dirname(md_path)
-        front_matter_end = load_front_matter_end(book_dir)
+        front_matter_end = load_front_matter_end(
+            os.path.dirname(os.path.join(academic_hub_root, card["path"])))
 
-    folder_category = _folder_category_from_path(card["path"])
-    raw_chunks = chunk_file(text, card["doc_type"], folder_category, front_matter_end)
+    return chunk_file(text, card["doc_type"], _folder_category_from_path(card["path"]), front_matter_end)
+
+
+def _usable_vector(chunk_record: dict) -> bool:
+    vector = chunk_record.get("embedding") or []
+    return (chunk_record.get("embedding_model") == EMBEDDING_MODEL_ID
+            and len(vector) == EMBEDDING_DIMENSIONALITY
+            and all(math.isfinite(x) for x in vector) and any(vector))
+
+
+def load_vector_memo(academic_hub_root: str) -> dict[str, list[float]]:
+    """Exact passage text -> stored vector of the current model, across every course."""
+    memo: dict[str, list[float]] = {}
+    for course in list_courses(academic_hub_root):
+        for record in load_chunks(academic_hub_root, course):
+            if _usable_vector(record):
+                memo.setdefault(record["text"], record["embedding"])
+    return memo
+
+
+_DESCRIPTION_LINE_RE = re.compile(r"(?m)^> \*\*Image description:\*\*[^\n]*$")
+_DESCRIPTION_BLOCK_RE = re.compile(r"(?m)^> \*\*Image description:\*\*[^\n]*(?:\n(?!\n)[^\n]*)*")
+
+
+def description_free_key(text: str, pattern: re.Pattern = _DESCRIPTION_BLOCK_RE) -> str:
+    """Passage text without image descriptions and with whitespace collapsed."""
+    return " ".join(pattern.sub("", text).split())
+
+
+def _assign_chunk_ids(file_id: str, texts: list[str], previous: list[dict]) -> list[str]:
+    """Saved citations name passages by chunk_id, so an id must never come to mean other text.
+    A first chunking numbers by position. Afterwards a passage keeps an old id only if its text is
+    unchanged apart from image descriptions; any other passage gets an id derived from its text."""
+    if not previous:
+        return [f"{file_id}-{i:03d}" for i in range(len(texts))]
+    ids: list[str | None] = [None] * len(texts)
+    used: set[str] = set()
+    for key in (lambda t: t,
+                lambda t: description_free_key(t, _DESCRIPTION_LINE_RE),
+                description_free_key):
+        available: dict[str, list[str]] = {}
+        for record in previous:
+            if record["chunk_id"] not in used:
+                available.setdefault(key(record["text"]), []).append(record["chunk_id"])
+        for i, text in enumerate(texts):
+            if ids[i] is None and available.get(key(text)):
+                ids[i] = available[key(text)].pop(0)
+                used.add(ids[i])
+    for i, text in enumerate(texts):
+        if ids[i] is None:
+            stem = f"{file_id}-x{hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]}"
+            candidate, n = stem, 1
+            while candidate in used:
+                n += 1
+                candidate = f"{stem}-{n}"
+            ids[i] = candidate
+            used.add(candidate)
+    return ids
+
+
+def generate_chunks_for_file(
+    academic_hub_root: str, course: str, card: dict, client, memo: dict[str, list[float]] | None = None,
+) -> dict:
+    """Chunk + embed one file's content, atomically (spec §5): parses
+    structure locally first (no API cost via chunk_file()), then embeds
+    every passage whose exact text has no stored vector, one at a time
+    through call_with_retries (if any single embedding call ultimately
+    fails after retries, the whole file's update is abandoned before
+    anything is written, so a partial failure never leaves a
+    half-updated set for this file in .index/chunks/<course>.json).
+    Skips entirely (no API calls at all) when the file's chunks are
+    already up to date with its card and its chunk source. `memo` is
+    load_vector_memo()'s result, shared across a run."""
+    file_id = card["file_id"]
+    existing = load_chunks(academic_hub_root, course)
+    current_for_file = [c for c in existing if c["file_id"] == file_id]
+    if _chunks_current(academic_hub_root, card, current_for_file):
+        return {"chunks_written": 0}
+
+    source_hash = _chunk_source_hash(academic_hub_root, card)
+    raw_chunks = _chunks_from_source(academic_hub_root, card)
+    if memo is None:
+        memo = load_vector_memo(academic_hub_root)
+    chunk_ids = _assign_chunk_ids(file_id, [raw["text"] for raw in raw_chunks], current_for_file)
 
     new_chunks = []
     for i, raw in enumerate(raw_chunks):
-        embedding = call_with_retries(lambda t=raw["text"]: _embed_chunk_text(client, t))
-        new_chunks.append({
-            "chunk_id": f"{file_id}-{i:03d}",
+        embedding = memo.get(raw["text"])
+        if embedding is None:
+            embedding = call_with_retries(lambda t=raw["text"]: _embed_chunk_text(client, t))
+            memo[raw["text"]] = embedding
+        record = {
+            "chunk_id": chunk_ids[i],
             "file_id": file_id,
             "chunk_index": i,
             "tier": raw["tier"],
@@ -395,7 +513,10 @@ def generate_chunks_for_file(academic_hub_root: str, course: str, card: dict, cl
             "embedding": embedding,
             "embedding_model": EMBEDDING_MODEL_ID,
             "content_hash": card["content_hash"],
-        })
+        }
+        if source_hash is not None:
+            record["chunk_source_hash"] = source_hash
+        new_chunks.append(record)
 
     remaining = [c for c in existing if c["file_id"] != file_id]
     save_chunks(academic_hub_root, course, remaining + new_chunks)
@@ -411,7 +532,9 @@ def chunk(
     generate_chunks_for_file() for each. One file's failure is logged
     and skipped, never aborts the pass (same failure-isolation
     philosophy as index_search.py's rebuild()). dry_run reports what
-    WOULD be (re-)chunked without calling the API or writing anything."""
+    WOULD be (re-)chunked, and how many of its passages would reuse a
+    stored vector or need an embedding call, without calling the API or
+    writing anything."""
     if file is not None and file_id is not None:
         raise ValueError("file and file_id selectors are mutually exclusive")
     if file_id is not None and course is None:
@@ -420,6 +543,9 @@ def chunk(
     selected: dict | None = None
     target_written = 0
     target_status = "missing_card"
+    memo = load_vector_memo(academic_hub_root)
+    if dry_run:
+        stats.update(passages_reused=0, passages_to_embed=0, approx_tokens_to_embed=0)
 
     for course_name in list_courses(academic_hub_root):
         if course is not None and course_name != course:
@@ -456,14 +582,28 @@ def chunk(
             if dry_run:
                 existing = load_chunks(academic_hub_root, course_name)
                 current = [c for c in existing if c["file_id"] == card["file_id"]]
-                if current and all(c["content_hash"] == card["content_hash"] for c in current):
-                    stats["unchanged"] += 1
-                else:
-                    stats["chunked"] += 1
+                try:
+                    if _chunks_current(academic_hub_root, card, current) or (
+                            has_no_passages(card) and not current):
+                        stats["unchanged"] += 1
+                        continue
+                    pending = _chunks_from_source(academic_hub_root, card)
+                except OSError as err:
+                    print(f"WARNING: cannot read {card['path']} ({err})")
+                    stats["failed"] += 1
+                    continue
+                stats["chunked"] += 1
+                for raw in pending:
+                    if raw["text"] in memo:
+                        stats["passages_reused"] += 1
+                    else:
+                        memo[raw["text"]] = []  # a later duplicate reuses it
+                        stats["passages_to_embed"] += 1
+                        stats["approx_tokens_to_embed"] += len(raw["text"]) // 4
                 continue
 
             try:
-                result = generate_chunks_for_file(academic_hub_root, course_name, card, client)
+                result = generate_chunks_for_file(academic_hub_root, course_name, card, client, memo)
             except Exception as err:
                 if file_id is None:
                     print(f"WARNING: chunking failed for {card['path']} ({err}); "

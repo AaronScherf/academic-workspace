@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.indexer.chunk_index import load_chunks
+from core.indexer.chunk_index import has_no_passages, load_chunks, source_current
 from core.indexer.index_card import accepted_content_hashes, compute_content_hash, list_courses, load_shard
 
 
@@ -153,10 +153,11 @@ def audit_markdown_index(
             if card_course in unreadable_chunk_courses:
                 chunks_status = "unreadable"
             elif not chunks:
-                chunks_status = "missing_chunks"
+                chunks_status = "not_applicable" if has_no_passages(card) else "missing_chunks"
             elif current_hash is None:
                 chunks_status = "unverified_large"
-            elif all(chunk.get("content_hash") in accepted_hashes for chunk in chunks):
+            elif (all(chunk.get("content_hash") in accepted_hashes for chunk in chunks)
+                    and source_current(str(root), card, chunks)):
                 chunks_status = "current"
             else:
                 chunks_status = "stale_chunks"

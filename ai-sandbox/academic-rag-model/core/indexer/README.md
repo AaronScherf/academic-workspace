@@ -72,6 +72,16 @@ Run any script here as a module from the `academic-rag-model/` root, e.g.
   problem sets, page-based fallback for paginated PDFs, and a paragraph-based
   fallback (`¶4`, `¶6-8`) for content with no page markers at all (e.g.
   `.docx`-derived essays).
+  A textbook card's passages are read from the `.rag.md` beside its `.md`
+  (the text plus image descriptions) and record its hash, so a changed
+  reading copy re-chunks. A passage whose exact text already has a stored
+  vector of the current model is not embedded again. On a re-chunk a passage
+  keeps its `chunk_id` only if its text is unchanged apart from image
+  descriptions, so a saved citation never comes to point at other text.
+  `00_front_matter` chapter cards get no passages. `chunk --dry-run` reports
+  `passages_reused`, `passages_to_embed` and `approx_tokens_to_embed`.
+  In passage search a split book and its chapters count as one file, and
+  text present in both is returned from the chapter.
 - `retag.py` — corpus-wide tag mining: a holistic LLM proposal followed by
   per-candidate empirical validation against real cosine similarity, plus a
   minimum-coverage safety net so no file goes untagged. A real (non-dry-run)

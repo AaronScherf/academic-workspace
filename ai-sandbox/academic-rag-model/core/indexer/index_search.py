@@ -32,7 +32,7 @@ from core.env.corpus_write_lock import CorpusWriteLockError, corpus_write_lock
 from core.env.frontmatter import parse_frontmatter
 from core.env.inputs import require_input
 from core.env.gemini_utils import get_gemini_client, load_dotenv_override
-from core.indexer.chunk_index import chunk, load_chunks
+from core.indexer.chunk_index import chunk, description_free_key, load_chunks
 from core.indexer.index_card import (
     PUBLICATION_KINDS,
     TEXTBOOK_CONTENT_SAMPLE_CHARS,
@@ -113,7 +113,7 @@ def _publication_kind(card: dict) -> str | None:
 
 
 def search(
-    roots: list[str], query: str, client, course: str | None = None, top_k: int = 5,
+    roots: list[str], query: str, client, course: str | None = None, top_k: int | None = 5,
     doc_type: str | None = None, has_solutions: bool | None = None, max_level: str | None = None,
     include_subsets: bool = False, publication_kind: str | None = None,
 ) -> list[SearchResult]:
@@ -216,39 +216,54 @@ def search_passages(
     period before `chunk` has been run corpus-wide. doc_type filters
     which files are eligible at the file-level pass (e.g. "problem_set"
     vs "textbook" -- see problem_gen/generator.py's two-pool retrieval,
-    docs/superpowers/specs/2026-09-03-problem-generation-design.md §3)."""
-    file_results = search(roots, query, client, course=course, top_k=file_top_k, doc_type=doc_type,
-                          include_subsets=include_subsets, publication_kind=publication_kind)
-    if not file_results:
+    docs/superpowers/specs/2026-09-03-problem-generation-design.md §3).
+
+    A split book and its chapter files count as one of the file_top_k files,
+    and a book passage that a chapter also carries is returned once, from
+    the chapter."""
+    ranked = search(roots, query, client, course=course, top_k=None, doc_type=doc_type,
+                    include_subsets=include_subsets, publication_kind=publication_kind)
+    if not ranked:
         return []
 
     query_embedding = _embed_query(query, client)
     chunks_by_root_course: dict[tuple[str, str], list[dict]] = {}
     cards_by_root_course: dict[tuple[str, str], dict[str, dict]] = {}
-    scored: list[PassageResult] = []
-    for file_result in file_results:
+    scored: list[tuple[tuple[str, str], bool, PassageResult]] = []
+    families: set[tuple[str, str]] = set()
+    for file_result in ranked:
         key = (file_result.root, file_result.course)
-        if key not in chunks_by_root_course:
-            chunks_by_root_course[key] = load_chunks(file_result.root, file_result.course)
+        if key not in cards_by_root_course:
             cards_by_root_course[key] = {
                 card["file_id"]: card for card in load_shard(file_result.root, file_result.course)
             }
+        card = cards_by_root_course[key][file_result.file_id]
+        is_chapter = card.get("companion_role") == "chapter" and bool(card.get("companion_of_file_id"))
+        family = (file_result.root, card["companion_of_file_id"] if is_chapter else file_result.file_id)
+        if family not in families:
+            if len(families) >= file_top_k:
+                continue
+            families.add(family)
+        if key not in chunks_by_root_course:
+            chunks_by_root_course[key] = load_chunks(file_result.root, file_result.course)
         for c in chunks_by_root_course[key]:
             if c["file_id"] != file_result.file_id:
                 continue
-            card = cards_by_root_course[key][file_result.file_id]
             if (card.get("source_kind") in SOURCE_KINDS
                     and c.get("content_hash") != card.get("content_hash")):
                 continue
             score = cosine_similarity(query_embedding, c["embedding"])
-            scored.append(PassageResult(
+            scored.append((family, is_chapter, PassageResult(
                 chunk_id=c["chunk_id"], file_id=c["file_id"], path=file_result.path,
                 course=file_result.course, score=score, text=c["text"],
                 citation=_render_citation(c), root=file_result.root,
-            ))
+            )))
 
-    scored.sort(key=lambda r: r.score, reverse=True)
-    return scored[:top_k]
+    in_chapters = {(family, description_free_key(r.text)) for family, is_chapter, r in scored if is_chapter}
+    results = [r for family, is_chapter, r in scored
+               if is_chapter or (family, description_free_key(r.text)) not in in_chapters]
+    results.sort(key=lambda r: r.score, reverse=True)
+    return results[:top_k]
 
 
 def _notes_pdf_paths(academic_hub_root: str, course_filter: str | None):
