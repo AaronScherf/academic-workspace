@@ -810,3 +810,28 @@ whenever pypdf cannot copy a page, and `process_one_pdf` rewrites an unopenable
 PDF through pypdfium2 first (the rewrite drops the outline, so chapter
 detection uses the printed table of contents). A failed book now prints its
 full traceback in the batch log.
+
+## Recovering figures Marker missed (2026-12-27)
+
+Marker crops only the figures its layout model detects; diagrams drawn as vector
+graphics are often missed (the caption and stray axis labels survive as text).
+`page_audit --figures` lists them: a numbered caption counts only when a figure
+sits next to it on the source page, so a sentence that mentions a figure is
+ignored. `recover_figures` fixes them without a VM or a paid API:
+
+    python -m pipelines.convert_textbook.recover_figures BOOK.md --pdf SOURCE.pdf --out-dir SCRATCH
+    python -m pipelines.convert_textbook.recover_figures BOOK.md --pdf SOURCE.pdf --out-dir SCRATCH --in-place --backup-dir BACKUPS
+
+For each caption it takes the vector drawings and embedded images between the
+caption and the next paragraph or caption (so multi-panel figures stay whole),
+renders them to `images/fig_p<page>_<label>.png`, and puts `![Figure X.Y](...)`
+beside the caption. A caption at the very top (bottom) of a page with no figure
+takes an uncaptioned figure on the previous (next) page. On scanned pages the
+crop is the blank band between the paragraph above and the caption. A caption
+with no figure anywhere near it gets no link and is listed in `unresolved.html`.
+Without `--in-place` nothing in the book's folder changes; the run writes a new
+`.md`, `images/`, `report.html` (source page beside each crop) and
+`unresolved.html` to SCRATCH. `--in-place` backs up the original `.md` first,
+never overwrites an image and writes `figure_recovery.json` into the book folder.
+Review the report before using `--in-place`; known weak spots are figures baked
+into a page scan, and figures split across a page break by more than a caption.
