@@ -438,6 +438,50 @@ def process_page_range(converter, reader, workspace, start_page, end_page, image
     return chunk_text, chunk_meta, hit_exception, pypdf_fallback_ratio
 
 
+# Packages whose versions decide what a conversion looks like. marker-pdf is
+# installed unpinned on the VM, so these are recorded in each book's
+# metadata.json -- otherwise nothing says which Marker produced a book.
+CONVERTER_PACKAGES = ("marker-pdf", "surya-ocr", "indra-ocr", "pdftext", "pypdf", "torch", "transformers")
+
+
+def collect_converter_versions(packages=CONVERTER_PACKAGES, version_fn=None) -> dict:
+    """{package: installed version, or None when it is not installed}."""
+    if version_fn is None:
+        from importlib import metadata
+        version_fn = metadata.version
+    versions = {}
+    for name in packages:
+        try:
+            versions[name] = version_fn(name)
+        except Exception:
+            versions[name] = None
+    return versions
+
+
+def parse_page_range(text: str) -> tuple[int, int]:
+    """
+    "20-169" -> (20, 169): zero-based PDF page indices, both ends included,
+    the notation the textbook queue and page_audit use.
+    """
+    match = re.fullmatch(r"\s*(\d+)\s*[-:]\s*(\d+)\s*", text or "")
+    if not match:
+        raise ValueError(f"--page-range must look like 20-169 (zero-based PDF indices, inclusive); got {text!r}")
+    first, last = int(match.group(1)), int(match.group(2))
+    if last < first:
+        raise ValueError(f"--page-range end {last} is before its start {first}")
+    return first, last
+
+
+def range_chunk_boundaries(first: int, last: int, max_chunk_size: int) -> list[tuple[int, int]]:
+    """Fixed-size [start, end) chunks covering pages first..last (inclusive), with absolute indices."""
+    stop = last + 1
+    return [(start, min(start + max_chunk_size, stop)) for start in range(first, stop, max_chunk_size)]
+
+
+class _SkipIndexUpdate(Exception):
+    """Raised inside the source-indexer hook to skip it on purpose (not a failure)."""
+
+
 DEGRADED_CHUNK_FALLBACK_THRESHOLD = 0.5
 
 
@@ -902,6 +946,15 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
     is_gcs_input = raw_input.startswith("gs://")
     is_gcs_output = raw_output.startswith("gs://")
     input_key = sanitize_filename(os.path.splitext(os.path.basename(raw_input))[0]) or "untitled_input"
+    # A --page-range run converts only part of a book. It gets its own
+    # checkpoint directory and output folder, and never takes part in the
+    # whole-book skip, rename-cleanup or indexer logic, all of which assume one
+    # output per source PDF.
+    page_range = getattr(args, "page_range", None)
+    if not (isinstance(page_range, tuple) and len(page_range) == 2):
+        page_range = None
+    range_suffix = f"_pages_{page_range[0]}-{page_range[1]}" if page_range else ""
+    ckpt_key = input_key + range_suffix
     # Set once RAM_SIZING_START is actually printed below, and again right
     # before a successful return -- the finally block near the end of this
     # function uses both to decide whether/what RAM_SIZING_END to print.
@@ -935,7 +988,7 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
         # Two checks, cheapest/least-authoritative first:
         academic_hub_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "academic-hub"))
         file_id = compute_file_id(input_pdf)
-        existing_card = find_card_by_file_id(academic_hub_root, file_id)
+        existing_card = find_card_by_file_id(academic_hub_root, file_id) if page_range is None else None
         if existing_card is not None:
             _, card = existing_card
             print(f"Already converted in a prior run (index card found for file_id {file_id}) -- "
@@ -949,7 +1002,7 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
         # there today (kept anyway: harmless, and correct if this script is
         # ever run somewhere with both available). raw_output itself is what's
         # actually durable in the documented VM workflow, so check there too.
-        existing_output = find_existing_output_by_file_id(raw_output, file_id)
+        existing_output = find_existing_output_by_file_id(raw_output, file_id) if page_range is None else None
         if existing_output is not None:
             print(f"Already converted in a prior run (found matching {file_id} under {raw_output}) -- "
                   f"skipping re-conversion. Existing output: {existing_output}")
@@ -962,6 +1015,12 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
         reader = PdfReader(input_pdf)
         total_pages = len(reader.pages)
         print(f"Loaded document mapping: {total_pages} total pages.")
+        if page_range is not None and page_range[1] >= total_pages:
+            raise ValueError(f"--page-range {page_range[0]}-{page_range[1]} runs past the last page "
+                             f"(index {total_pages - 1}) of {raw_input}")
+        if page_range is not None:
+            print(f"Page range: converting only PDF indices {page_range[0]}-{page_range[1]} "
+                  f"({page_range[1] - page_range[0] + 1} pages); output folder gets the suffix '{range_suffix}'.")
         # Tagged, machine-parseable line for textbook/vm_sizing_log.py --
         # see docs/superpowers/specs/2026-09-20-vm-ram-sizing-logging-design.md
         # and docs/superpowers/specs/2026-09-20-pipeline-autonomy-policies-design.md
@@ -991,7 +1050,7 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
         # GCS URI or local path the user passed in), not the local downloaded
         # temp file -- so resuming works across runs even though gs:// inputs
         # get re-downloaded to a fresh local temp file each time.
-        checkpoint_dir = os.path.join(workspace, "marker_checkpoints", input_key)
+        checkpoint_dir = os.path.join(workspace, "marker_checkpoints", ckpt_key)
         chunks_dir = os.path.join(checkpoint_dir, "chunks")
         images_dir = os.path.join(checkpoint_dir, "images")
         metadata_path = os.path.join(checkpoint_dir, "metadata.json")
@@ -1002,11 +1061,21 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
 
         start_time = time.time()
         run_config_path = os.path.join(checkpoint_dir, "run_config.json")
-        boundaries, folio_offset, folio_start_page = _load_or_compute_boundaries(
-            run_config_path, converter, reader, workspace, total_pages,
-            args.chunk_size, args.max_front_matter_pages, args.max_boundary_shift,
-            args.chapter_chunking, args.chunk_timeout, args.page_timeout,
-        )
+        if page_range is not None:
+            # No chapter detection or front-matter probe: those would convert
+            # pages outside the range. Page tags stay absolute (remap_page_markers
+            # is given the real start page); folio tags are not produced.
+            boundaries = range_chunk_boundaries(page_range[0], page_range[1], args.chunk_size)
+            folio_offset, folio_start_page = None, total_pages
+            with open(run_config_path, "w", encoding="utf-8") as f:
+                json.dump({"chunk_size": args.chunk_size, "boundaries": boundaries, "folio_offset": None,
+                           "folio_start_page": total_pages, "page_range": list(page_range)}, f)
+        else:
+            boundaries, folio_offset, folio_start_page = _load_or_compute_boundaries(
+                run_config_path, converter, reader, workspace, total_pages,
+                args.chunk_size, args.max_front_matter_pages, args.max_boundary_shift,
+                args.chapter_chunking, args.chunk_timeout, args.page_timeout,
+            )
 
         # Iterative Structural Extraction (resumable)
         for start_page, end_page in boundaries:
@@ -1157,9 +1226,9 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
                   f"title: '{filename_info['title']}' | author: '{filename_info['author']}' | "
                   f"year: '{filename_info['year']}'")
 
-        folder_name = derive_folder_name(bib_info, raw_input)
+        folder_name = derive_folder_name(bib_info, raw_input) + range_suffix
 
-        local_build_dir = os.path.join(workspace, f"marker_assembly_output_{input_key}")
+        local_build_dir = os.path.join(workspace, f"marker_assembly_output_{ckpt_key}")
         if os.path.exists(local_build_dir):
             shutil.rmtree(local_build_dir)
         os.makedirs(local_build_dir, exist_ok=True)
@@ -1208,11 +1277,18 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
             # have something trustworthy to read regardless of input source.
             "source_pdf_filename": os.path.basename(raw_input),
             "source_pdf_file_id": file_id,
+            # Which converter produced this book. marker-pdf is installed
+            # unpinned, so without this nothing records the version in use.
+            "converter_versions": collect_converter_versions(),
+            "converter_mode": (lambda m: m if isinstance(m, str) else None)(getattr(converter, "mode", None)),
+            **({"page_range": list(page_range)} if page_range is not None else {}),
         })
         with open(os.path.join(local_build_dir, "metadata.json"), "w", encoding="utf-8") as json_f:
             json.dump(master_metadata, json_f, indent=4, ensure_ascii=False)
 
         try:
+            if page_range is not None:
+                raise _SkipIndexUpdate("partial-book output is not indexed")
             load_dotenv_override()
             index_client = get_gemini_client()
             if index_client is None:
@@ -1241,12 +1317,15 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
                 page_count=total_pages, client=index_client,
                 content_hash=compute_content_hash(md_output_path),
             )
+        except _SkipIndexUpdate as skip:
+            print(f"Source-indexer update skipped: {skip}.")
         except Exception as index_err:
             print(f"WARNING: source-indexer update failed for {folder_name} ({index_err}); "
                   f"the converted textbook output above is unaffected -- rerun the indexer "
                   f"separately later to catch it up.")
 
-        cleanup_stale_renamed_output(raw_output, file_id, folder_name, is_gcs_output)
+        if page_range is None:
+            cleanup_stale_renamed_output(raw_output, file_id, folder_name, is_gcs_output)
 
         # Resolve Output Trajectory
         if is_gcs_output:
@@ -1302,6 +1381,13 @@ def parse_args():
     )
     parser.add_argument("--lang", default="en", help="OCR language (default: en)")
     parser.add_argument(
+        "--page-range", type=parse_page_range, default=None, metavar="FIRST-LAST",
+        help="Convert only these pages of each input: zero-based PDF indices, both ends included "
+             "(for example 20-169). Page tags keep the source's own numbers. The output folder gets "
+             "a _pages_FIRST-LAST suffix, so it never replaces a whole-book conversion; folio tags "
+             "and the index update are skipped. Intended for one book per invocation."
+    )
+    parser.add_argument(
         "--chunk-size", type=int, default=150,
         help="Maximum pages per chunk (soft cap, default: 150) -- chunks are aligned to chapter "
              "boundaries when available and may be smaller. If a book has checkpoints from a "
@@ -1347,12 +1433,14 @@ def parse_args():
              "otherwise, since it's the setting this pipeline has been validated against."
     )
     parser.add_argument(
-        "--llm-bib", action=argparse.BooleanOptionalAction, default=True,
+        "--llm-bib", action=argparse.BooleanOptionalAction, default=False,
         help="Use a Gemini model (via Vertex AI) to read the markdown title page for "
-             "title/author/year when the PDF's own metadata is missing (default: enabled). "
-             "Falls back to a regex heuristic automatically if this fails or isn't configured "
-             "-- see gcp_instructions.md for the one-time Vertex AI project setup this needs. "
-             "Disable with --no-llm-bib to skip straight to the regex heuristic."
+             "title/author/year when the PDF's own metadata is missing (default: disabled). "
+             "This is a paid API call, so it needs the owner's explicit permission, and the "
+             "--llm-model must exist in --llm-location: the old default, gemini-3.6-flash, "
+             "returned 404 in us-central1 on 2026-12-26 and every book fell back to the regex "
+             "heuristic anyway. Without it the title comes from the PDF metadata, the markdown "
+             "title page (regex) and the source filename, in that order."
     )
     parser.add_argument(
         "--llm-project", default=None,

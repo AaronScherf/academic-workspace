@@ -29,6 +29,35 @@ else:
     from pipelines.convert_textbook import convert_textbook as ct
 
 
+class TestPageRange(unittest.TestCase):
+    def test_parse_is_zero_based_and_inclusive(self):
+        self.assertEqual(ct.parse_page_range("20-169"), (20, 169))
+        self.assertEqual(ct.parse_page_range(" 5 : 5 "), (5, 5))
+
+    def test_parse_rejects_bad_input(self):
+        for bad in ("", "20", "a-b", "30-10", "-5-9"):
+            with self.assertRaises(ValueError):
+                ct.parse_page_range(bad)
+
+    def test_chunks_cover_the_range_with_absolute_indices(self):
+        self.assertEqual(ct.range_chunk_boundaries(20, 169, 150), [(20, 170)])
+        self.assertEqual(ct.range_chunk_boundaries(470, 619, 100), [(470, 570), (570, 620)])
+        self.assertEqual(ct.range_chunk_boundaries(3, 3, 150), [(3, 4)])
+
+
+class TestConverterVersions(unittest.TestCase):
+    def test_reports_versions_and_none_for_missing_packages(self):
+        fake = {"marker-pdf": "2.2.1", "surya-ocr": "0.24.1"}
+
+        def version_fn(name):
+            if name not in fake:
+                raise KeyError(name)
+            return fake[name]
+
+        out = ct.collect_converter_versions(("marker-pdf", "surya-ocr", "indra-ocr"), version_fn)
+        self.assertEqual(out, {"marker-pdf": "2.2.1", "surya-ocr": "0.24.1", "indra-ocr": None})
+
+
 def _blank_pdf_reader(num_pages):
     writer = PdfWriter()
     for _ in range(num_pages):

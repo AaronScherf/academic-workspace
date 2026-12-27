@@ -1,4 +1,7 @@
 import io
+import json
+import os
+import tempfile
 import unittest
 
 from pypdf import PdfReader, PdfWriter
@@ -75,6 +78,55 @@ class TestIsBlankPage(unittest.TestCase):
 
     def test_unrenderable_page_is_treated_as_not_blank(self):
         self.assertFalse(page_audit.is_blank_page(_reader(b""), 5))
+
+
+class TestFigureGaps(unittest.TestCase):
+    def test_captioned_page_without_image_link_is_missing(self):
+        md = "<!-- page 0 -->\n\ntext\n\n<!-- page 1 -->\n\n![](a.jpeg)\n\n<!-- page 2 -->\n\ntext"
+        texts = ["no figure here", "Figure 1.2. A curve", "Figure 3.4. Missing one\nbody"]
+        gaps = page_audit.figure_gaps(md, texts)
+        self.assertEqual(gaps["captions"], 2)
+        self.assertEqual(gaps["missing"], [(2, "3.4")])
+        self.assertEqual(gaps["partial"], [])
+
+    def test_more_captions_than_images_is_partial(self):
+        md = "<!-- page 0 -->\n\n![](a.jpeg)"
+        texts = ["Figure 2.1. First\nFigure 2.2. Second"]
+        gaps = page_audit.figure_gaps(md, texts)
+        self.assertEqual(gaps["missing"], [])
+        self.assertEqual(gaps["partial"], [(0, 2, 1)])
+
+    def test_appendix_labels_with_a_space_and_other_caption_styles(self):
+        md = "<!-- page 0 -->\n\ntext\n\n<!-- page 1 -->\n\ntext\n\n<!-- page 2 -->\n\ntext"
+        texts = ["Figure A1. 3. Convex combinations", "FIGURE 2.4 Demand", "Fig. 5-2 Supply"]
+        labels = [label for _, label in page_audit.figure_gaps(md, texts)["missing"]]
+        self.assertEqual(labels, ["A1.3", "2.4", "5-2"])
+
+    def test_letter_segments_and_titles_starting_with_a_word(self):
+        md = "<!-- page 0 -->\n\ntext\n\n<!-- page 1 -->\n\ntext"
+        texts = ["Figure 3.G.1. Walrasian demand", "Figure 3. A curve of demand"]
+        labels = [label for _, label in page_audit.figure_gaps(md, texts)["missing"]]
+        self.assertEqual(labels, ["3.G.1", "3"])
+
+    def test_in_text_reference_is_not_a_caption(self):
+        md = "<!-- page 0 -->\n\ntext"
+        self.assertEqual(page_audit.figure_gaps(md, ["as shown in Figure 3.1 above"])["captions"], 0)
+
+
+class TestPageWindow(unittest.TestCase):
+    def test_page_range_run_audits_only_its_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            md_path = os.path.join(tmp, "book.md")
+            with open(os.path.join(tmp, "run_config.json"), "w") as f:
+                json.dump({"boundaries": [[20, 25]], "page_range": [20, 24]}, f)
+            self.assertEqual(page_audit._page_window(md_path, ""), (20, 25))
+
+    def test_whole_book_window_starts_at_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            md_path = os.path.join(tmp, "book.md")
+            with open(os.path.join(tmp, "run_config.json"), "w") as f:
+                json.dump({"boundaries": [[0, 150], [150, 228]]}, f)
+            self.assertEqual(page_audit._page_window(md_path, ""), (0, 228))
 
 
 if __name__ == "__main__":

@@ -44,15 +44,15 @@ REQUOTED_OUTPUT=$(printf '%q' "$OUTPUT_PATH")
 # to the bare PyPDF fallback with a CUDA out-of-memory error, not a fatal
 # one.
 #
-# The vLLM Docker container isn't the only leftover risk -- surya also
-# spawns its own standalone `python3 -m surya.ocr_error.server` process
-# directly on the host (not inside Docker) the first time a chunk needs
-# OCR-error detection, and reuses it for the rest of the run rather than
-# starting a fresh one per chunk. Confirmed live: killing the "convert"
-# tmux session does NOT kill this process -- it gets reparented to init
-# (PPID 1) and keeps running orphaned, still holding its own slice of GPU
-# memory (514MB observed), on top of whatever the vLLM container(s) hold.
-# Same accumulation risk as the vLLM containers, different mechanism.
+# surya 0.2x used to start a standalone `surya.ocr_error.server` process on the
+# host as well, and this function killed it. surya-ocr 0.24.1 (marker-pdf 2.2.1,
+# checked 2026-12-26) has no such module, so that step was removed. If a future
+# surya brings a host-side server back, `nvidia-smi` showing a python process
+# after "convert" is killed is the sign to add it again.
+#
+# Note: this removes the vLLM container at the start of EVERY invocation, so each
+# invocation pays the ~5 minute server start-up again. Convert all books in one
+# invocation (several inputs on one command line) rather than one per book.
 #
 # Exported (not just defined) so the retry loop below can call it from
 # inside the fresh bash process tmux spawns for the "convert" session.
@@ -64,13 +64,6 @@ cleanup_stale_inference_state() {
     if [ -n "$stale_containers" ]; then
         echo "[System] Removing stale vLLM server container(s): $stale_containers"
         sudo docker rm -f $stale_containers
-    fi
-
-    local stale_ocr_pids
-    stale_ocr_pids=$(pgrep -f 'surya\.ocr_error\.server' || true)
-    if [ -n "$stale_ocr_pids" ]; then
-        echo "[System] Removing stale surya.ocr_error.server process(es): $stale_ocr_pids"
-        sudo kill -9 $stale_ocr_pids
     fi
 }
 export -f cleanup_stale_inference_state

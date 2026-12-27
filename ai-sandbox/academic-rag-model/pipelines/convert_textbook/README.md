@@ -717,6 +717,15 @@ python -m pipelines.convert_textbook.describe_images --textbook-subdir $TEXTBOOK
 
 Note: this step depends on `run_config.json` being present in the book's output folder (written automatically by Step 3.3/3.4 as of this feature). Output converted before this feature shipped won't have it, and won't have the page-prefixed image links this script looks for either -- rerun Step 3 on those books first.
 
+## Changes from the 2026-12-26 VM run
+
+- `--page-range FIRST-LAST` (zero-based PDF indices, inclusive) converts part of a book, for example to repair pages. Output goes to a `_pages_FIRST-LAST` folder with absolute page tags; it skips the whole-book skip, the rename cleanup and the index update, so it never replaces a full conversion. `page_audit` reads the range from `run_config.json`.
+- `page_audit --pdf book.pdf --figures` lists numbered figure captions in the source text layer whose page has no image link. It is a filter for review (it found 89 of 89 known missing Jehle-Reny diagram pages, with about 24 other pages flagged), not a verdict, and is not meaningful for scans.
+- `metadata.json` now records `converter_versions` (marker-pdf, surya-ocr and others). marker-pdf is still installed unpinned.
+- `--llm-bib` is off by default. It is a paid call, and its old default model, `gemini-3.6-flash`, returned 404 in `us-central1` on the VM, so every book fell back to the regex naming anyway.
+- `start_conversion.sh` no longer looks for `surya.ocr_error.server` (surya-ocr 0.24.1 has no such module). Mentions of it further down this README and in `AGENT_INSTRUCTIONS.md` are out of date for that surya version.
+- On `g2-standard-4` (16 GB RAM) host memory peaked near 15 GB and one run hung; add swap or use a larger machine. Convert all books in one invocation, because each invocation restarts the vLLM server (about 5 minutes).
+
 ## Requirements
 
 - **Python packages** — Project requirements and Marker in the conversion environment.
