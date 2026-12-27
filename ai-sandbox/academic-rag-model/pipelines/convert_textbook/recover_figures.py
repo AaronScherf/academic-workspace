@@ -98,6 +98,8 @@ def figure_clusters(page):
     try:
         for info in page.get_image_info():
             r = pymupdf.Rect(info["bbox"])
+            if r.width > 0.9 * width and r.height > 0.9 * height:
+                continue                  # the page's own background scan
             if r.width > 8 and r.height > 8:
                 rects.append(r)
     except Exception:
