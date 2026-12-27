@@ -541,11 +541,45 @@ function copyAnswers(){{const out=[];document.querySelectorAll('.card').forEach(
     return len(items)
 
 
+def apply_in_place(markdown_path: str, new_markdown: str, scratch_images: str, records, backup_dir: str) -> None:
+    """
+    Writes a recovery into the book's own folder: the original .md goes to backup_dir first, the
+    crops are copied into <book folder>/images (an existing file is never overwritten), the new
+    markdown replaces the old one, and figure_recovery.json lists what was added.
+    """
+    import json
+    import shutil
+
+    book_dir = os.path.dirname(os.path.abspath(markdown_path))
+    images_dir = os.path.join(book_dir, "images")
+    names = [r["crop"] for r in records if r["crop"]]
+    clashes = [n for n in names if os.path.exists(os.path.join(images_dir, n))]
+    if clashes:
+        raise FileExistsError(f"images already present, not overwriting: {clashes[:3]}")
+    os.makedirs(backup_dir, exist_ok=True)
+    backup = os.path.join(backup_dir, os.path.basename(markdown_path))
+    if os.path.exists(backup):
+        raise FileExistsError(f"backup already exists: {backup}")
+    shutil.copy2(markdown_path, backup)
+    os.makedirs(images_dir, exist_ok=True)
+    for name in names:
+        shutil.copy2(os.path.join(scratch_images, name), os.path.join(images_dir, name))
+    with open(markdown_path, "w", encoding="utf-8", newline="") as f:
+        f.write(new_markdown)
+    summary = [{k: (list(v) if isinstance(v, tuple) else v) for k, v in r.items()
+                if k not in ("caption_rect", "caption_text")} for r in records]
+    with open(os.path.join(book_dir, "figure_recovery.json"), "w", encoding="utf-8") as f:
+        json.dump({"backup": backup, "figures": summary}, f, indent=1)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Recover figures Marker missed, writing a new markdown file and an HTML report.")
     parser.add_argument("markdown")
     parser.add_argument("--pdf", required=True)
     parser.add_argument("--out-dir", required=True, help="Receives <book>.md, images/ and report.html (never the book's own folder unless you pass it)")
+    parser.add_argument("--in-place", action="store_true",
+                        help="Also write the recovery into the book's own folder (needs --backup-dir)")
+    parser.add_argument("--backup-dir", help="Where the original .md is copied before an --in-place write")
     parser.add_argument("--pages", help="Comma-separated 0-based page indices to limit the work (for trials)")
     args = parser.parse_args(argv)
 
@@ -564,6 +598,11 @@ def main(argv=None) -> int:
                                          f"Unresolved captions: {os.path.basename(args.markdown)}")
     if unresolved:
         print(f"{unresolved} unresolved captions to review in {os.path.join(args.out_dir, 'unresolved.html')}")
+    if args.in_place:
+        if not args.backup_dir:
+            parser.error("--in-place needs --backup-dir")
+        apply_in_place(args.markdown, new_markdown, images_dir, records, args.backup_dir)
+        print(f"wrote into {os.path.dirname(os.path.abspath(args.markdown))} (backup in {args.backup_dir})")
     methods: dict[str, int] = {}
     for record in records:
         methods[record["method"]] = methods.get(record["method"], 0) + 1

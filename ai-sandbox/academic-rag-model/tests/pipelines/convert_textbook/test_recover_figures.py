@@ -130,6 +130,29 @@ class TestPanelsAndAdjacentPages(unittest.TestCase):
         self.assertIn("![Figure 5.1](fig_p2_5.1.png)", new_markdown)
 
 
+class TestApplyInPlace(unittest.TestCase):
+    def test_backs_up_copies_images_and_refuses_to_overwrite(self):
+        with tempfile.TemporaryDirectory() as folder:
+            book = os.path.join(folder, "book")
+            os.makedirs(os.path.join(book, "images"))
+            md = os.path.join(book, "book.md")
+            original = "<!-- page 0 -->\n\nFigure 1.1 A production function\n"
+            with open(md, "w", encoding="utf-8", newline="") as f:
+                f.write(original)
+            pdf = os.path.join(folder, "src.pdf")
+            _pdf(pdf, _curve_with_caption_below)
+            scratch = os.path.join(folder, "scratch")
+            new_markdown, records = recover_figures.recover(original, pdf, scratch)
+            backup = os.path.join(folder, "backup")
+            recover_figures.apply_in_place(md, new_markdown, scratch, records, backup)
+            self.assertEqual(open(os.path.join(backup, "book.md"), encoding="utf-8").read(), original)
+            self.assertIn("![Figure 1.1](fig_p1_1.1.png)", open(md, encoding="utf-8").read())
+            self.assertTrue(os.path.exists(os.path.join(book, "images", "fig_p1_1.1.png")))
+            self.assertTrue(os.path.exists(os.path.join(book, "figure_recovery.json")))
+            with self.assertRaises(FileExistsError):
+                recover_figures.apply_in_place(md, new_markdown, scratch, records, os.path.join(folder, "backup2"))
+
+
 class TestDrawnFigureLabels(unittest.TestCase):
     def test_only_captions_with_a_figure_beside_them_count(self):
         with tempfile.TemporaryDirectory() as folder:
