@@ -46,11 +46,19 @@ def _label(text: str) -> str | None:
     return re.sub(r"\s", "", match.group(1)) if match else None
 
 
+def _starts_with_caption(text: str) -> str | None:
+    """Label when the block itself begins with the caption (not a paragraph with a line that does)."""
+    match = _FIGURE_CAPTION_RE.match(text or "")
+    return re.sub(r"\s", "", match.group(1)) if match else None
+
+
 def _cluster(rects, gap=CLUSTER_GAP):
     """Merges rectangles that touch or lie within gap of each other."""
     import pymupdf
 
-    clusters = [[pymupdf.Rect(r), 1] for r in rects]
+    # Lines and ticks are zero-width or zero-height rectangles, which PyMuPDF never intersects with
+    # anything; pad them by half a point so they merge with their neighbours.
+    clusters = [[pymupdf.Rect(r.x0 - 0.5, r.y0 - 0.5, r.x1 + 0.5, r.y1 + 0.5), 1] for r in rects]
     changed = True
     while changed:
         changed = False
@@ -96,7 +104,9 @@ def figure_clusters(page):
         pass
     found = []
     for rect, count in _cluster(rects):
-        if rect.width >= MIN_FIGURE_SIDE and rect.height >= MIN_FIGURE_SIDE:
+        boxy = rect.width >= MIN_FIGURE_SIDE and rect.height >= MIN_FIGURE_SIDE
+        line_figure = max(rect.width, rect.height) >= 80 and count >= 4   # a number line with its ticks
+        if boxy or line_figure:
             found.append((rect, count))
     return found
 
@@ -109,7 +119,7 @@ def caption_blocks(page):
     for block in page.get_text("blocks"):
         if block[6] != 0:
             continue
-        label = _label(block[4])
+        label = _starts_with_caption(block[4])
         if label:
             result.append((label, pymupdf.Rect(block[:4]), block[4].strip()))
     return result
@@ -264,9 +274,7 @@ def recover(markdown: str, pdf_path: str, images_dir: str, link_prefix: str = "i
                                 "caption_rect": tuple(item["caption_rect"]), "caption_text": item["caption_text"]})
                 continue
             if item is None:
-                records.append({"page": page_index, "label": label, "method": "caption not found as a block",
-                                "crop": None, "box": None, "above": True, "caption_in_markdown": False})
-                continue
+                continue          # no caption block on the page: a sentence that mentions the figure
             pix, clip = _crop_png(page, item["box"], item["caption_rect"], item["above"],
                                  padless=item["method"].startswith("fallback"))
             name = f"fig_p{page_index + 1}_{re.sub(r'[^0-9A-Za-z.-]', '_', label)}.png"
