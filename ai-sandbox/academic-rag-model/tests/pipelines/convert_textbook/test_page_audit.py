@@ -90,6 +90,12 @@ class TestFigureGaps(unittest.TestCase):
         self.assertEqual(gaps["missing"], [(2, "3.4")])
         self.assertEqual(gaps["partial"], [])
 
+    def test_sentences_that_mention_a_figure_are_not_captions(self):
+        md = "<!-- page 0 -->\n\ntext"
+        texts = ["Figure 3.25 shows this frontier and the set.\nFigure 3.26 portrays the graph.\nFigure 3.27 is drawn below.\nFigure 3.28 The frontier"]
+        gaps = page_audit.figure_gaps(md, texts)
+        self.assertEqual(gaps["missing"], [(0, "3.28")])
+
     def test_only_the_window_is_checked(self):
         md = "<!-- page 0 -->\n\ntext\n\n<!-- page 1 -->\n\ntext\n\n<!-- page 2 -->\n\ntext"
         texts = ["Figure 1.1. Out", "Figure 2.2. In", "Figure 3.3. Out"]

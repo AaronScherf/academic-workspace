@@ -39,7 +39,13 @@ _NON_CONTENT_RE = re.compile(r"<!--.*?-->|<span[^>]*>\s*</span>|\{\d+\}-{48}", r
 # "Figure 3.G.1", "FIGURE 2.4", "Fig. 5-2" and the appendix style "Figure A1. 3." at the
 # start of a line. Spaces inside the label are removed before comparing.
 _FIGURE_CAPTION_RE = re.compile(
-    r"^\s*(?:Figure|FIGURE|Fig\.|Diagram)\s+([A-Z]?\d+(?:\.\s?\d+|\.[A-Za-z]\b\d*|-[0-9A-Za-z]+)*)",
+    r"^\s*(?:Figure|FIGURE|Fig\.|Diagram)\s+([A-Z]?\d+(?:\.\s?\d+|\.[A-Za-z]\b\d*|-[0-9A-Za-z]+)*)"
+    # The label must end here (no backing off to "3" in "3.25"), and a verb next means a sentence
+    # that refers to a figure ("Figure 3.25 shows this frontier"), not a caption.
+    r"(?!\.?[0-9]|[A-Za-z])"
+    r"(?!\s+(?:shows?|illustrates?|portrays?|depicts?|displays?|presents?|plots?|gives?|summari[sz]es?"
+    r"|contains?|reveals?|suggests?|indicates?|demonstrates?|is|are|was|were|can|will|may|has|have|also"
+    r"|above|below|and|or|to)\b)",
     re.MULTILINE,
 )
 _IMAGE_LINK_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")

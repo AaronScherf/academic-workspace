@@ -1,0 +1,351 @@
+"""
+Recover figures that Marker did not extract.
+
+Marker crops only the figures its layout model detects. Diagrams drawn as vector
+graphics are often missed: the caption and stray axis labels survive as text but
+no image link is written (page_audit --figures lists these pages). This step finds
+each such caption on the source page, takes the vector drawing (or raster image)
+cluster next to it as the figure's bounding box, renders that crop to images/
+and inserts an image link beside the caption in the markdown.
+
+It never edits the book in place: it writes a new markdown file, the crops and
+an HTML report that shows the source page (crop outlined in red) beside each crop.
+
+Usage (from academic-rag-model/):
+    python -m pipelines.convert_textbook.recover_figures BOOK.md --pdf SOURCE.pdf --out-dir DIR
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import os
+import re
+import sys
+
+from pipelines.convert_textbook.page_audit import (
+    _FIGURE_CAPTION_RE,
+    _PAGE_TAG_RE,
+    figure_gaps,
+    source_page_texts,
+)
+
+CROP_DPI = 150
+PAGE_PREVIEW_DPI = 60
+CLUSTER_GAP = 8.0          # drawings closer than this (points) belong to one figure
+MAX_CAPTION_GAP = 140.0    # a figure farther than this from its caption is not its figure
+MIN_FIGURE_SIDE = 30.0
+MAX_CAPTION_CHARS = 220    # a longer block is a paragraph, not a caption
+LABEL_PAD = 14.0           # text blocks this close to the drawing are axis labels
+CROP_PAD = 5.0
+
+
+def _label(text: str) -> str | None:
+    match = _FIGURE_CAPTION_RE.search(text or "")
+    return re.sub(r"\s", "", match.group(1)) if match else None
+
+
+def _cluster(rects, gap=CLUSTER_GAP):
+    """Merges rectangles that touch or lie within gap of each other."""
+    import pymupdf
+
+    clusters = [[pymupdf.Rect(r), 1] for r in rects]
+    changed = True
+    while changed:
+        changed = False
+        out = []
+        for rect, count in clusters:
+            grown = pymupdf.Rect(rect.x0 - gap, rect.y0 - gap, rect.x1 + gap, rect.y1 + gap)
+            for item in out:
+                if grown.intersects(item[0]):
+                    item[0] |= rect
+                    item[1] += count
+                    changed = True
+                    break
+            else:
+                out.append([pymupdf.Rect(rect), count])
+        clusters = out
+    return clusters
+
+
+def figure_clusters(page):
+    """Candidate figure boxes on a page: vector-drawing and embedded-image clusters."""
+    import pymupdf
+
+    height, width = page.rect.height, page.rect.width
+    rects = []
+    for drawing in page.get_drawings():
+        r = drawing["rect"]
+        if r.is_empty and r.width < 0.5 and r.height < 0.5:
+            continue
+        thin = r.height < 2.5 or r.width < 2.5
+        if thin and (r.width > 0.7 * width or r.height > 0.7 * height):
+            continue                      # page rules, running headers and footers
+        if r.y1 < 0.07 * height or r.y0 > 0.94 * height:
+            continue                      # header and footer zones
+        rects.append(r)
+    try:
+        for info in page.get_image_info():
+            r = pymupdf.Rect(info["bbox"])
+            if r.width > 8 and r.height > 8:
+                rects.append(r)
+    except Exception:
+        pass
+    found = []
+    for rect, count in _cluster(rects):
+        if rect.width >= MIN_FIGURE_SIDE and rect.height >= MIN_FIGURE_SIDE:
+            found.append((rect, count))
+    return found
+
+
+def caption_blocks(page):
+    """[(label, rect, text)] for every text block on the page that starts a numbered caption."""
+    import pymupdf
+
+    result = []
+    for block in page.get_text("blocks"):
+        if block[6] != 0:
+            continue
+        label = _label(block[4])
+        if label:
+            result.append((label, pymupdf.Rect(block[:4]), block[4].strip()))
+    return result
+
+
+def _add_labels(page, box, caption_rect):
+    """Grows box to take in short text blocks (axis labels, point names) that touch it."""
+    import pymupdf
+
+    blocks = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks")
+              if b[6] == 0 and len(b[4].strip()) < 60 and not _label(b[4])]
+    for _ in range(2):
+        reach = pymupdf.Rect(box.x0 - LABEL_PAD, box.y0 - LABEL_PAD, box.x1 + LABEL_PAD, box.y1 + LABEL_PAD)
+        for rect in blocks:
+            if rect.intersects(reach) and not rect.intersects(caption_rect):
+                box |= rect
+    return box
+
+
+def _text_free_gap(page, caption_rect):
+    """Fallback: the empty band above the caption, below the nearest long text block."""
+    import pymupdf
+
+    top = page.rect.height * 0.07
+    for block in page.get_text("blocks"):
+        if block[6] == 0 and len(block[4].strip()) > 80 and block[3] <= caption_rect.y0 + 1:
+            top = max(top, block[3])
+    if caption_rect.y0 - top >= 60:
+        return pymupdf.Rect(page.rect.x0 + 36, top + 2, page.rect.x1 - 36, caption_rect.y0 - 2)
+    return None
+
+
+def locate_figures(page):
+    """[{label, box, method, caption_rect, above}] for the numbered captions on this page."""
+    import pymupdf
+
+    captions = sorted(caption_blocks(page), key=lambda c: c[1].y0)
+    clusters = figure_clusters(page)
+    used: set[int] = set()
+    located = []
+    for label, caption_rect, caption_text in captions:
+        best = None
+        for index, (rect, _) in enumerate(clusters):
+            if index in used:
+                continue
+            if rect.y1 <= caption_rect.y0 + 6:
+                gap, above = caption_rect.y0 - rect.y1, True
+            elif rect.y0 >= caption_rect.y1 - 6:
+                gap, above = rect.y0 - caption_rect.y1, False
+            else:
+                continue
+            if gap > MAX_CAPTION_GAP:
+                continue
+            key = (gap + (0 if above else 25), index)
+            if best is None or key < best[0]:
+                best = (key, index, rect, above)
+        if best:
+            used.add(best[1])
+            box = _add_labels(page, pymupdf.Rect(best[2]), caption_rect)
+            located.append({"label": label, "box": box, "method": "drawing cluster",
+                            "caption_rect": caption_rect, "above": best[3]})
+            continue
+        gap_box = _text_free_gap(page, caption_rect) if len(caption_text) < MAX_CAPTION_CHARS else None
+        if gap_box:
+            located.append({"label": label, "box": gap_box, "method": "fallback: blank band above caption",
+                            "caption_rect": caption_rect, "above": True})
+        else:
+            # No drawing next to it and no clean band: most likely a sentence that mentions the
+            # figure (its figure is on another page), so no link is made.
+            located.append({"label": label, "box": None, "method": "unresolved: no figure next to this text",
+                            "caption_rect": caption_rect, "above": True})
+    return located
+
+
+def _crop_png(page, box):
+    import pymupdf
+
+    clip = pymupdf.Rect(box.x0 - CROP_PAD, box.y0 - CROP_PAD, box.x1 + CROP_PAD, box.y1 + CROP_PAD) & page.rect
+    return page.get_pixmap(clip=clip, dpi=CROP_DPI), clip
+
+
+def _insert_link(page_body: str, label: str, link: str, above: bool) -> tuple[str, bool]:
+    """Puts the image link next to the caption line (before it when the figure sits above)."""
+    lines = page_body.split("\n")
+    for index, line in enumerate(lines):
+        if _FIGURE_CAPTION_RE.search(line) and _label(line) == label:
+            position = index if above else index + 1
+            lines[position:position] = [link, ""] if above else ["", link]
+            return "\n".join(lines), True
+    return page_body.rstrip("\n") + "\n\n" + link + "\n", False
+
+
+def recover(markdown: str, pdf_path: str, images_dir: str, link_prefix: str = "images", pages=None):
+    """
+    Returns (new_markdown, records). records[i] has page (0-based), label, method,
+    crop (file name), box, above, caption_in_markdown.
+    pages limits the work to a set of 0-based page indices.
+    """
+    import pymupdf
+
+    texts = source_page_texts(pdf_path)
+    gaps = figure_gaps(markdown, texts)
+    wanted: dict[int, list[str]] = {}
+    for page_index, label in gaps["missing"]:
+        wanted.setdefault(page_index, []).append(label)
+    if pages is not None:
+        wanted = {p: v for p, v in wanted.items() if p in pages}
+
+    os.makedirs(images_dir, exist_ok=True)
+    document = pymupdf.open(pdf_path)
+    records = []
+    inserts: dict[int, list[tuple[str, str, bool]]] = {}
+    for page_index in sorted(wanted):
+        page = document[page_index]
+        located = {item["label"]: item for item in locate_figures(page)}
+        for label in wanted[page_index]:
+            item = located.get(label)
+            if item is not None and item["box"] is None:
+                records.append({"page": page_index, "label": label, "method": item["method"], "crop": None,
+                                "box": None, "above": True, "caption_in_markdown": False})
+                continue
+            if item is None:
+                records.append({"page": page_index, "label": label, "method": "caption not found as a block",
+                                "crop": None, "box": None, "above": True, "caption_in_markdown": False})
+                continue
+            pix, clip = _crop_png(page, item["box"])
+            name = f"fig_p{page_index + 1}_{re.sub(r'[^0-9A-Za-z.-]', '_', label)}.png"
+            pix.save(os.path.join(images_dir, name))
+            records.append({"page": page_index, "label": label, "method": item["method"], "crop": name,
+                            "box": tuple(round(v, 1) for v in clip), "above": item["above"],
+                            "caption_in_markdown": True})
+            inserts.setdefault(page_index, []).append((label, f"![Figure {label}]({link_prefix}/{name})", item["above"]))
+
+    matches = list(_PAGE_TAG_RE.finditer(markdown))
+    page_numbers = [int(m.group(1)) for m in matches]
+    ends = [m.start() for m in matches[1:]] + [len(markdown)]
+    pieces, cursor = [], 0
+    for match, page_number, end in zip(matches, page_numbers, ends):
+        if page_number not in inserts:
+            continue
+        pieces.append(markdown[cursor:match.start()])
+        body = markdown[match.start():end]
+        for label, link, above in inserts[page_number]:
+            body, found = _insert_link(body, label, link, above)
+            for record in records:
+                if record["page"] == page_number and record["label"] == label:
+                    record["caption_in_markdown"] = found
+        pieces.append(body)
+        cursor = end
+    pieces.append(markdown[cursor:])
+    return "".join(pieces), records
+
+
+def build_report(records, pdf_path: str, images_dir: str, out_html: str, title: str) -> None:
+    """One self-contained HTML page: source page (crop outlined) beside the recovered crop."""
+    import pymupdf
+
+    document = pymupdf.open(pdf_path)
+    cards = []
+
+    def data_uri(pix, kind):
+        raw = pix.tobytes(kind)
+        return f"data:image/{'jpeg' if kind == 'jpg' else kind};base64," + base64.b64encode(raw).decode("ascii")
+
+    for number, record in enumerate(records):
+        head = (f"<h3>PDF page {record['page'] + 1} (index {record['page']}) &middot; "
+                f"Figure {html.escape(record['label'])} &middot; <span class='m'>{html.escape(record['method'])}</span></h3>")
+        if record["crop"] is None:
+            cards.append(f"<section class='card' data-id='{number}' data-method='unresolved'>{head}<p>No crop made and no link inserted: no drawing next to this text, so it is probably a sentence that mentions the figure.</p></section>")
+            continue
+        box = pymupdf.Rect(record["box"])
+        shot = pymupdf.open(pdf_path)[record["page"]]
+        shot.draw_rect(box, color=(1, 0, 0), width=2)
+        left = data_uri(shot.get_pixmap(dpi=int(PAGE_PREVIEW_DPI * 1.5)), "jpg")
+        with open(os.path.join(images_dir, record["crop"]), "rb") as handle:
+            right = "data:image/png;base64," + base64.b64encode(handle.read()).decode("ascii")
+        note = "" if record["caption_in_markdown"] else "<p class='warn'>Caption text not found in the markdown: link appended at the end of the page.</p>"
+        method = "drawing" if record["method"].startswith("drawing") else "fallback"
+        cards.append(
+            f"<section class='card' data-id='{number}' data-method='{method}'>{head}{note}"
+            f"<div class='row'><figure><img src='{left}'><figcaption>Source PDF page, crop outlined in red</figcaption></figure>"
+            f"<figure><img class='crop' src='{right}'><figcaption>Recovered crop ({html.escape(record['crop'])})</figcaption></figure></div>"
+            f"<label class='bad'><input type='checkbox' onchange='flag(this)'> looks wrong</label></section>")
+    drawing = sum(1 for r in records if r["method"].startswith("drawing"))
+    unresolved = sum(1 for r in records if r["crop"] is None)
+    page_html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
+<style>
+body{{font:15px system-ui,sans-serif;margin:0;background:#f4f4f2;color:#222}}
+header{{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:10px 18px;z-index:2}}
+.card{{background:#fff;margin:14px 18px;padding:10px 14px;border:1px solid #ddd;border-radius:6px}}
+.card h3{{margin:0 0 8px;font-size:15px}} .m{{color:#666;font-weight:400}}
+.row{{display:flex;gap:16px;align-items:flex-start}} figure{{margin:0;flex:1 1 50%;min-width:0}}
+figure img{{max-width:100%;border:1px solid #bbb;background:#fff}} .crop{{max-height:640px;object-fit:contain}}
+figcaption{{font-size:12px;color:#666;margin-top:3px}} .warn{{color:#a40;margin:2px 0 6px}}
+.bad{{font-size:13px;display:block;margin-top:6px}} .card.flagged{{border-color:#c33;background:#fff4f4}}
+button{{margin-left:8px}} select{{margin-left:8px}}
+</style></head><body><header><b>{html.escape(title)}</b> &middot; {len(records)} figures
+({drawing} from a drawing cluster, {len(records) - drawing - unresolved} fallback, {unresolved} unresolved) &middot;
+show: <select onchange="filt(this.value)"><option value="all">all</option><option value="drawing">drawing cluster</option>
+<option value="fallback">fallback (check these)</option><option value="unresolved">unresolved (no crop)</option><option value="flagged">flagged by me</option></select>
+<button onclick="copyFlags()">copy flagged list</button> <span id="n"></span></header>
+{''.join(cards)}
+<script>
+function flag(box){{box.closest('.card').classList.toggle('flagged',box.checked);document.getElementById('n').textContent=document.querySelectorAll('.flagged').length+' flagged';}}
+function filt(v){{document.querySelectorAll('.card').forEach(c=>{{c.style.display=(v=='all'||(v=='flagged'?c.classList.contains('flagged'):c.dataset.method==v))?'':'none'}})}}
+function copyFlags(){{const t=[...document.querySelectorAll('.flagged h3')].map(h=>h.textContent.split('\\u00b7').slice(0,2).join('|').trim()).join('\\n');navigator.clipboard.writeText(t);}}
+</script></body></html>"""
+    with open(out_html, "w", encoding="utf-8") as f:
+        f.write(page_html)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Recover figures Marker missed, writing a new markdown file and an HTML report.")
+    parser.add_argument("markdown")
+    parser.add_argument("--pdf", required=True)
+    parser.add_argument("--out-dir", required=True, help="Receives <book>.md, images/ and report.html (never the book's own folder unless you pass it)")
+    parser.add_argument("--pages", help="Comma-separated 0-based page indices to limit the work (for trials)")
+    args = parser.parse_args(argv)
+
+    with open(args.markdown, "r", encoding="utf-8") as f:
+        markdown = f.read()
+    pages = {int(p) for p in args.pages.split(",")} if args.pages else None
+    images_dir = os.path.join(args.out_dir, "images")
+    new_markdown, records = recover(markdown, args.pdf, images_dir, pages=pages)
+    os.makedirs(args.out_dir, exist_ok=True)
+    out_md = os.path.join(args.out_dir, os.path.basename(args.markdown))
+    with open(out_md, "w", encoding="utf-8", newline="") as f:
+        f.write(new_markdown)
+    build_report(records, args.pdf, images_dir, os.path.join(args.out_dir, "report.html"),
+                 f"Figure recovery: {os.path.basename(args.markdown)}")
+    methods: dict[str, int] = {}
+    for record in records:
+        methods[record["method"]] = methods.get(record["method"], 0) + 1
+    print(f"{len(records)} figures: " + ", ".join(f"{n} {m}" for m, n in sorted(methods.items())))
+    after = figure_gaps(new_markdown, source_page_texts(args.pdf))
+    print(f"figure check after: {len(after['missing'])} captions still without an image link")
+    print(f"wrote {out_md} and {os.path.join(args.out_dir, 'report.html')}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
