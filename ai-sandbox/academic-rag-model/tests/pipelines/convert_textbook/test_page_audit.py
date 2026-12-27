@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
@@ -138,3 +139,30 @@ class TestPageWindow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUnopenableSourcePdf(unittest.TestCase):
+    def test_audit_continues_with_a_repaired_copy(self):
+        from unittest.mock import patch
+        real_reader = page_audit.PdfReader
+        calls = {"n": 0}
+
+        def flaky(path, *a, **k):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ValueError("Could not read Null object")
+            return real_reader(path, *a, **k)
+
+        with tempfile.TemporaryDirectory() as d:
+            pdf = os.path.join(d, "src.pdf")
+            writer = PdfWriter()
+            writer.add_blank_page(width=200, height=200)
+            with open(pdf, "wb") as f:
+                writer.write(f)
+            md = os.path.join(d, "book.md")
+            with open(md, "w", encoding="utf-8") as f:
+                f.write("<!-- page 0 -->\n\n")
+            with patch.object(page_audit, "PdfReader", flaky), redirect_stdout(io.StringIO()) as out:
+                code = page_audit.main([md, "--pdf", pdf])
+        self.assertEqual(code, 0)
+        self.assertIn("repaired copy", out.getvalue())

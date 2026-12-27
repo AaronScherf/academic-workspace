@@ -202,7 +202,18 @@ def main(argv=None) -> int:
         print(f"  empty: {format_runs(empty)}")
         return 1 if empty else 0
 
-    reader = PdfReader(args.pdf)
+    try:
+        reader = PdfReader(args.pdf)
+    except Exception as open_err:
+        # Damaged xref (e.g. Bewley): audit against a pypdfium2 rewrite, as the converter does.
+        import tempfile
+        import pypdfium2 as pdfium
+        repaired = os.path.join(tempfile.mkdtemp(), "repaired.pdf")
+        src, dst = pdfium.PdfDocument(args.pdf), pdfium.PdfDocument.new()
+        dst.import_pages(src)
+        dst.save(repaired)
+        print(f"  NOTE: pypdf could not open the source ({type(open_err).__name__}); using a repaired copy")
+        reader = PdfReader(repaired)
     blank = [p for p in empty if is_blank_page(reader, p)]
     unexplained = sorted(set(empty) - set(blank))
     print(f"  blank in source: {format_runs(blank)}")
