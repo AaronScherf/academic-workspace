@@ -290,16 +290,68 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
     }
 
 
+def run_parent(hub_root: str, parent_ref: str) -> dict:
+    """Parent-side comparison for the cleanup pass: if the parent were chunked from its `.rag.md`,
+    which passages reuse a stored vector and which are new (passages changed by inlined image
+    descriptions)? No chapters involved; stored vectors from every course are searched."""
+    from pipelines.convert_textbook.describe_images import load_front_matter_end
+
+    found = None
+    for course in list_courses(hub_root):
+        cards = load_shard(hub_root, course)
+        try:
+            found = (course, cards, _find_parent(cards, parent_ref))
+            break
+        except SystemExit:
+            continue
+    if not found:
+        raise SystemExit(f"no unique parent card for {parent_ref!r}")
+    course, cards, parent = found
+    parent_abs = os.path.join(hub_root, *parent["path"].split("/"))
+    rag_abs = parent_abs[:-3] + ".rag.md" if parent_abs.endswith(".md") else None
+    if not rag_abs or not os.path.isfile(rag_abs):
+        raise SystemExit(f"no .rag.md beside {parent['path']}")
+    card_hashes: dict[str, str | None] = {}
+    raw_chunks: list[dict] = []
+    for name in list_courses(hub_root):
+        card_hashes.update({c["file_id"]: c.get("content_hash") for c in load_shard(hub_root, name)})
+        raw_chunks += load_chunks(hub_root, name)
+    stored = reduce_stored(raw_chunks, card_hashes)
+    category = _folder_category_from_path(parent["path"])
+    fme = load_front_matter_end(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
+    parent_passages, parent_body = _chunk_source(parent_abs, parent["doc_type"], category, fme)
+    parent_unstripped, _ = _chunk_source(parent_abs, parent["doc_type"], category, None)
+    rag_passages, _ = _chunk_source(rag_abs, parent["doc_type"], category, fme)
+    target = [{"chapter": "(parent .rag.md)", "text": p["text"], "page_range": p["page_range"]} for p in rag_passages]
+    rows = compare(target, stored, parent_passages, parent_unstripped, None, parent_body, None, rag_passages)
+    return {
+        "mode": "parent_rag_md",
+        "parent": {"file_id": parent["file_id"], "path": parent["path"], "course": course,
+                   "stale_parent_card": not content_hash_matches(parent_abs, parent.get("content_hash")),
+                   "stored_passages": sum(1 for s in stored if s["file_id"] == parent["file_id"]),
+                   "rag_md_path_resolves": bool(parent.get("rag_md_path")) and os.path.isfile(
+                       os.path.join(hub_root, *parent["rag_md_path"].split("/"))),
+                   "rag_passages": len(rag_passages)},
+        "snapshot": {"taken_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                     "files": {parent["path"]: compute_content_hash(parent_abs), "rag": compute_content_hash(rag_abs)}},
+        "summary": summarize(rows),
+        "passages": rows,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--hub-root", required=True)
     ap.add_argument("--parent", required=True, help="parent card file_id or (part of) its path")
-    ap.add_argument("--chapters", required=True, help="folder holding the chapter .md files")
+    ap.add_argument("--chapters", help="folder holding the chapter .md files; omit for the parent-side comparison of the parent's own .rag.md")
     ap.add_argument("--merged-source", help="pinned merged source the split came from (recovered-source control)")
     ap.add_argument("--all-courses", action="store_true", help="match stored vectors from every course, not just the parent's")
     ap.add_argument("--out", required=True, help="JSON report path (per-passage detail)")
     args = ap.parse_args(argv)
-    report = run(args.hub_root, args.parent, args.chapters, args.merged_source, args.all_courses)
+    if args.chapters:
+        report = run(args.hub_root, args.parent, args.chapters, args.merged_source, args.all_courses)
+    else:
+        report = run_parent(args.hub_root, args.parent)
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(report, f, indent=1, ensure_ascii=False)
         f.write("\n")

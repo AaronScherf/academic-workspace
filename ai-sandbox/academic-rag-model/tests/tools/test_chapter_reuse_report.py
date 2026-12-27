@@ -135,3 +135,25 @@ def test_rag_derivative_is_separate_from_recovered_source():
     rows = crr.compare([{"chapter": "c1.md", **passage(B)}], [], [passage(A)], [passage(A)], None, "", None,
                        rag_passages=[passage(B)])
     assert rows[0]["disposition"] == "rag_derivative"
+
+
+def test_parent_side_mode_counts_only_image_touched_passages_as_new(tmp_path):
+    hub = tmp_path / "hub"
+    book_dir = hub / "academic_notes" / "econ" / "textbooks-and-papers" / "processed_outputs" / "book"
+    book_dir.mkdir(parents=True)
+    plain = f"# One\n\n<!-- page 1 -->\n{A}\n\n# Two\n\n<!-- page 2 -->\n{B}\n"
+    rag = plain.replace(B, B + "\n\n> **Image description:** a plotted curve " + "x " * 30)
+    (book_dir / "book.md").write_text(plain, encoding="utf-8", newline="\n")
+    (book_dir / "book.rag.md").write_text(rag, encoding="utf-8", newline="\n")
+    rel = "academic_notes/econ/textbooks-and-papers/processed_outputs/book/book.md"
+    card = {"file_id": "P", "path": rel, "course": "econ", "doc_type": "textbook",
+            "content_hash": compute_content_hash(str(book_dir / "book.md"))}
+    save_shard(str(hub), "econ", [card])
+    parent_chunks = crr.chunk_file(plain, "textbook", "textbooks-and-papers", None)
+    save_chunks(str(hub), "econ", [
+        {"chunk_id": f"P-{i:03d}", "file_id": "P", "text": c["text"], "page_range": c["page_range"], "embedding": VEC,
+         "embedding_model": EMBEDDING_MODEL_ID, "content_hash": card["content_hash"]}
+        for i, c in enumerate(parent_chunks)])
+    report = crr.run_parent(str(hub), "P")
+    by = report["summary"]["by_disposition"]
+    assert by["exact"] == 1 and by["rag_derivative"] == 1
