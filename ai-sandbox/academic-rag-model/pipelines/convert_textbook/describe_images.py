@@ -55,7 +55,8 @@ from core.indexer.chunk_index import IMAGE_DESCRIPTION_END
 from core.indexer.index_card import set_rag_md_path, update_card_paths
 from pipelines.convert_textbook.bib_info import derive_folder_name, extract_bibliographic_info_from_filename, merge_bibliographic_info
 
-_IMAGE_REF_RE = re.compile(r"!\[\]\((pg_(\d+)_[^)]+)\)")
+# pg_<page>_: Marker's images. fig_p<page>_: figures recover_figures cropped from the PDF, with alt text.
+_IMAGE_REF_RE = re.compile(r"!\[[^\]\n]*\]\(((?:pg_|fig_p)(\d+)_[^)]+)\)")
 _TAG_ONLY_RE = re.compile(r"^(?:\s*<!--.*?-->\s*)+$")
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.MULTILINE)
 

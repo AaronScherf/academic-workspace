@@ -517,3 +517,13 @@ class TestRagMdLivesInAcademicNotes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_recovered_figure_links_are_found_and_described():
+    from pipelines.convert_textbook.describe_images import build_rag_markdown, find_image_references
+
+    text = "![](pg_3_a.png)\n\n![Figure 2.1](fig_p57_2.1.png)\n\nFigure 2.1: caption."
+    assert [(r.filename, r.physical_page) for r in find_image_references(text)] == [
+        ("pg_3_a.png", 3), ("fig_p57_2.1.png", 57)]
+    out = build_rag_markdown(text, {"fig_p57_2.1.png": {"skip": False, "description": "A box."}})
+    assert "![Figure 2.1](fig_p57_2.1.png)\n\n> **Image description:** A box.\n<!-- /image description -->" in out
