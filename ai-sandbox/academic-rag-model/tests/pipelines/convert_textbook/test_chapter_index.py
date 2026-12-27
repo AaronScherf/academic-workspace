@@ -3,6 +3,7 @@ import unittest
 
 from pypdf import PdfReader, PdfWriter
 
+from pipelines.convert_textbook import chapter_index
 from pipelines.convert_textbook.chapter_index import ChapterEntry, get_all_outline_entries, _parse_folio_token, parse_printed_toc, detect_printed_folio, match_chapter_titles, compute_folio_offset, resolve_chapters_from_outline_and_toc, bootstrap_chapter_index_from_front_matter, pack_chapters_into_chunks, resolve_probe_boundaries, _consensus_offset, map_folios_to_physical_pages
 
 
@@ -237,6 +238,29 @@ class TestParsePrintedToc(unittest.TestCase):
 
     def test_no_toc_returns_empty(self):
         self.assertEqual(parse_printed_toc("Just some ordinary prose about eigenvalues."), [])
+
+
+class TestCollapsedTocLine(unittest.TestCase):
+    """A table of contents OCR'd onto a single line (Salanie, Market Failures)."""
+
+    COLLAPSED = (
+        "1 Introduction 1 1.1 The Fundamental Theorems 1 1.1.1 The Pareto Optimum 2 1.1.2 General Equilibrium 2 "
+        "3 1.1.3 The Two Fundamental Welfare Theorems 1.2 Return to the Hypotheses 6 1.3 The Government's Role 8 "
+        "Bibliography 10 I Collective Choice 11 13 2 The Aggregation of Preferences 2.1 Arrow's Theorem 17 "
+        "2.2 Noncomparable Cardinal Preferences 22 2.3 Comparable Ordinal Preferences 23 2.4 Conclusion 25 "
+        "2.7 Appendix B: Theories of Justice 2.7.1 Utilitarianism 28 Bibliography 35"
+    )
+
+    def test_every_chapter_on_the_line_is_found_with_its_folio(self):
+        text = "## Contents\n\n" + self.COLLAPSED + "\n\n| 3 | | Welfare Economics | 39 |\n| 4 | | Implementation | 49 |\n"
+        chapters = chapter_index.parse_printed_toc(text)
+        self.assertEqual([(c.title, c.folio_page) for c in chapters],
+                         [("Introduction", 1), ("The Aggregation of Preferences", 13),
+                          ("Welfare Economics", 39), ("Implementation", 49)])
+
+    def test_ordinary_lines_are_left_alone(self):
+        self.assertEqual(chapter_index.split_collapsed_toc_line("1 Introduction 1"), ["1 Introduction 1"])
+        self.assertEqual(chapter_index.split_collapsed_toc_line("2.1 Arrow's Theorem 17"), ["2.1 Arrow's Theorem 17"])
 
 
 class TestDetectPrintedFolio(unittest.TestCase):

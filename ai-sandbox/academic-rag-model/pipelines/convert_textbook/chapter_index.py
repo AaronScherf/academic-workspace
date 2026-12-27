@@ -187,6 +187,43 @@ def _strip_markdown_inline(text: str) -> tuple[str, int | None]:
     return text, physical_page
 
 
+_COLLAPSED_SUBSECTION_RE = re.compile(r"(?<![\d.])\d{1,2}\.\d{1,2}(?![\d.])")
+
+
+def split_collapsed_toc_line(line: str) -> list[str]:
+    """
+    A whole table of contents OCR'd onto ONE line ("1 Introduction 1 1.1 The ... 8 Bibliography 10 I
+    Collective Choice 11 13 2 The Aggregation of Preferences 2.1 Arrow's Theorem 17 ...", seen in
+    Salanie's Market Failures) is turned into one "N Title FOLIO" line per chapter, so
+    parse_printed_toc can read it. A chapter starts at an integer N followed by a capitalised
+    title and then, with at most a folio in between, its first section "N.1". The folio is the
+    integer right after the title or, when the OCR moved it in front of the chapter number
+    ("11 13 2 The Aggregation..."), the last integer before the chapter number. Any other line
+    is returned unchanged.
+    """
+    text = re.sub(r"\s+", " ", line).strip()
+    if len(text) < 200 or len(_COLLAPSED_SUBSECTION_RE.findall(text)) < 4:
+        return [line]
+    starts = []
+    for m in re.finditer(r"(?<![\d.])(\d{1,2}) (?=[A-Z])", text):
+        number = m.group(1)
+        found = re.compile(rf"(\d{{1,2}}) ([A-Z][^\d]*?)(?: (\d{{1,4}}))? (?={number}\.1(?![\d.]))").match(text, m.start())
+        if found and found.group(1) == number:
+            starts.append((m.start(), found))
+    if len(starts) < 2:
+        return [line]
+    lines = []
+    for index, (position, found) in enumerate(starts):
+        folio = found.group(3)
+        if folio is None:
+            before = re.findall(r"(?<![\d.])(\d{1,4})(?![\d.])", text[: position])
+            folio = before[-1] if before else None
+        if folio is None:
+            continue
+        lines.append(f"{found.group(1)} {found.group(2).strip()} {folio}")
+    return lines or [line]
+
+
 def parse_printed_toc(markdown_text: str) -> list[ChapterEntry]:
     """
     Extracts chapter-level (title, physical_page, folio_page) entries from
@@ -204,7 +241,9 @@ def parse_printed_toc(markdown_text: str) -> list[ChapterEntry]:
     chapters: list[ChapterEntry] = []
     pending_chapter_num: str | None = None
 
-    for raw_line in markdown_text.splitlines():
+    toc_lines = [piece for raw in markdown_text.splitlines()
+                 for piece in split_collapsed_toc_line(_cells_from_markdown_line(raw) or raw)]
+    for raw_line in toc_lines:
         joined = _cells_from_markdown_line(raw_line)
         if not joined:
             continue
