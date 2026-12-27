@@ -19,6 +19,8 @@ Each chapter passage gets exactly one `disposition`, the first test that matches
   whitespace_only        equal to a stored text after whitespace normalisation (not reusable as-is)
   missing_stored_vector  text is a parent-source passage but no stored record has it
   front_back_matter      passage exists only when the parent chunker's front-matter strip is off
+  rag_derivative         passage is a chunk of the parent's `.rag.md` (image descriptions inlined) but not of the
+                         parent card source; the vector would need new embedding because the text differs
   recovered_source_change  passage is a chunk of the pinned merged source but not of the parent card source
   rechunk_sub_passage    inside one parent passage (trimmed)
   rechunk_merged         contains whole parent passage(s) (boundary-crossing or merged)
@@ -59,7 +61,7 @@ from core.indexer.index_card import (
 SNIPPET_CHARS = 200
 DISPOSITIONS = (
     "exact", "text_match_page_differs", "vector_defect", "whitespace_only", "missing_stored_vector",
-    "front_back_matter", "recovered_source_change", "rechunk_sub_passage", "rechunk_merged",
+    "front_back_matter", "rag_derivative", "recovered_source_change", "rechunk_sub_passage", "rechunk_merged",
     "rechunk_boundary_shift", "residual",
 )
 _WS = re.compile(r"\s+")
@@ -104,7 +106,7 @@ def _snippet(text: str) -> str:
 def compare(
     chapter_passages: list[dict], stored: list[dict], parent_passages: list[dict],
     parent_unstripped: list[dict], merged_passages: list[dict] | None,
-    parent_body: str, merged_body: str | None,
+    parent_body: str, merged_body: str | None, rag_passages: list[dict] | None = None,
 ) -> list[dict]:
     """Pure classification. Each chapter passage is {"chapter", "text", "page_range"}."""
     by_text: dict[str, list[dict]] = defaultdict(list)
@@ -115,6 +117,7 @@ def compare(
     parent_keys = {text_key(p["text"]) for p in parent_passages}
     unstripped_keys = {text_key(p["text"]) for p in parent_unstripped}
     merged_keys = {text_key(p["text"]) for p in (merged_passages or [])}
+    rag_keys = {text_key(p["text"]) for p in (rag_passages or [])}
     parent_norms = [norm(p["text"]) for p in parent_passages]
     pbody, mbody = norm(parent_body), norm(merged_body or "")
 
@@ -143,6 +146,8 @@ def compare(
             row["disposition"] = "missing_stored_vector"
         elif key in unstripped_keys and key not in parent_keys:
             row["disposition"] = "front_back_matter"
+        elif key in rag_keys and key not in parent_keys:
+            row["disposition"] = "rag_derivative"
         elif key in merged_keys and key not in parent_keys:
             row["disposition"] = "recovered_source_change"
         else:
@@ -225,13 +230,19 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
     fme = load_front_matter_end(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
     parent_passages, parent_body = _chunk_source(parent_abs, parent["doc_type"], category, fme)
     parent_unstripped, _ = _chunk_source(parent_abs, parent["doc_type"], category, None)
+    rag_passages = None
+    rag_abs = parent_abs[:-3] + ".rag.md" if parent_abs.endswith(".md") and not parent_abs.endswith(".rag.md") else None
+    if rag_abs and os.path.isfile(rag_abs):
+        rag_passages, _ = _chunk_source(rag_abs, parent["doc_type"], category, fme)
     merged_passages = merged_body = None
     if merged_source:
         merged_passages, merged_body = _chunk_source(merged_source, parent["doc_type"], category, fme)
         snapshot["files"][merged_source] = compute_content_hash(merged_source)
 
     chapter_passages = []
-    chapter_files = sorted(f for f in os.listdir(chapters_dir) if f.lower().endswith(".md") and not f.endswith(".rag.md"))
+    names = {f for f in os.listdir(chapters_dir) if f.lower().endswith(".md")}
+    # A chapter's `.rag.md` is the indexed file when it is the only form; skip it beside a plain `.md`.
+    chapter_files = sorted(f for f in names if not (f.endswith(".rag.md") and f[:-len(".rag.md")] + ".md" in names))
     for name in chapter_files:
         path = os.path.join(chapters_dir, name)
         snapshot["files"][name] = compute_content_hash(path)
@@ -239,7 +250,7 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
         chapter_passages += [{"chapter": name, "text": p["text"], "page_range": p["page_range"]} for p in passages]
 
     rows = compare(chapter_passages, stored, parent_passages, parent_unstripped,
-                   merged_passages, parent_body, merged_body)
+                   merged_passages, parent_body, merged_body, rag_passages)
 
     # Already-indexed chapter cards (e.g. microecon): stale cards and duplication with the parent.
     indexed = [c for c in cards if c.get("companion_of_file_id") == parent["file_id"] and c.get("companion_role") == "chapter"]

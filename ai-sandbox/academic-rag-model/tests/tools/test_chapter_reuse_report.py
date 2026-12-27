@@ -129,3 +129,9 @@ def test_end_to_end_on_tmp_hub_flags_stale_parent_and_never_writes_index(tmp_pat
     # a real re-chunk (trimmed copy of the parent's "# Two" passage), not a missing vector.
     assert by["ch1.md"] == "exact" and by["ch2.md"] == "rechunk_sub_passage"
     assert before == {p: p.read_bytes() for p in (hub / ".index").rglob("*") if p.is_file()}
+
+
+def test_rag_derivative_is_separate_from_recovered_source():
+    rows = crr.compare([{"chapter": "c1.md", **passage(B)}], [], [passage(A)], [passage(A)], None, "", None,
+                       rag_passages=[passage(B)])
+    assert rows[0]["disposition"] == "rag_derivative"
