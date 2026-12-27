@@ -230,7 +230,12 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
     for name in courses:  # all_courses: look for the same text anywhere in the hub's stored vectors
         card_hashes.update({c["file_id"]: c.get("content_hash") for c in load_shard(hub_root, name)})
         raw_chunks += load_chunks(hub_root, name)
-    stored = reduce_stored(raw_chunks, card_hashes)
+    all_stored = reduce_stored(raw_chunks, card_hashes)
+    # The parent's already-indexed chapter cards would otherwise match their own passages; they are
+    # reported separately below and are not a reuse source for this comparison.
+    chapter_ids = {c["file_id"] for c in cards
+                   if c.get("companion_of_file_id") == parent["file_id"] and c.get("companion_role") == "chapter"}
+    stored = [s for s in all_stored if s["file_id"] not in chapter_ids]
 
     category = _folder_category_from_path(parent["path"])
     fme = load_front_matter_end(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
@@ -260,10 +265,10 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
 
     # Already-indexed chapter cards (e.g. microecon): stale cards and duplication with the parent.
     indexed = [c for c in cards if c.get("companion_of_file_id") == parent["file_id"] and c.get("companion_role") == "chapter"]
-    parent_keys = {text_key(s["text"]) for s in stored if s["file_id"] == parent["file_id"]}
+    parent_keys = {text_key(s["text"]) for s in all_stored if s["file_id"] == parent["file_id"]}
     indexed_report = []
     for c in indexed:
-        mine = [s for s in stored if s["file_id"] == c["file_id"]]
+        mine = [s for s in all_stored if s["file_id"] == c["file_id"]]
         absolute = os.path.join(hub_root, *c["path"].split("/"))
         exists = os.path.isfile(absolute)
         indexed_report.append({
