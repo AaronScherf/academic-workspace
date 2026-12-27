@@ -79,6 +79,8 @@ def figure_clusters(page):
         r = drawing["rect"]
         if r.is_empty and r.width < 0.5 and r.height < 0.5:
             continue
+        if r.width > 0.9 * width and r.height > 0.5 * height:
+            continue                      # page-sized background or clip rectangle
         thin = r.height < 2.5 or r.width < 2.5
         if thin and (r.width > 0.7 * width or r.height > 0.7 * height):
             continue                      # page rules, running headers and footers
