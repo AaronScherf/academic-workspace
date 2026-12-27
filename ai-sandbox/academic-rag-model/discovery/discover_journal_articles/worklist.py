@@ -14,10 +14,11 @@ import hashlib
 import re
 from collections import Counter
 from pathlib import Path
+from urllib.parse import quote
 
 from discovery.discover_journal_articles.datasets import mark_downloaded, write_datasets_registry
 from discovery.discover_journal_articles.manifest import (
-    entry_kind, is_dataset_entry, is_doi_key, is_title_key, manifest_path, save_manifest)
+    entry_kind, is_dataset_entry, is_doi_key, manifest_path, save_manifest)
 from discovery.discover_journal_articles.text_match import find_converted_md_files, is_confirmed_downloaded
 
 _CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[(.*?)\]\((\S+)\)")
@@ -26,9 +27,20 @@ _CHECKBOX_LINE_RE = re.compile(r"^- \[(x|u| )\] \[(.*?)\]\((\S+)\)")
 def _link_for(key: str, entry: dict) -> str:
     if entry.get("doi_url"):
         return entry["doi_url"]
-    if key.startswith("http") or is_title_key(key):  # a title key has no page; it only tells rows apart
+    if key.startswith("http"):
         return key
-    return f"https://doi.org/{key}"
+    if is_doi_key(key):
+        return f"https://doi.org/{key}"
+    return quote(key, safe=":/#")  # no page: the link only tells rows apart
+
+
+def _one_line(text) -> str:
+    """Text from a registry or a paper, kept to its own line so it cannot forge a row of the worklist."""
+    return " ".join(str(text).split())
+
+
+def _fragment(key: str) -> str:
+    return f"#row-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:10]}"
 
 
 def _row_links(manifest: dict) -> dict[str, str]:
@@ -37,8 +49,7 @@ def _row_links(manifest: dict) -> dict[str, str]:
     when a neighbour leaves the list."""
     links = {key: _link_for(key, entry) for key, entry in manifest.items()}
     uses = Counter(links.values())
-    return {key: link if uses[link] == 1 else f"{link}#row-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:10]}"
-            for key, link in links.items()}
+    return {key: link if uses[link] == 1 else link + _fragment(key) for key, link in links.items()}
 
 
 def _identity_lines(key: str, entry: dict) -> list[str]:
@@ -52,11 +63,11 @@ def _identity_lines(key: str, entry: dict) -> list[str]:
     issuer = " ".join(p for p in (entry.get("issuer"), entry.get("issuer_doc_id")) if p)
     if issuer:
         parts.append(issuer)
-    lines = ["  - " + " \u00b7 ".join(parts)]
-    if is_title_key(key) and not entry.get("doi_url"):
+    lines = ["  - " + _one_line(" \u00b7 ".join(parts))]
+    if no_doi and not key.startswith("http") and not entry.get("doi_url"):
         lines.append("  - No link recorded: search for the title")
     if entry.get("access_note"):
-        lines.append(f"  - Access: {entry['access_note']}")
+        lines.append(f"  - Access: {_one_line(entry['access_note'])}")
     return lines
 
 
@@ -75,17 +86,19 @@ def read_marks(manifest: dict, path) -> dict[str, str]:
         match = _CHECKBOX_LINE_RE.match(line)
         if match:
             mark, title, link = match.groups()
-            by_title.setdefault((link, title), []).append(mark)
+            by_title.setdefault((link, _one_line(title)), []).append(mark)
             if mark != " ":
                 by_link[link] = mark
 
     links = _row_links(manifest)
-    rows = {key: (_link_for(key, entry), entry.get("title") or key) for key, entry in manifest.items()}
+    rows = {key: (_link_for(key, entry), _one_line(entry.get("title") or key)) for key, entry in manifest.items()}
     same_row = Counter(rows.values())
     marks: dict[str, str] = {}
     for key, link in links.items():
         if link in by_link:
             marks[key] = by_link[link]
+        elif link == rows[key][0] and link + _fragment(key) in by_link:  # written while the link was shared
+            marks[key] = by_link[link + _fragment(key)]
         elif link != rows[key][0]:
             found = by_title.get(rows[key], [])
             if len(found) >= same_row[rows[key]] and set(found) in ({"x"}, {"u"}):
@@ -144,7 +157,7 @@ def _write_checkbox_worklist(
 
     lines = list(heading_lines) + [""]
     for key, entry in entries:
-        title = entry.get("title") or key
+        title = _one_line(entry.get("title") or key)
         link = links[key]
         folder = entry.get("folder")
         checkbox = "x" if marks.get(key) == "x" else " "
@@ -160,7 +173,7 @@ def _write_checkbox_worklist(
             note = " (scored from title only, no abstract)" if entry.get("scored_from") == "title" else ""
             lines.append(f"  - Relevance score: {entry['relevance_score']:.2f}{note}")
         if "cites_seed" in entry:
-            lines.append(f"  - Cites: {entry['cites_seed']}")
+            lines.append(f"  - Cites: {_one_line(entry['cites_seed'])}")
     lines.append("")
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -227,12 +240,12 @@ def write_metadata_audit_flags_worklist(manifest: dict, articles_dir) -> Path:
         "",
     ]
     for key, entry in entries:
-        title = entry.get("title") or key
+        title = _one_line(entry.get("title") or key)
         link = links[key]
         checkbox = "x" if marks.get(key) == "x" else " "
         lines.append(f"- [{checkbox}] [{title}]({link})")
         for flag in entry["audit_flags"]:
-            lines.append(f"  - **{flag['type']}**: {flag['detail']}")
+            lines.append(f"  - **{flag['type']}**: {_one_line(flag['detail'])}")
     lines.append("")
 
     path.parent.mkdir(parents=True, exist_ok=True)

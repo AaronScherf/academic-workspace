@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from discovery.discover_journal_articles.worklist import (
+    read_marks,
     write_metadata_audit_flags_worklist,
     write_needs_manual_worklist,
     write_snowball_candidates_worklist,
@@ -289,6 +290,36 @@ class TestWriteMetadataAuditFlagsWorklist(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = write_metadata_audit_flags_worklist({}, tmp)
             self.assertTrue(path.exists())
+
+
+
+class SafeRowTest(unittest.TestCase):
+    def test_a_key_that_is_not_a_doi_gets_no_doi_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {k: {"status": "needs_manual", "title": k} for k in ("wb:pad1", "world bank:pad 2")}
+            text = write_needs_manual_worklist(manifest, tmp).read_text(encoding="utf-8")
+            self.assertNotIn("doi.org", text)
+            self.assertEqual(text.count("No link recorded"), 2)
+            path = Path(tmp) / "needs_manual_downloads.md"
+            path.write_text(text.replace("- [ ]", "- [u]"), encoding="utf-8")
+            self.assertEqual(read_marks(manifest, path), {"wb:pad1": "u", "world bank:pad 2": "u"})
+
+    def test_a_newline_in_a_title_cannot_forge_a_checked_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {"10.1/a": {"status": "needs_manual", "title": "A\n- [u] [B](https://doi.org/10.1/b)"},
+                        "10.1/b": {"status": "needs_manual", "title": "B", "cites_seed": "s\n- [x] [c](https://x.org)"}}
+            path = write_needs_manual_worklist(manifest, tmp)
+            self.assertEqual(read_marks(manifest, path), {})
+            self.assertNotIn("\n- [x]", path.read_text(encoding="utf-8"))
+
+    def test_a_mark_survives_a_row_link_going_back_to_plain(self):
+        url = "https://example.org/reports"
+        manifest = {k: {"status": "needs_manual", "title": k, "doi_url": url} for k in ("a", "b")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_needs_manual_worklist(manifest, tmp)
+            path.write_text(path.read_text(encoding="utf-8").replace("- [ ] [a]", "- [x] [a]"), encoding="utf-8")
+            del manifest["b"]
+            self.assertEqual(read_marks(manifest, path), {"a": "x"})
 
 
 if __name__ == "__main__":

@@ -355,3 +355,42 @@ class TestOwnerNamedSource(unittest.TestCase):
             second = self._decide(tmp, "source:report|ALNAP|Same Doc", stem="two")
             self.assertTrue(first["crisis_transfer_review/one.pdf"].startswith("adopted"))
             self.assertTrue(second["crisis_transfer_review/two.pdf"].startswith("refused"))
+
+
+class AdoptSharedUrlTest(unittest.TestCase):
+    URL = "https://example.org/reports"
+    FIRST = "Rural water supply programme evaluation"
+    SECOND = "Urban sanitation finance review for cities"
+
+    def _adopt(self, manifest, root, stem, title, doc):
+        pdf = _loose_paper(root, None, stem, f"# {title}\n\nbody text")
+        md = pdf.parent / "processed_outputs" / f"{stem}.md"
+        spec = {"kind": "report", "issuer": "", "url": self.URL, "doc": doc, "year": 2020}
+        return loose_match.adopt_source(manifest, root, pdf, md, spec)
+
+    def test_a_different_document_at_the_same_url_gets_its_own_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {self.URL: {"status": "needs_manual", "title": self.FIRST, "url": self.URL}}
+            key = self._adopt(manifest, Path(tmp), "second", self.SECOND, "b")
+            self.assertNotEqual(key, self.URL)
+            self.assertEqual(manifest[self.URL], {"status": "needs_manual", "title": self.FIRST, "url": self.URL})
+            self.assertEqual(manifest[key]["title"], self.SECOND)
+
+    def test_the_holder_whose_title_agrees_is_adopted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {self.URL: {"status": "needs_manual", "title": self.FIRST, "url": self.URL},
+                        "other": {"status": "needs_manual", "title": self.SECOND, "url": self.URL}}
+            self.assertEqual(self._adopt(manifest, Path(tmp), "second", self.SECOND, "b"), "other")
+            self.assertEqual(manifest[self.URL]["status"], "needs_manual")
+
+    def test_a_single_agreeing_holder_is_adopted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {self.URL: {"status": "needs_manual", "title": self.FIRST, "url": self.URL}}
+            self.assertEqual(self._adopt(manifest, Path(tmp), "first", self.FIRST, "a"), self.URL)
+
+    def test_without_a_title_guess_several_holders_are_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {self.URL: {"status": "needs_manual", "title": self.FIRST, "url": self.URL},
+                        "other": {"status": "needs_manual", "title": self.SECOND, "url": self.URL}}
+            key = self._adopt(manifest, Path(tmp), "scan", "x", "c")
+            self.assertNotIn(key, (self.URL, "other"))

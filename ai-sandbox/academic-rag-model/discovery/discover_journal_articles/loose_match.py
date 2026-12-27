@@ -33,7 +33,7 @@ from discovery.discover_journal_articles.discovery import (
 )
 from core.indexer.index_card import PUBLICATION_KINDS
 from discovery.discover_journal_articles.manifest import (
-    canonical_url, find_existing, load_manifest, manifest_key, manifest_path, record_outcome, save_manifest,
+    canonical_url, entry_identifiers, find_by_ids, free_key, load_manifest, manifest_key, manifest_path, record_outcome, save_manifest,
 )
 from discovery.discover_journal_articles.metadata_sidecar import write_sidecar
 from discovery.discover_journal_articles.projects import folder_project, merge_projects, tag_sidecar
@@ -279,16 +279,23 @@ def adopt_source(manifest: dict, articles_dir, pdf_path: Path, md_path: Path, sp
     (nothing changed) when that key already holds another paper's files."""
     from discovery.discover_journal_articles.manual_identity import sidecar_data  # avoids a load-time cycle
     key = spec["url"] or f"{_SYNTHETIC_HOST}/{_slug(spec['issuer'])}/{_slug(spec['doc'])}"
-    existing_key = find_existing(manifest, key, spec["issuer"], spec["doc"])
+    head = head_text(md_path.read_text(encoding="utf-8", errors="ignore"))
+    guess = title_guess(head)
+    existing_key = find_by_ids(manifest, [key], spec["issuer"], spec["doc"], guess)
+    wanted = entry_identifiers(key, {})
+    if not guess and sum(not wanted.isdisjoint(entry_identifiers(k, e)) for k, e in manifest.items()) > 1:
+        pair = (spec["issuer"].lower(), spec["doc"].lower())  # with no title, only the document number can tell
+        if existing_key and pair != tuple((manifest[existing_key].get(f) or "").lower()
+                                          for f in ("issuer", "issuer_doc_id")):
+            existing_key = None
     existing = manifest.get(existing_key) if existing_key else None
     if existing and existing.get("status") in ("fetched", "downloaded"):
         return None
-    key = existing_key or key
+    key = existing_key or free_key(manifest, key, spec["issuer"], spec["doc"])  # never another document's
     root = Path(articles_dir).resolve()
     folder = None if pdf_path.resolve().parent == root else pdf_path.parent.name
-    head = head_text(md_path.read_text(encoding="utf-8", errors="ignore"))
     metadata = {
-        "title": title_guess(head) or pdf_path.stem, "authors": [], "year": spec["year"], "kind": spec["kind"],
+        "title": guess or pdf_path.stem, "authors": [], "year": spec["year"], "kind": spec["kind"],
         **({"issuer": spec["issuer"]} if spec["issuer"] else {}), "doi_url": spec["url"] or "",
         **({"url": spec["url"]} if spec["url"] else {"issuer_doc_id": spec["doc"]}),
         "matched_md_path": str(md_path), "matched_by": "loose_audit", "match_basis": "owner decision (source)",
