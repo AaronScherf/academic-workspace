@@ -183,7 +183,7 @@ def locate_figures(page):
             # No drawing next to it and no clean band: most likely a sentence that mentions the
             # figure (its figure is on another page), so no link is made.
             located.append({"label": label, "box": None, "method": "unresolved: no figure next to this text",
-                            "caption_rect": caption_rect, "above": True})
+                            "caption_rect": caption_rect, "above": True, "caption_text": caption_text})
     return located
 
 
@@ -260,7 +260,8 @@ def recover(markdown: str, pdf_path: str, images_dir: str, link_prefix: str = "i
             item = located.get(label)
             if item is not None and item["box"] is None:
                 records.append({"page": page_index, "label": label, "method": item["method"], "crop": None,
-                                "box": None, "above": True, "caption_in_markdown": False})
+                                "box": None, "above": True, "caption_in_markdown": False,
+                                "caption_rect": tuple(item["caption_rect"]), "caption_text": item["caption_text"]})
                 continue
             if item is None:
                 records.append({"page": page_index, "label": label, "method": "caption not found as a block",
@@ -353,6 +354,63 @@ function copyFlags(){{const t=[...document.querySelectorAll('.flagged h3')].map(
         f.write(page_html)
 
 
+def build_unresolved_report(records, pdf_path: str, out_html: str, title: str) -> int:
+    """
+    Review page for captions that got no crop. Shows the source page with the caption outlined
+    (and the pages before and after, in case a page break separates caption and figure) so the
+    owner can tell a real missed figure from a sentence that mentions one. Returns the count.
+    """
+    import pymupdf
+
+    items = [r for r in records if r["crop"] is None and r.get("caption_rect")]
+    if not items:
+        return 0
+    document = pymupdf.open(pdf_path)
+
+    def shot(index, outline=None, dpi=75):
+        if index < 0 or index >= len(document):
+            return ""
+        page = pymupdf.open(pdf_path)[index]
+        if outline is not None:
+            page.draw_rect(pymupdf.Rect(outline), color=(0.1, 0.3, 1), width=2.5)
+        raw = page.get_pixmap(dpi=dpi).tobytes("jpg")
+        return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+
+    cards = []
+    for number, record in enumerate(items):
+        page_index = record["page"]
+        text = html.escape(" ".join(record["caption_text"].split())[:400])
+        cards.append(
+            f"<section class='card' data-id='{number}' data-key='p{page_index + 1} Figure {html.escape(record['label'])}'>"
+            f"<h3>PDF page {page_index + 1} (index {page_index}) &middot; Figure {html.escape(record['label'])}</h3>"
+            f"<p class='t'>Text found: &ldquo;{text}&rdquo;</p>"
+            f"<div class='row'><figure class='side'><img src='{shot(page_index - 1, dpi=45)}'><figcaption>previous page</figcaption></figure>"
+            f"<figure class='main'><img src='{shot(page_index, record['caption_rect'])}'><figcaption>this page (caption text outlined in blue)</figcaption></figure>"
+            f"<figure class='side'><img src='{shot(page_index + 1, dpi=45)}'><figcaption>next page</figcaption></figure></div>"
+            f"<div class='pick'><label><input type='radio' name='d{number}' value='real' onchange='pick()'> a real figure is missing</label> "
+            f"<label><input type='radio' name='d{number}' value='ref' onchange='pick()'> just a sentence that mentions it</label> "
+            f"<label><input type='radio' name='d{number}' value='other' onchange='pick()'> figure on another page / other</label></div></section>")
+    page_html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
+<style>
+body{{font:15px system-ui,sans-serif;margin:0;background:#f4f4f2;color:#222}}
+header{{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:10px 18px;z-index:2}}
+.card{{background:#fff;margin:14px 18px;padding:10px 14px;border:1px solid #ddd;border-radius:6px}}
+.card h3{{margin:0 0 4px;font-size:15px}} .t{{margin:2px 0 8px;color:#555;font-size:13px}}
+.row{{display:flex;gap:12px;align-items:flex-start}} figure{{margin:0}} .main{{flex:3}} .side{{flex:1}}
+figure img{{max-width:100%;border:1px solid #bbb}} figcaption{{font-size:12px;color:#666;margin-top:3px}}
+.pick{{margin-top:8px}} .pick label{{margin-right:16px;font-size:14px}} button{{margin-left:8px}}
+</style></head><body><header><b>{html.escape(title)}</b> &middot; {len(items)} unresolved captions
+<button onclick="copyAnswers()">copy my answers</button> <span id="n"></span></header>
+{''.join(cards)}
+<script>
+function pick(){{document.getElementById('n').textContent=document.querySelectorAll('input[type=radio]:checked').length+' of {len(items)} answered';}}
+function copyAnswers(){{const out=[];document.querySelectorAll('.card').forEach(c=>{{const r=c.querySelector('input:checked');out.push(c.dataset.key+': '+(r?r.value:'unanswered'));}});navigator.clipboard.writeText(out.join('\n'));}}
+</script></body></html>"""
+    with open(out_html, "w", encoding="utf-8") as f:
+        f.write(page_html)
+    return len(items)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Recover figures Marker missed, writing a new markdown file and an HTML report.")
     parser.add_argument("markdown")
@@ -372,6 +430,10 @@ def main(argv=None) -> int:
         f.write(new_markdown)
     build_report(records, args.pdf, images_dir, os.path.join(args.out_dir, "report.html"),
                  f"Figure recovery: {os.path.basename(args.markdown)}")
+    unresolved = build_unresolved_report(records, args.pdf, os.path.join(args.out_dir, "unresolved.html"),
+                                         f"Unresolved captions: {os.path.basename(args.markdown)}")
+    if unresolved:
+        print(f"{unresolved} unresolved captions to review in {os.path.join(args.out_dir, 'unresolved.html')}")
     methods: dict[str, int] = {}
     for record in records:
         methods[record["method"]] = methods.get(record["method"], 0) + 1
