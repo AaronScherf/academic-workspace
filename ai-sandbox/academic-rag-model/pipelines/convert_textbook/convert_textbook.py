@@ -67,6 +67,7 @@ import re
 import json
 import signal
 import time
+import traceback
 import shutil
 import torch
 import subprocess
@@ -101,6 +102,56 @@ clean_stale_state()
 
 class StepTimeoutError(Exception):
     """Raised when a single Marker conversion call runs past its wall-clock budget."""
+
+
+def repair_pdf_copy(src_path, out_path):
+    """Rewrites src_path through pypdfium2 to out_path and returns out_path."""
+    import pypdfium2 as pdfium
+    src = pdfium.PdfDocument(src_path)
+    dst = pdfium.PdfDocument.new()
+    try:
+        dst.import_pages(src)
+        dst.save(out_path)
+    finally:
+        dst.close()
+        src.close()
+    return out_path
+
+
+def write_pdf_pages(reader, page_indices, out_path):
+    """
+    Writes the given zero-based pages of the source PDF to out_path.
+
+    pypdf's PdfWriter.add_page clones each page's object graph, and some
+    real books (Greene, Econometric Analysis, 8th ed.) have page objects it
+    cannot clone (RecursionError / LimitReachedError / PdfReadError) -- the
+    whole conversion then dies before the first chunk. On any pypdf failure
+    this falls back to pypdfium2 (a Marker dependency), which copies pages
+    without that parsing. The source path is attached to the reader by
+    process_one_pdf as reader._source_path.
+    """
+    try:
+        writer = PdfWriter()
+        for page_num in page_indices:
+            writer.add_page(reader.pages[page_num])
+        with open(out_path, "wb") as f:
+            writer.write(f)
+        return
+    except (Exception, RecursionError) as pypdf_err:
+        source_path = getattr(reader, "_source_path", None)
+        if not source_path:
+            raise
+        import pypdfium2 as pdfium
+        print(f"[System] pypdf could not copy pages {[p + 1 for p in list(page_indices)[:3]]}... "
+              f"({type(pypdf_err).__name__}); using pypdfium2 instead.")
+        src = pdfium.PdfDocument(source_path)
+        dst = pdfium.PdfDocument.new()
+        try:
+            dst.import_pages(src, list(page_indices))
+            dst.save(out_path)
+        finally:
+            dst.close()
+            src.close()
 
 
 @contextmanager
@@ -381,11 +432,7 @@ def process_page_range(converter, reader, workspace, start_page, end_page, image
     chunk_meta = {}
     pypdf_fallback_count = 0
 
-    writer = PdfWriter()
-    for page_num in range(start_page, end_page):
-        writer.add_page(reader.pages[page_num])
-    with open(temp_chunk_pdf, "wb") as f:
-        writer.write(f)
+    write_pdf_pages(reader, range(start_page, end_page), temp_chunk_pdf)
 
     try:
         with time_limit(chunk_timeout_s, f"chunk pages {start_page + 1}-{end_page}"):
@@ -403,10 +450,7 @@ def process_page_range(converter, reader, workspace, start_page, end_page, image
 
         for single_p in range(start_page, end_page):
             single_pdf_path = os.path.join(workspace, f"temp_p_{single_p}.pdf")
-            single_writer = PdfWriter()
-            single_writer.add_page(reader.pages[single_p])
-            with open(single_pdf_path, "wb") as pf:
-                single_writer.write(pf)
+            write_pdf_pages(reader, [single_p], single_pdf_path)
 
             try:
                 with time_limit(page_timeout_s, f"page {single_p + 1}"):
@@ -518,10 +562,7 @@ def repair_empty_pages(converter, reader, workspace, chunk_text, start_page, end
             break
         print(f"Page {page + 1} converted to nothing but is not blank; retrying it on its own.")
         single_pdf_path = os.path.join(workspace, f"temp_p_{page}.pdf")
-        writer = PdfWriter()
-        writer.add_page(reader.pages[page])
-        with open(single_pdf_path, "wb") as f:
-            writer.write(f)
+        write_pdf_pages(reader, [page], single_pdf_path)
         segment = ""
         try:
             with time_limit(page_timeout_s, f"page {page + 1}"):
@@ -604,10 +645,7 @@ def probe_and_shift_boundary(converter, reader, workspace, candidate_end_page, m
     while shifted < max_shift and end_page - 1 >= 0 and end_page < hard_limit_page:
         probe_page = end_page - 1
         temp_pdf = os.path.join(workspace, "temp_boundary_probe.pdf")
-        writer = PdfWriter()
-        writer.add_page(reader.pages[probe_page])
-        with open(temp_pdf, "wb") as f:
-            writer.write(f)
+        write_pdf_pages(reader, [probe_page], temp_pdf)
         try:
             rendered = converter(temp_pdf)
             page_text, _, _ = text_from_rendered(rendered)
@@ -1016,7 +1054,18 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
             print(f"Hardware Detected: {torch.cuda.get_device_name(0)}")
             print(f"VRAM Capacity: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.2f} GB")
 
-        reader = PdfReader(input_pdf)
+        try:
+            reader = PdfReader(input_pdf)
+            reader._source_path = input_pdf
+        except Exception as open_err:
+            # A damaged cross-reference table (e.g. Bewley: "Could not read
+            # Null object") stops pypdf outright; pypdfium2 usually reads
+            # it, so rewrite a clean copy and work from that.
+            repaired_pdf = repair_pdf_copy(input_pdf, os.path.join(workspace, f"temp_repaired_{input_key}.pdf"))
+            print(f"[System] pypdf could not open the PDF ({type(open_err).__name__}: {open_err}); "
+                  f"using a repaired copy rewritten by pypdfium2 (the outline is not kept).")
+            reader = PdfReader(repaired_pdf)
+            reader._source_path = repaired_pdf
         total_pages = len(reader.pages)
         print(f"Loaded document mapping: {total_pages} total pages.")
         if page_range is not None and page_range[1] >= total_pages:
@@ -1367,6 +1416,9 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
             print(f"RAM_SIZING_END book={input_key} ts={int(time.time())} status={status}")
         if is_gcs_input and os.path.exists(input_pdf):
             os.remove(input_pdf)
+        repaired_leftover = os.path.join(workspace, f"temp_repaired_{input_key}.pdf")
+        if os.path.exists(repaired_leftover):
+            os.remove(repaired_leftover)
 
 
 def parse_args():
@@ -1518,7 +1570,8 @@ def run_conversion():
         except Exception as book_err:
             # A single book's unrecoverable failure (e.g. a corrupt PDF)
             # shouldn't sink the rest of the batch -- record it and move on.
-            print(f"CRITICAL: '{raw_input}' failed and will be skipped: {book_err}")
+            print(f"CRITICAL: '{raw_input}' failed and will be skipped: {type(book_err).__name__}: {book_err}")
+            traceback.print_exc()
             results.append((raw_input, "FAILED", str(book_err)))
 
     print(f"\n{'=' * 60}\nBatch summary\n{'=' * 60}")

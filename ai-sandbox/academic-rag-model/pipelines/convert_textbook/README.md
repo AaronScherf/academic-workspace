@@ -799,3 +799,14 @@ preview to confirm the chapters are generated companions. Separately,
 paths against existing cards. Exit 2 indicates stale cards, and exit 3 reports
 unavailable evidence. `CONTENT-CHANGED` identifies cards requiring a content
 refresh. Index changes require a separate decision.
+
+## Damaged PDFs (2026-12-27)
+
+Two books failed the 2026-12-26 queue run for PDF reasons, not Marker reasons:
+Greene's *Econometric Analysis* (pypdf cannot copy most pages: RecursionError /
+LimitReachedError) and Bewley's *General Equilibrium* (damaged xref table,
+"Could not read Null object"). `write_pdf_pages` now falls back to pypdfium2
+whenever pypdf cannot copy a page, and `process_one_pdf` rewrites an unopenable
+PDF through pypdfium2 first (the rewrite drops the outline, so chapter
+detection uses the printed table of contents). A failed book now prints its
+full traceback in the batch log.

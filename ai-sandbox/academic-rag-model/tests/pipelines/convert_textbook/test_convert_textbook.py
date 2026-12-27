@@ -755,3 +755,50 @@ class TestProcessOnePdfEmitsRamSizingMarkers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPdfSliceFallback(unittest.TestCase):
+    """Greene's PDF defeats pypdf's page copy; Bewley's defeats opening it."""
+
+    def _blank_pdf(self, path, pages=5):
+        w = PdfWriter()
+        for _ in range(pages):
+            w.add_blank_page(width=200, height=200)
+        with open(path, "wb") as f:
+            w.write(f)
+
+    def test_falls_back_to_pypdfium2_when_pypdf_cannot_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src.pdf")
+            out = os.path.join(d, "slice.pdf")
+            self._blank_pdf(src)
+            reader = MagicMock()
+            reader.pages.__getitem__.side_effect = RecursionError("maximum recursion depth exceeded")
+            reader._source_path = src
+            with redirect_stdout(io.StringIO()):
+                ct.write_pdf_pages(reader, range(1, 4), out)
+            self.assertEqual(len(PdfReader(out).pages), 3)
+
+    def test_normal_path_uses_pypdf(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src.pdf")
+            out = os.path.join(d, "slice.pdf")
+            self._blank_pdf(src)
+            reader = PdfReader(src)
+            ct.write_pdf_pages(reader, [0, 4], out)
+            self.assertEqual(len(PdfReader(out).pages), 2)
+
+    def test_reraises_when_no_source_path_to_fall_back_on(self):
+        reader = MagicMock()
+        reader.pages.__getitem__.side_effect = RecursionError("deep")
+        reader._source_path = None
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(RecursionError):
+                ct.write_pdf_pages(reader, [0], os.path.join(d, "x.pdf"))
+
+    def test_repair_pdf_copy_round_trips_page_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src.pdf")
+            self._blank_pdf(src, pages=4)
+            repaired = ct.repair_pdf_copy(src, os.path.join(d, "fixed.pdf"))
+            self.assertEqual(len(PdfReader(repaired).pages), 4)
