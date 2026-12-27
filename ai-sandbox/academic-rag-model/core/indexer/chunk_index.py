@@ -105,19 +105,17 @@ def _page_markers(body: str) -> list[tuple[int, int]]:
     return [(int(m.group(1)), m.start()) for m in _PAGE_MARKER_RE.finditer(body)]
 
 
-def _strip_front_matter_by_page(body: str, front_matter_end: int) -> str:
-    """Drops everything up to and including the last front-matter page
-    (title page, author, table of contents) for a textbook -- confirmed
-    live that Marker's conversion marks front-matter lines with `#`
-    (e.g. a bare author name), which would otherwise produce garbage
-    heading-tier chunks. front_matter_end is the same boundary
-    describe_images.py's load_front_matter_end() already reads from
-    run_config.json for exactly this purpose on the image-description
-    side."""
+def _strip_front_matter_by_page(body: str, first_body_page: int) -> str:
+    """Drops every page before the first body page (title page, author, table
+    of contents) for a textbook -- confirmed live that Marker's conversion
+    marks front-matter lines with `#` (e.g. a bare author name), which would
+    otherwise produce garbage heading-tier chunks. first_body_page comes from
+    describe_images.py's load_first_body_page(), so indexing and image
+    description agree."""
     for page, offset in _page_markers(body):
-        if page > front_matter_end:
+        if page >= first_body_page:
             return body[offset:]
-    return body  # nothing past the boundary was found -- keep everything
+    return body  # nothing from the boundary on was found -- keep everything
 
 
 @dataclass
@@ -351,7 +349,7 @@ _PROBLEM_TIER_FOLDER_CATEGORIES = ("problem_sets", "recitation_slides")
 
 
 def chunk_file(
-    text: str, doc_type: str, folder_category: str, front_matter_end: int | None = None,
+    text: str, doc_type: str, folder_category: str, first_body_page: int | None = None,
 ) -> list[dict]:
     """Tiered chunking (spec §4): headings first, numbered-problem
     detection second (problem_sets/recitation_slides only, empirically
@@ -360,13 +358,13 @@ def chunk_file(
     it doesn't (a .docx-derived document like a short essay has neither
     headings nor pages -- see _split_by_paragraphs). Every tier's
     output goes through the same size cap and minimum-length filter.
-    Pure function -- no file I/O, no network calls; front_matter_end is
+    Pure function -- no file I/O, no network calls; first_body_page is
     computed by the caller (generation happens in
     generate_chunks_for_file, which has filesystem access) via
-    describe_images.py's existing load_front_matter_end()."""
+    describe_images.py's existing load_first_body_page()."""
     body = _strip_yaml_frontmatter(text)
-    if doc_type == "textbook" and front_matter_end is not None:
-        body = _strip_front_matter_by_page(body, front_matter_end)
+    if doc_type == "textbook" and first_body_page is not None:
+        body = _strip_front_matter_by_page(body, first_body_page)
 
     spans = _split_by_headings(body)
     if spans is None and folder_category in _PROBLEM_TIER_FOLDER_CATEGORIES:
@@ -450,13 +448,13 @@ def _chunks_from_source(academic_hub_root: str, card: dict) -> list[dict]:
               "r", encoding="utf-8") as f:
         text = f.read()
 
-    front_matter_end = None
+    first_body_page = None
     if card["doc_type"] == "textbook":
-        from pipelines.convert_textbook.describe_images import load_front_matter_end
-        front_matter_end = load_front_matter_end(
+        from pipelines.convert_textbook.describe_images import load_first_body_page
+        first_body_page = load_first_body_page(
             os.path.dirname(os.path.join(academic_hub_root, card["path"])))
 
-    return chunk_file(text, card["doc_type"], _folder_category_from_path(card["path"]), front_matter_end)
+    return chunk_file(text, card["doc_type"], _folder_category_from_path(card["path"]), first_body_page)
 
 
 def _usable_vector(chunk_record: dict) -> bool:

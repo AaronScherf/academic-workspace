@@ -69,6 +69,17 @@ class ImageRef:
     end: int
 
 
+# pg_<s>__page_<k>_...: page k of the chunk that starts at page s (s counted from 1, k from 0).
+# pg_<p>_<name> and fig_p<p>_<label>: page p counted from 1.
+_IMAGE_PAGE_RE = re.compile(r"^(?:pg_|fig_p)(\d+)_(?:_page_(\d+)_)?")
+
+
+def _image_page(filename: str) -> int:
+    """The image's page, numbered as the <!-- page N --> markers are (from 0)."""
+    m = _IMAGE_PAGE_RE.match(filename)
+    return int(m.group(1)) - 1 + int(m.group(2) or 0)
+
+
 def find_image_references(text: str) -> list[ImageRef]:
     """
     Locates every image link Marker's output produces after the
@@ -81,24 +92,22 @@ def find_image_references(text: str) -> list[ImageRef]:
     for m in _IMAGE_REF_RE.finditer(text):
         refs.append(ImageRef(
             filename=m.group(1),
-            physical_page=int(m.group(2)),
+            physical_page=_image_page(m.group(1)),
             start=m.start(),
             end=m.end(),
         ))
     return refs
 
 
-def filter_front_matter(refs: list[ImageRef], front_matter_end: int | None) -> list[ImageRef]:
+def filter_front_matter(refs: list[ImageRef], first_body_page: int | None) -> list[ImageRef]:
     """
-    Drops images on or before the book's last front-matter physical page
-    (cover art, publisher logos, title-page decoration) -- a free filter,
-    no LLM call needed. front_matter_end is boundaries[0][1] from
-    run_config.json (see load_front_matter_end); None if unavailable
+    Drops images before the book's first body page (cover art, publisher
+    logos, title-page decoration) -- a free filter, no LLM call needed. None
     means "keep everything, let the per-image LLM call judge instead."
     """
-    if front_matter_end is None:
+    if first_body_page is None:
         return list(refs)
-    return [r for r in refs if r.physical_page > front_matter_end]
+    return [r for r in refs if r.physical_page >= first_body_page]
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -179,14 +188,13 @@ def parse_description_response(response_text: str) -> dict:
     return {"skip": skip, "description": description}
 
 
-def load_front_matter_end(book_dir: str) -> int | None:
+def load_first_body_page(book_dir: str) -> int | None:
     """
-    Reads the front-matter/chapter-1 boundary that convert_textbook.py
-    already computed, from run_config.json (copied into the book's
-    output folder alongside the .md/images/ so this never needs VM or
-    PDF access). Returns None if unavailable -- filter_front_matter then
-    keeps everything and leaves the judgment call to the per-image LLM
-    call instead.
+    The first page that is not front matter, numbered as the <!-- page N -->
+    markers are (from 0). run_config.json's `first_body_page` is a checked
+    value and wins. Without it the start of the second conversion chunk is
+    used; that is often just the converter's page cap, so it can be too late.
+    None (no run_config, or a single chunk) keeps every page.
     """
     run_config_path = os.path.join(book_dir, "run_config.json")
     if not os.path.exists(run_config_path):
@@ -194,8 +202,10 @@ def load_front_matter_end(book_dir: str) -> int | None:
     try:
         with open(run_config_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        boundaries = data.get("boundaries")
-        if boundaries:
+        if data.get("first_body_page") is not None:
+            return int(data["first_body_page"])
+        boundaries = data.get("boundaries") or []
+        if len(boundaries) > 1:
             return int(boundaries[0][1])
     except (json.JSONDecodeError, OSError, ValueError, TypeError, IndexError):
         pass
@@ -424,11 +434,11 @@ def process_book(
     with open(md_path, "r", encoding="utf-8") as f:
         text = f.read()
 
-    front_matter_end = load_front_matter_end(book_dir)
-    refs = filter_front_matter(find_image_references(text), front_matter_end)
+    first_body_page = load_first_body_page(book_dir)
+    refs = filter_front_matter(find_image_references(text), first_body_page)
 
     print(f"[{folder_name}] {len(refs)} candidate image(s) past front matter "
-          f"(front_matter_end={front_matter_end}).")
+          f"(first_body_page={first_body_page}).")
 
     cache = load_json_cache(cache_path)
 

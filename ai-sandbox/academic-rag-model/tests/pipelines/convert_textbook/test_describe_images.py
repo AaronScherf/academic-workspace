@@ -12,7 +12,7 @@ from pipelines.convert_textbook.describe_images import (
     filter_front_matter,
     find_image_references,
     link_rag_md,
-    load_front_matter_end,
+    load_first_body_page,
     nearest_preceding_heading,
     parse_description_response,
     process_book,
@@ -26,7 +26,7 @@ class TestFindImageReferences(unittest.TestCase):
         refs = find_image_references(text)
         self.assertEqual(len(refs), 1)
         self.assertEqual(refs[0].filename, "pg_124__page_0_Picture_0.jpeg")
-        self.assertEqual(refs[0].physical_page, 124)
+        self.assertEqual(refs[0].physical_page, 123)
 
     def test_finds_multiple_in_document_order(self):
         text = (
@@ -35,7 +35,7 @@ class TestFindImageReferences(unittest.TestCase):
             "![](pg_42__page_0_Diagram_3.jpeg)"
         )
         refs = find_image_references(text)
-        self.assertEqual([r.physical_page for r in refs], [5, 42])
+        self.assertEqual([r.physical_page for r in refs], [4, 41])
         self.assertLess(refs[0].start, refs[1].start)
 
     def test_ignores_non_image_markdown_links(self):
@@ -55,19 +55,19 @@ class TestFindImageReferences(unittest.TestCase):
 
 
 class TestFilterFrontMatter(unittest.TestCase):
-    def test_excludes_pages_at_or_before_front_matter_end(self):
+    def test_excludes_pages_before_the_first_body_page(self):
         text = (
             "![](pg_20__page_0_Picture_0.jpeg)\n\n"
             "![](pg_21__page_0_Picture_1.jpeg)"
         )
         refs = find_image_references(text)
-        kept = filter_front_matter(refs, front_matter_end=20)
-        self.assertEqual([r.physical_page for r in kept], [21])
+        kept = filter_front_matter(refs, first_body_page=20)
+        self.assertEqual([r.physical_page for r in kept], [20])
 
-    def test_no_front_matter_end_keeps_everything(self):
+    def test_no_first_body_page_keeps_everything(self):
         text = "![](pg_1__page_0_Picture_0.jpeg)"
         refs = find_image_references(text)
-        kept = filter_front_matter(refs, front_matter_end=None)
+        kept = filter_front_matter(refs, first_body_page=None)
         self.assertEqual(len(kept), 1)
 
 
@@ -173,30 +173,30 @@ class TestParseDescriptionResponse(unittest.TestCase):
 
 
 class TestLoadFrontMatterEnd(unittest.TestCase):
-    def test_reads_front_matter_end_from_first_boundary(self):
+    def test_reads_first_body_page_from_first_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "run_config.json")
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"boundaries": [[0, 20], [20, 55]], "folio_offset": 3, "folio_start_page": 20}, f)
-            self.assertEqual(load_front_matter_end(tmp), 20)
+            self.assertEqual(load_first_body_page(tmp), 20)
 
     def test_missing_file_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertIsNone(load_front_matter_end(tmp))
+            self.assertIsNone(load_first_body_page(tmp))
 
     def test_malformed_file_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "run_config.json")
             with open(path, "w", encoding="utf-8") as f:
                 f.write("{not valid")
-            self.assertIsNone(load_front_matter_end(tmp))
+            self.assertIsNone(load_first_body_page(tmp))
 
     def test_missing_boundaries_key_returns_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "run_config.json")
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"folio_offset": None}, f)
-            self.assertIsNone(load_front_matter_end(tmp))
+            self.assertIsNone(load_first_body_page(tmp))
 
 
 class TestBuildRagMarkdown(unittest.TestCase):
@@ -524,7 +524,7 @@ def test_recovered_figure_links_are_found_and_described():
 
     text = "![](pg_3_a.png)\n\n![Figure 2.1](fig_p57_2.1.png)\n\nFigure 2.1: caption."
     assert [(r.filename, r.physical_page) for r in find_image_references(text)] == [
-        ("pg_3_a.png", 3), ("fig_p57_2.1.png", 57)]
+        ("pg_3_a.png", 2), ("fig_p57_2.1.png", 56)]
     out = build_rag_markdown(text, {"fig_p57_2.1.png": {"skip": False, "description": "A box."}})
     assert "![Figure 2.1](fig_p57_2.1.png)\n\n> **Image description:** A box.\n<!-- /image description -->" in out
 

@@ -53,7 +53,7 @@ class TestStripFrontMatterByPage(unittest.TestCase):
             "<!-- page 14 -->\n\nTable of contents.\n\n"
             "<!-- page 15 -->\n\nReal chapter 1 content."
         )
-        result = _strip_front_matter_by_page(body, front_matter_end=14)
+        result = _strip_front_matter_by_page(body, first_body_page=15)
         self.assertNotIn("Title page", result)
         self.assertNotIn("Table of contents", result)
         self.assertIn("Real chapter 1 content", result)
@@ -61,7 +61,7 @@ class TestStripFrontMatterByPage(unittest.TestCase):
 
     def test_every_page_is_front_matter_keeps_everything(self):
         body = "<!-- page 1 -->\n\nOnly page."
-        self.assertEqual(_strip_front_matter_by_page(body, front_matter_end=99), body)
+        self.assertEqual(_strip_front_matter_by_page(body, first_body_page=99), body)
 
 
 class TestPageMarkers(unittest.TestCase):
@@ -394,17 +394,17 @@ class TestChunkFile(unittest.TestCase):
             "<!-- page 14 -->\n\n# Contents\n\nTOC front matter here, long enough to matter for real.\n\n"
             "<!-- page 15 -->\n\n# 1 Vector Spaces\n\nReal chapter content, well over the minimum length filter on its own, even once the page marker itself is stripped out of the counted text."
         )
-        chunks = chunk_file(text, doc_type="textbook", folder_category="textbooks-and-papers", front_matter_end=14)
+        chunks = chunk_file(text, doc_type="textbook", folder_category="textbooks-and-papers", first_body_page=15)
         all_text = " ".join(c["text"] for c in chunks)
         self.assertNotIn("Author bio", all_text)
         self.assertNotIn("TOC front matter", all_text)
         self.assertIn("Real chapter content", all_text)
 
-    def test_notes_files_are_unaffected_by_front_matter_end(self):
-        # front_matter_end is only ever passed for doc_type == "textbook" --
+    def test_notes_files_are_unaffected_by_first_body_page(self):
+        # first_body_page is only ever passed for doc_type == "textbook" --
         # confirms notes content is never accidentally truncated by it.
         text = "# Sheldon Axler\n\nThis is real notes content, not front matter here, long enough to keep.\n\n# Two\n\nMore content here, long enough to keep as well for sure."
-        chunks = chunk_file(text, doc_type="ta_notes", folder_category="ta_notes", front_matter_end=14)
+        chunks = chunk_file(text, doc_type="ta_notes", folder_category="ta_notes", first_body_page=15)
         all_text = " ".join(c["text"] for c in chunks)
         self.assertIn("real notes content", all_text)
 

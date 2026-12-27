@@ -196,16 +196,16 @@ def _find_parent(cards: list[dict], ref: str) -> dict:
     return matches[0]
 
 
-def _chunk_source(path: str, doc_type: str, category: str, front_matter_end) -> tuple[list[dict], str]:
+def _chunk_source(path: str, doc_type: str, category: str, first_body_page) -> tuple[list[dict], str]:
     with open(path, "r", encoding="utf-8", newline="") as f:
         text = f.read()
     body = _strip_page_markers(_strip_yaml_frontmatter(text.replace("\r\n", "\n")))
-    return chunk_file(text.replace("\r\n", "\n"), doc_type, category, front_matter_end), body
+    return chunk_file(text.replace("\r\n", "\n"), doc_type, category, first_body_page), body
 
 
 def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | None,
         all_courses: bool = False) -> dict:
-    from pipelines.convert_textbook.describe_images import load_front_matter_end
+    from pipelines.convert_textbook.describe_images import load_first_body_page
 
     found = None
     for course in list_courses(hub_root):
@@ -238,7 +238,7 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
     stored = [s for s in all_stored if s["file_id"] not in chapter_ids]
 
     category = _folder_category_from_path(parent["path"])
-    fme = load_front_matter_end(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
+    fme = load_first_body_page(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
     parent_passages, parent_body = _chunk_source(parent_abs, parent["doc_type"], category, fme)
     parent_unstripped, _ = _chunk_source(parent_abs, parent["doc_type"], category, None)
     rag_passages = None
@@ -257,7 +257,7 @@ def run(hub_root: str, parent_ref: str, chapters_dir: str, merged_source: str | 
     for name in chapter_files:
         path = os.path.join(chapters_dir, name)
         snapshot["files"][name] = compute_content_hash(path)
-        passages, _ = _chunk_source(path, parent["doc_type"], category, load_front_matter_end(chapters_dir))
+        passages, _ = _chunk_source(path, parent["doc_type"], category, load_first_body_page(chapters_dir))
         chapter_passages += [{"chapter": name, "text": p["text"], "page_range": p["page_range"]} for p in passages]
 
     rows = compare(chapter_passages, stored, parent_passages, parent_unstripped,
@@ -294,7 +294,7 @@ def run_parent(hub_root: str, parent_ref: str) -> dict:
     """Parent-side comparison for the cleanup pass: if the parent were chunked from its `.rag.md`,
     which passages reuse a stored vector and which are new (passages changed by inlined image
     descriptions)? No chapters involved; stored vectors from every course are searched."""
-    from pipelines.convert_textbook.describe_images import load_front_matter_end
+    from pipelines.convert_textbook.describe_images import load_first_body_page
 
     found = None
     for course in list_courses(hub_root):
@@ -318,7 +318,7 @@ def run_parent(hub_root: str, parent_ref: str) -> dict:
         raw_chunks += load_chunks(hub_root, name)
     stored = reduce_stored(raw_chunks, card_hashes)
     category = _folder_category_from_path(parent["path"])
-    fme = load_front_matter_end(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
+    fme = load_first_body_page(os.path.dirname(parent_abs)) if parent["doc_type"] == "textbook" else None
     parent_passages, parent_body = _chunk_source(parent_abs, parent["doc_type"], category, fme)
     parent_unstripped, _ = _chunk_source(parent_abs, parent["doc_type"], category, None)
     rag_passages, _ = _chunk_source(rag_abs, parent["doc_type"], category, fme)
