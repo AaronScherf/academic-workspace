@@ -51,6 +51,7 @@ from core.env.gemini_utils import (
     load_json_cache,
     save_json_cache,
 )
+from core.indexer.chunk_index import IMAGE_DESCRIPTION_END
 from core.indexer.index_card import set_rag_md_path, update_card_paths
 from pipelines.convert_textbook.bib_info import derive_folder_name, extract_bibliographic_info_from_filename, merge_bibliographic_info
 
@@ -150,6 +151,16 @@ def build_description_prompt(context_before: str, context_after: str, heading: s
     )
 
 
+# A model that writes LaTeX into JSON with a single backslash has "\bar", "\frac", "\theta" or
+# "\rho" decoded as a control character followed by the rest of the command.
+_LOST_ESCAPES = (
+    (re.compile("\x08(?=[a-zA-Z])"), r"\\b"),
+    (re.compile("\x0c(?=[a-zA-Z])"), r"\\f"),
+    (re.compile("\t(?=(?:ext|heta|au|imes|ilde)(?![a-zA-Z]))"), r"\\t"),
+    (re.compile("\r(?=(?:ho|ight)(?![a-zA-Z]))"), r"\\r"),
+)
+
+
 def parse_description_response(response_text: str) -> dict:
     default = {"skip": True, "description": ""}
     try:
@@ -162,6 +173,8 @@ def parse_description_response(response_text: str) -> dict:
     description = parsed.get("description")
     if not isinstance(skip, bool) or not isinstance(description, str):
         return default
+    for pattern, replacement in _LOST_ESCAPES:
+        description = pattern.sub(replacement, description)
     return {"skip": skip, "description": description}
 
 
@@ -203,7 +216,9 @@ def build_rag_markdown(text: str, results: dict) -> str:
         description = result.get("description", "")
         if not description:
             continue
-        insertion = f"\n\n> **Image description:** {description}"
+        lines = f"**Image description:** {description.strip()}".splitlines()
+        quoted = "\n".join(f"> {line}" if line.strip() else ">" for line in lines)
+        insertion = f"\n\n{quoted}\n{IMAGE_DESCRIPTION_END}"
         text = text[:ref.end] + insertion + text[ref.end:]
     return text
 

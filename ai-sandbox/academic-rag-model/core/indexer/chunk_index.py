@@ -463,7 +463,13 @@ def load_vector_memo(
 
 
 _DESCRIPTION_LINE_RE = re.compile(r"(?m)^> \*\*Image description:\*\*[^\n]*$")
-_DESCRIPTION_BLOCK_RE = re.compile(r"(?m)^> \*\*Image description:\*\*[^\n]*(?:\n(?!\n)[^\n]*)*")
+IMAGE_DESCRIPTION_END = "<!-- /image description -->"
+# A block runs to its end marker, never past the next block's label. Blocks written before the
+# marker existed end at the first blank line.
+_DESCRIPTION_BLOCK_RE = re.compile(
+    r"(?m)^> \*\*Image description:\*\*"
+    rf"(?:(?:(?!\n> \*\*Image description:\*\*)[\s\S])*?{re.escape(IMAGE_DESCRIPTION_END)}"
+    r"|[^\n]*(?:\n(?!\n)[^\n]*)*)")
 
 
 def description_free_key(text: str, pattern: re.Pattern = _DESCRIPTION_BLOCK_RE) -> str:
