@@ -1309,7 +1309,10 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
         # -- the ambiguity that made textbook backfill unreliable before
         # this field existed (processed_outputs/<FolderName>/ folder names
         # don't correspond to their source PDF's filename).
-        rel_pdf_path = os.path.relpath(input_pdf, academic_hub_root).replace(os.sep, "/")
+        # A gs:// input is a temporary download, so it has no source path
+        # worth recording.
+        rel_pdf_path = None if is_gcs_input else (
+            os.path.relpath(input_pdf, academic_hub_root).replace(os.sep, "/"))
 
         master_metadata.update({
             "total_pages_processed": total_pages,
@@ -1317,16 +1320,9 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
             "source_pdf_document_info": source_info,
             "markdown_parsed_info": markdown_info,
             "source_pdf_path": rel_pdf_path,
-            # The actual source filename, unconditionally -- distinct from
-            # source_pdf_path above, which for a gs:// input is the *local
-            # temp download's* path (needed as-is for derive_course()/
-            # rel_md_path below, which expect a multi-segment path shape),
-            # not the real source filename. Confirmed live: describe_images.py's
-            # naming-reconciliation pass trusted source_pdf_path as if it
-            # were the real filename and extracted "temp" (from
-            # "temp_gcs_input_...") as a book's "author" as a direct result.
-            # This field exists specifically so filename-based heuristics
-            # have something trustworthy to read regardless of input source.
+            # The actual source filename, unconditionally. For a gs:// input it
+            # is the only record of the source: source_pdf_path is null there,
+            # and readers find the local PDF by this name.
             "source_pdf_filename": os.path.basename(raw_input),
             "source_pdf_file_id": file_id,
             # Which converter produced this book. marker-pdf is installed
@@ -1341,6 +1337,8 @@ def process_one_pdf(converter, raw_input: str, raw_output: str, workspace: str, 
         try:
             if page_range is not None:
                 raise _SkipIndexUpdate("partial-book output is not indexed")
+            if is_gcs_input:
+                raise _SkipIndexUpdate("a gs:// input has no local source path; rebuild indexes the book")
             load_dotenv_override()
             index_client = get_gemini_client()
             if index_client is None:

@@ -1017,16 +1017,16 @@ def rebuild(academic_hub_root: str, client, course: str | None = None,
             continue
 
         source_pdf_path = metadata.get("source_pdf_path")
-        if not source_pdf_path:
+        if not source_pdf_path and not metadata.get("source_pdf_filename"):
             print(f"WARNING: {folder_name} has no source_pdf_path in its metadata.json yet "
                   f"(converted before this field existed) -- skipping. Re-run convert_textbook.py "
                   f"on its PDF, or add source_pdf_path by hand, then rerun rebuild.")
             stats["skipped_no_source_pdf"] += 1
             continue
 
-        pdf_path = os.path.join(academic_hub_root, source_pdf_path)
+        pdf_path = os.path.join(academic_hub_root, source_pdf_path) if source_pdf_path else ""
         if not os.path.exists(pdf_path):
-            # source_pdf_path can be wrong for a book converted from a gs://
+            # source_pdf_path is null (or, on older books, wrong) for a book converted from a gs://
             # input on the VM: convert_textbook.py records the VM's own
             # local temp-download path there, which is meaningless once
             # back on this machine (see that script's own comment next to
