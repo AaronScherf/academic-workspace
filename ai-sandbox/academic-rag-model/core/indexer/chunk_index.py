@@ -28,7 +28,7 @@ from google.genai import types
 from core.env.gemini_utils import call_with_retries
 from core.indexer.index_card import (
     EMBEDDING_DIMENSIONALITY, EMBEDDING_MODEL, EMBEDDING_MODEL_ID,
-    compute_content_hash, content_hash_matches, list_courses, load_shard,
+    compute_content_hash, content_hash_matches, list_courses, load_shard, replace_index_file,
 )
 
 
@@ -57,7 +57,7 @@ def save_chunks(academic_hub_root: str, course: str, chunks: list[dict]) -> None
             json.dump(chunks, f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temporary, path)
+        replace_index_file(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

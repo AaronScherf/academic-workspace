@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -232,6 +233,21 @@ def load_shard(academic_hub_root: str, course: str) -> list[dict]:
         return json.load(f)
 
 
+# Waits between tries, about 3 seconds in all.
+_REPLACE_DELAYS = (0.1, 0.2, 0.4, 0.8, 1.6)
+
+
+def replace_index_file(temporary: str, path: str) -> None:
+    """os.replace, retried: on Windows a scanner or reader holding the target denies it briefly."""
+    for delay in _REPLACE_DELAYS:
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.replace(temporary, path)
+
+
 def save_shard(academic_hub_root: str, course: str, cards: list[dict]) -> None:
     path = shard_path(academic_hub_root, course)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -241,7 +257,7 @@ def save_shard(academic_hub_root: str, course: str, cards: list[dict]) -> None:
             json.dump(cards, f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temporary, path)
+        replace_index_file(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -265,7 +281,7 @@ def save_courses(academic_hub_root: str, courses: dict[str, dict]) -> None:
             json.dump(list(courses.values()), f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temporary, path)
+        replace_index_file(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
