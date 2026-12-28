@@ -810,6 +810,23 @@ class TestRebuild(unittest.TestCase):
             cards = load_shard(tmp, "econometrics")
             self.assertTrue(cards[0]["source_pdf_path"].endswith("Hansen Econometrics.pdf"))
 
+    def test_finds_the_pdf_by_filename_when_source_pdf_path_is_null(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = _make_textbook(tmp, "econometrics", "Hansen Econometrics", "Hansen_ECONOMETRICS_2022")
+            metadata_path = os.path.join(
+                os.path.dirname(pdf_path), "processed_outputs",
+                "Hansen_ECONOMETRICS_2022", "Hansen_ECONOMETRICS_2022_metadata.json",
+            )
+            with open(metadata_path, "w", encoding="utf-8") as f:
+                json.dump({"total_pages_processed": 42, "source_pdf_path": None,
+                           "source_pdf_filename": "Hansen Econometrics.pdf"}, f)
+
+            stats = rebuild(tmp, client=_fake_client())
+
+            self.assertEqual(stats["generated"], 1)
+            cards = load_shard(tmp, "econometrics")
+            self.assertTrue(cards[0]["source_pdf_path"].endswith("Hansen Econometrics.pdf"))
+
     def test_still_skips_when_source_pdf_filename_fallback_also_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             pdf_path = _make_textbook(tmp, "math-camp", "Book of Proof", "Hammack_Book_of_Proof_2025")

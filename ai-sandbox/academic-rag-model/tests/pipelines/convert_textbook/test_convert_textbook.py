@@ -715,6 +715,35 @@ class TestProcessOnePdfEmitsRamSizingMarkers(unittest.TestCase):
             self.assertIn("RAM_SIZING_END book=some_book ts=", output)
             self.assertIn("status=success", output)
 
+    def test_gcs_input_records_no_temp_path_and_skips_the_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, output_dir, reader, args = self._setup(tmp)
+
+            def fake_download(uri, local_path):
+                with open(local_path, "wb") as f:
+                    f.write(b"downloaded bytes")
+
+            with patch.object(ct, "find_card_by_file_id", return_value=None), \
+                 patch.object(ct, "download_from_gcs", side_effect=fake_download), \
+                 patch.object(ct, "PdfReader", return_value=reader), \
+                 patch.object(ct, "_load_or_compute_boundaries", return_value=([(0, 4)], None, 4)), \
+                 patch.object(ct, "process_page_range", return_value=(_FOUR_PAGES, {}, False, 0.0)), \
+                 patch.object(ct, "get_gemini_client", return_value=MagicMock()), \
+                 patch.object(ct, "load_dotenv_override"), \
+                 patch.object(ct, "reconcile_and_write") as write_card, \
+                 redirect_stdout(io.StringIO()):
+                ct.process_one_pdf(
+                    converter=MagicMock(), raw_input="gs://bucket/in/some_book.pdf", raw_output=output_dir,
+                    workspace=tmp, args=args,
+                )
+            found = [os.path.join(d, n) for d, _, names in os.walk(output_dir)
+                     for n in names if n.endswith("metadata.json")]
+            with open(found[0], encoding="utf-8") as f:
+                metadata = json.load(f)
+            self.assertIsNone(metadata["source_pdf_path"])
+            self.assertEqual(metadata["source_pdf_filename"], "some_book.pdf")
+            write_card.assert_not_called()
+
     def test_emits_end_marker_with_status_failed_on_an_unhandled_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             input_pdf, output_dir, reader, args = self._setup(tmp)
