@@ -1060,6 +1060,14 @@ def rebuild(academic_hub_root: str, client, course: str | None = None,
         rel_md_path = os.path.relpath(md_path, academic_hub_root).replace(os.sep, "/")
         page_count = metadata.get("total_pages_processed")
 
+        # A card attached to a copy in the book's own folder (the reading copy, or a cleaned one) was
+        # put there on purpose. Read it first: regenerating the card would drop it.
+        previous = find_card_by_file_id(academic_hub_root, file_id)
+        attached = previous[1].get("rag_md_path") if previous else None
+        if not (attached and Path(academic_hub_root, attached).parent == Path(book_dir)
+                and Path(academic_hub_root, attached).is_file()):
+            attached = None
+
         _reconcile_one(academic_hub_root, course_name, category_folder_name, file_id, rel_md_path,
                        source_pdf_path, content_sample, page_count, client, force, stats,
                        source_mtime=os.path.getmtime(md_path),
@@ -1068,7 +1076,11 @@ def rebuild(academic_hub_root: str, client, course: str | None = None,
         # A recorded resources-side copy can be canonical after a split.
         # Older metadata may still refer to resources after the copy moved to notes.
         recorded_rag_path = metadata.get("rag_md_path")
-        if isinstance(recorded_rag_path, str) and recorded_rag_path:
+        if attached:
+            found = find_card_by_file_id(academic_hub_root, file_id)
+            if found is not None and found[1].get("rag_md_path") != attached:
+                set_rag_md_path(academic_hub_root, file_id, attached)
+        elif isinstance(recorded_rag_path, str) and recorded_rag_path:
             hub_path = Path(academic_hub_root)
             resources_copy = Path(book_dir) / f"{folder_name}.rag.md"
             reading_copy = Path(textbook_rag_md_path(book_dir))

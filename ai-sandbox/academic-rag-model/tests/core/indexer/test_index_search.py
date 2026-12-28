@@ -7,10 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from core.indexer.chunk_index import save_chunks
+from core.indexer.chunk_index import chunk, save_chunks
 from core.indexer.index_card import (
     compute_file_id, compute_id_from_parts, find_card_by_file_id, load_courses, load_shard, load_tags, save_shard, save_tags,
-    recompute_course_entry,
+    recompute_course_entry, set_rag_md_path,
 )
 from core.indexer.index_search import (
     _DEFAULT_ROOT, _is_stale, _single_root, build_arg_parser, rebuild, search, search_passages,
@@ -653,6 +653,38 @@ class TestRebuild(unittest.TestCase):
                     self.assertEqual(load_shard(tmp, "math-camp")[0]["rag_md_path"], expected)
                 client.models.generate_content.assert_not_called()
                 client.models.embed_content.assert_not_called()
+
+    def test_rebuild_keeps_a_textbook_card_on_its_cleaned_copy(self):
+        # A card pointed at a cleaned copy beside the conversion (repeated scan pages removed) must
+        # stay there: the metadata still names the uncleaned reading copy under academic_notes.
+        for force in (False, True):
+            with self.subTest(force=force), tempfile.TemporaryDirectory() as tmp:
+                name = "Hamilton_Time_Series_1994"
+                book_dir = Path(_make_textbook(tmp, "math_methods", "Hamilton", name)).parent / "processed_outputs" / name
+                rebuild(tmp, client=_fake_client())
+                relative = book_dir.relative_to(Path(tmp) / "academic_resources")
+                original = Path("academic_notes") / relative / f"{name}.rag.md"
+                (Path(tmp) / original).parent.mkdir(parents=True)
+                (Path(tmp) / original).write_text("# Book\n\nrepeated page\n\nrepeated page", encoding="utf-8")
+                metadata_path = book_dir / f"{name}_metadata.json"
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                metadata["rag_md_path"] = original.as_posix()
+                metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+                cleaned = book_dir / f"{name}.cleaned.rag.md"
+                cleaned.write_text("# Book\n\nrepeated page", encoding="utf-8")
+                cleaned = cleaned.relative_to(tmp).as_posix()
+                [card] = load_shard(tmp, "math_methods")
+                set_rag_md_path(tmp, card["file_id"], cleaned)
+                chunk(tmp, _fake_client(), course="math_methods")
+
+                rebuild(tmp, client=_fake_client(), course="math_methods", force=force)
+
+                [card] = load_shard(tmp, "math_methods")
+                self.assertEqual(card["rag_md_path"], cleaned)
+                stats = chunk(tmp, _fake_client(), course="math_methods", dry_run=True)
+                self.assertEqual(stats["passages_to_embed"], 0)
+                if not force:
+                    self.assertEqual(stats["chunked"], 0)
 
     def test_rebuild_recognizes_a_clone_directory_and_never_rehashes_it(self):
         # Regression for the original corruption bug (pipeline-autonomy-
