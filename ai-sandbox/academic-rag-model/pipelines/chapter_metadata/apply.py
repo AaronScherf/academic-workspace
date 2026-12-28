@@ -201,12 +201,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.apply:
         if args.max_embeddings is None:
             raise SystemExit("--apply needs --max-embeddings N")
-        from core.env.gemini_utils import get_gemini_client
+        from core.env.gemini_utils import get_gemini_client, load_dotenv_override
+        load_dotenv_override()
         # The plan is made inside the lock so it cannot go stale before the writes.
         with corpus_write_lock([args.hub_root], "chapter metadata prefill"):
             plan = plan_prefilled(args.hub_root, parent, accepted, course=course)
             summary = summarize(plan)
             client = get_gemini_client("PAID_GEMINI_KEY") if summary["paid_embeddings"] else None
+            if summary["paid_embeddings"] and client is None:
+                raise SystemExit("no Gemini client (PAID_GEMINI_KEY): nothing was written")
             results = apply_prefilled(args.hub_root, plan, client, args.max_embeddings)
     else:
         plan = plan_prefilled(args.hub_root, parent, accepted, course=course)

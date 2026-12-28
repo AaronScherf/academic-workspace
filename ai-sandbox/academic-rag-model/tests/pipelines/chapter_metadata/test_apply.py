@@ -167,3 +167,23 @@ def test_move_and_metadata_updates_are_deferred(tmp_path):
 def test_unknown_parent_doc_type_is_refused(tmp_path):
     with pytest.raises(ValueError):
         plan_prefilled(str(tmp_path), {**PARENT, "doc_type": "blog"}, [record()], rows=[row()])
+
+
+def test_apply_stops_before_any_write_when_there_is_no_client(tmp_path, monkeypatch):
+    import json
+    import core.env.gemini_utils as gu
+    from pipelines.chapter_metadata import apply as mod
+    events = []
+    class Lock:
+        def __enter__(self): pass
+        def __exit__(self, *a): pass
+    monkeypatch.setattr(mod, "corpus_write_lock", lambda *a, **k: Lock())
+    monkeypatch.setattr(mod, "find_parent", lambda r, p: ("c", PARENT))
+    monkeypatch.setattr(mod, "plan_prefilled", lambda *a, **k: [{"decision": "create", "paid_embeddings": 1, "chapter_file": "x"}])
+    monkeypatch.setattr(mod, "apply_prefilled", lambda *a, **k: events.append("apply") or [])
+    monkeypatch.setattr(gu, "load_dotenv_override", lambda: events.append("env"))
+    monkeypatch.setattr(gu, "get_gemini_client", lambda key="": None)
+    f = tmp_path / "a.json"; f.write_text(json.dumps({"accepted": []}))
+    with pytest.raises(SystemExit):
+        mod.main(["--hub-root", str(tmp_path), "--parent", "x", "--accepted", str(f), "--apply", "--max-embeddings", "1"])
+    assert events == ["env"]
