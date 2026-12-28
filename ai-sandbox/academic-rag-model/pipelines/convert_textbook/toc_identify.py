@@ -353,6 +353,7 @@ class VerifiedEntry:
     title: str
     declared_page: int
     tag: int
+    anchor: str | None = None  # a whole line on that page to cut at, not the page top
 
 
 @dataclass(frozen=True)
@@ -370,6 +371,7 @@ def generate_verified_template(book: str) -> str:
         "# Set page-base to viewer (one-based) or index (zero-based).\n"
         "# Pin the exact merged source SHA-256 shown by --report.\n"
         "# Add one Title | Page line per entry, in book order.\n"
+        "# If it opens partway down a page: Title | Page | the whole heading line.\n"
     )
 
 
@@ -389,10 +391,10 @@ def parse_verified_list(text: str) -> VerifiedList:
                     raise ValueError(f"line {number}: duplicate {key}:")
                 headers[key] = value.strip()
             continue
-        match = re.fullmatch(r"([^|]+)\|\s*([0-9]+)", line)
+        match = re.fullmatch(r"([^|]+)\|\s*([0-9]+)(?:\s*\|\s*(.+))?", line)
         if not match or not match[1].strip():
             raise ValueError(f"line {number}: expected Title | Page")
-        rows.append((number, match[1].strip(), int(match[2])))
+        rows.append((number, match[1].strip(), int(match[2]), match[3]))
     missing = [key for key in required if not headers.get(key)]
     if missing:
         raise ValueError("missing or empty headers: " + ", ".join(key + ":" for key in missing))
@@ -406,21 +408,39 @@ def parse_verified_list(text: str) -> VerifiedList:
         raise ValueError("verified list has no entries")
     entries = []
     previous = -1
-    for number, title, page in rows:
+    for number, title, page, anchor in rows:
         tag = page - (base == "viewer")
         if tag < 0:
             raise ValueError(f"line {number}: viewer pages start at 1")
         if tag <= previous:
             raise ValueError(f"line {number}: pages must be strictly increasing")
-        entries.append(VerifiedEntry(title, page, tag))
+        entries.append(VerifiedEntry(title, page, tag, anchor))
         previous = tag
     return VerifiedList(headers["verified"], base, digest, tuple(entries))
+
+
+def _heading_offset(text: str, tag_offset: int, entry: VerifiedEntry) -> tuple[int, str | None]:
+    """Offset of the one line on the page equal to entry.anchor (tag_offset when nothing precedes it)."""
+    body = text.find("\n", tag_offset) + 1
+    later = [offset for offset, _ in _page_positions(text) if offset > tag_offset]
+    position, found, preceded = body, [], False
+    for line in text[body:min(later, default=len(text))].splitlines(keepends=True):
+        if line.strip() == entry.anchor:
+            found.append(position if preceded else tag_offset)
+        preceded = preceded or bool(line.strip())
+        position += len(line)
+    if len(found) != 1:
+        return tag_offset, f"occurs {len(found)} times" if found else "not found"
+    return found[0], None
 
 
 def identify_chapters_from_verified_list(
     text: str, boundaries: VerifiedList,
 ) -> list[int]:
-    """Return exact tag-line offsets, or report every ambiguous/missing anchor."""
+    """Return each entry's cut offset, or report every ambiguous/missing anchor.
+
+    The offset is the page tag line, or the entry's heading line when it names one and
+    other text comes before it on that page."""
     positions: dict[int, list[int]] = {}
     for offset, tag in _page_positions(text):
         positions.setdefault(tag, []).append(offset)
@@ -429,7 +449,13 @@ def identify_chapters_from_verified_list(
     for entry in boundaries.entries:
         matches = positions.get(entry.tag, [])
         if len(matches) == 1:
-            offsets.append(matches[0])
+            if entry.anchor is None:
+                offsets.append(matches[0])
+                continue
+            offset, problem = _heading_offset(text, matches[0], entry)
+            if problem:
+                errors.append(f"{entry.title}: heading line {entry.anchor!r} {problem} on tag {entry.tag}")
+            offsets.append(offset)
             continue
         lower = bisect_left(tags, entry.tag)
         upper = bisect_right(tags, entry.tag)

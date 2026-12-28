@@ -353,3 +353,62 @@ def test_pointer_recovery_after_swap(transaction, tmp_path, monkeypatch, damage)
     expected = (2, "BLOCKED-DERIVATIVE-UNVERIFIED") if damage else (0, "POINTER-REBUILT")
     assert (outcome.code, outcome.case) == expected
     assert (resources / "split_source.json").exists() is not damage
+
+
+def spread(ending=b"\n"):
+    """Two-printed-page scans: chapter two opens partway down the image tagged 1."""
+    return ending.join((
+        b"<!-- page 0 -->", b"## 1", b"One body", b"",
+        b"<!-- page 1 -->", b"End of one ![](a.png)", b"## 2 Draw a diagram", b"## 2", b"Two body", b"",
+        b"<!-- page 2 -->", b"More of two", b""))
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+def test_heading_line_cut_splits_inside_a_page(ending):
+    data = spread(ending)
+    result, files = plan(data, [("1 One", 0), ("2 Two", "1 | ## 2")])
+    one, two = files.values()
+    assert one.endswith(ending.join((b"End of one ![](a.png)", b"## 2 Draw a diagram", b"")))
+    assert two.startswith(ending.join((b"<!-- page 1 -->", b"", b"## 2", b"Two body")))
+    assert [(c["first_tag"], c["last_tag"]) for c in result["cuts"]] == [(0, 1), (1, 2)]
+    assert sp.checks_pass(result), result["checks"]
+
+
+def test_heading_line_cut_checks_the_repeated_marker_and_the_bytes():
+    data = spread()
+    result, files = plan(data, [("1 One", 0), ("2 Two", "1 | ## 2")])
+    one, two = files
+
+    def validate(changes):
+        return sp.validate_split(data, {**files, **changes}, result["cuts"], [])
+
+    assert not validate({two: files[two].replace(b"page 1", b"page 9")})["byte_coverage"]["ok"]
+    assert not validate({two: files[two].replace(b"<!-- page 1 -->\n\n", b"")})["byte_coverage"]["ok"]
+    assert not validate({one: files[one].replace(b"End of one", b"")})["byte_coverage"]["ok"]
+
+
+def test_heading_line_directly_under_the_marker_repeats_nothing():
+    data = paged(range(3)).replace(b"Fixture 1 ", b"## 2\nFixture 1 ")
+    result, files = plan(data, [("1 One", 0), ("2 Two", "1 | ## 2")])
+    assert b"".join(files.values()) == data
+    assert [c["last_tag"] for c in result["cuts"]] == [0, 2]
+    assert sp.checks_pass(result), result["checks"]
+
+
+def test_appendix_may_open_partway_down_a_page():
+    result, _ = plan(spread(), [("1 One", 0), ("Appendix A Sets", "1 | ## 2")])
+    assert sp.checks_pass(result), result["checks"]
+
+
+@pytest.mark.parametrize("anchor, why", [("## 3", "not found"), ("## ", "not found"), ("Body", "occurs 2 times")])
+def test_heading_line_must_match_one_whole_line_on_its_page(anchor, why):
+    data = spread().replace(b"One body", b"## 3").replace(b"Two body", b"Body\nBody")
+    with pytest.raises(ValueError, match=why):
+        plan(data, [("2 Two", f"1 | {anchor}")])
+
+
+def test_boundary_line_heading_is_optional_but_not_empty():
+    rows = attested(b"x", [("One", 0), ("Two", "1 | ## a | b")]).entries
+    assert [e.anchor for e in rows] == [None, "## a | b"]
+    with pytest.raises(ValueError, match="Title | Page"):
+        attested(b"x", [("One", "0 |  ")])

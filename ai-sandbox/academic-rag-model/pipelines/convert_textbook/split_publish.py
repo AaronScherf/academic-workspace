@@ -111,10 +111,16 @@ def plan_split(
         front = data[:offsets[0]]
         files["00_front_matter.rag.md"] = front
         result["front_matter"] = {"bytes": len(front), "tags": _tags(front)}
+    tag_starts = {}
+    for found in _PAGE.finditer(data):
+        tag_starts.setdefault(int(found[1]), data.rfind(b"\n", 0, found.start()) + 1)
     for seq, (entry, name, start, end) in enumerate(
         zip(boundaries.entries, names, offsets, offsets[1:] + [len(data)]), 1,
     ):
-        chunk = data[start:end]
+        # A cut at a heading line leaves the page tag in the previous file; repeat it on top.
+        inside_page = entry.anchor is not None and start != tag_starts[entry.tag]
+        prefix = _repeated_tag(data, tag_starts[entry.tag]) if inside_page else b""
+        chunk = prefix + data[start:end]
         tags = _tags(chunk)
         files[name] = chunk
         next_page = _PAGE.search(chunk, _PAGE.search(chunk).end())
@@ -124,6 +130,7 @@ def plan_split(
             "declared_page": entry.declared_page, "page_base": boundaries.page_base,
             "tag": entry.tag, "offset": start, "line": data.count(b"\n", 0, start) + 1,
             "bytes": len(chunk), "first_tag": tags[0], "last_tag": tags[-1],
+            "repeated_tag_from": tag_starts[entry.tag] if inside_page else None,
             "title_in_first_page": entry.title.casefold() in first_page.decode("utf-8").casefold(),
         })
     result["checks"] = validate_split(data, files, result["cuts"], previous_names)
@@ -134,6 +141,11 @@ def plan_split(
     return files
 
 
+def _repeated_tag(data: bytes, tag_start: int) -> bytes:
+    line = data[tag_start:data.index(b"\n", tag_start) + 1]
+    return line + (b"\r\n" if line.endswith(b"\r\n") else b"\n")
+
+
 def validate_split(
     source_bytes: bytes, files: dict[str, bytes], cuts: list[dict], previous_names: list[str],
 ) -> dict:
@@ -142,7 +154,11 @@ def validate_split(
     expected = [c["filename"] for c in cuts]
     if cuts and cuts[0]["offset"]:
         expected.insert(0, "00_front_matter.rag.md")
-    combined = b"".join(files[n] for n in names)
+    repeated = {c["filename"]: _repeated_tag(source_bytes, c["repeated_tag_from"])
+                for c in cuts if c.get("repeated_tag_from") is not None}
+    # Each repeated tag must be exactly the source's; it is removed before comparing with the source.
+    repeats_ok = all(files.get(n, b"").startswith(prefix) for n, prefix in repeated.items())
+    combined = b"".join(files[n].removeprefix(repeated.get(n, b"")) for n in names)
     tags = _tags(source_bytes)
     actual_names = verified_names([c["title"] for c in cuts])
     cut_names = [c["filename"] for c in cuts]
@@ -152,12 +168,16 @@ def validate_split(
         page = _PAGE.search(chunk.partition(b"\n")[0])
         chunk_tags = _tags(chunk)
         starts.append(bool(page and int(page[1]) == cut["tag"] and
-                           (not next_cut or all(t < next_cut["tag"] for t in chunk_tags))))
+                           (not next_cut or all(
+                               t < next_cut["tag"] or
+                               (t == next_cut["tag"] and next_cut.get("repeated_tag_from") is not None)
+                               for t in chunk_tags))))
     appendix_indices = [i for i, c in enumerate(cuts)
                         if re.match(r"^(appendix\b|references\b)", c["title"], re.I)]
     heading_misses = [c["filename"] for c in cuts if not c["title_in_first_page"]]
     return {
-        "byte_coverage": {"ok": combined == source_bytes, "detail": "concatenated bytes"},
+        "byte_coverage": {"ok": repeats_ok and combined == source_bytes,
+                          "detail": "concatenated bytes, repeated page tags removed"},
         "page_coverage": {"ok": _tags(combined) == tags and len(tags) == len(set(tags)),
                           "detail": "present tags in source order exactly once"},
         "chapter_starts": {"ok": all(starts), "detail": "exact opening tag and end before next cut"},

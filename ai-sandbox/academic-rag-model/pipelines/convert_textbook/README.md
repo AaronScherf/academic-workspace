@@ -749,6 +749,12 @@ Declare each cut as `Title | Page` in book order. Every anchor must occur on
 exactly one source tag line. Missing tags between valid cuts appear as
 `non_boundary_gaps` warnings.
 
+When a chapter opens partway down a page (two printed pages per scan image), add
+the opening heading as a third field: `Title | Page | ## 2`. It must equal one
+whole line on that page. The cut is made at that line, the previous file keeps
+the text above it, and the new file repeats the page tag on top so its page
+numbers stay right.
+
 Verified numbered-chapter filenames use the printed number in a two-digit
 `NN_` prefix and a slug from the title after the number. A non-chapter entry
 uses the preceding chapter number (00 before the first chapter) with the next
