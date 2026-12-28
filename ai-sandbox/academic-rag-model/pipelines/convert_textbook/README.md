@@ -804,6 +804,23 @@ paths against existing cards. Exit 2 indicates stale cards, and exit 3 reports
 unavailable evidence. `CONTENT-CHANGED` identifies cards requiring a content
 refresh. Index changes require a separate decision.
 
+## Pre-publication checks
+
+For PDFs with a text layer, compare it against the converted pages before
+attesting cuts or requesting chapter metadata. Review flagged omissions and
+word order, and sample pages against the scan. Image-only scans need visual
+checks, particularly for equations and dense tables. The first body page can
+be pinned with a checked, zero-based `first_body_page` in `run_config.json`.
+It keeps the opening body page eligible for passage indexing and excludes
+front-matter images by their physical page.
+
+A two-page spread can have two printed folios under one PDF page marker. Use
+a verified heading anchor if a chapter begins within that image. When a
+source has repeated scan pages, verify the cleaned copy and pin cuts to that
+copy's hash. Keep PDF page indices, viewer page numbers and printed folios
+distinct in reports. Re-run the split checks after text repairs, even when
+the cuts are unchanged. Validate the resulting [chapter metadata](../chapter_metadata/)
+before previewing card changes.
 ## Damaged PDFs (2026-12-27)
 
 Two books failed the 2026-12-26 queue run for PDF reasons, not Marker reasons:

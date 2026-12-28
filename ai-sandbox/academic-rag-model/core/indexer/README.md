@@ -94,6 +94,28 @@ Markdown frontmatter. Dry runs remain read-only. Other index writers have not
 adopted this lock yet, so this does not enable corpus-health apply actions or
 guarantee exclusion against those writers.
 
+## Textbook chapter indexing
+
+Use [validated chapter metadata](../../pipelines/chapter_metadata/) to preview
+prefilled card writes for one parent book. Accepted summaries skip the card
+generation call. A write still needs an embedding allowance and replans under
+the corpus write lock. Chunking is a separate operation, with its own dry-run
+count. Bulk textbook changes can make a course-wide chunk plan take several
+minutes.
+
+`python -m tools.chapter_reuse_report --hub-root HUB --parent BOOK --out REPORT.json`
+compares candidate passages from the parent's reading copy with vectors
+already stored for the course. Add `--chapters DIR` to evaluate published
+chapters, `--merged-source FILE` to compare against the pinned merged input,
+or `--all-courses` to widen the reuse pool. The report makes no model calls
+and writes only its JSON output.
+
+A linked book and its chapters share a family in passage search. After
+deduplication one family can supply at most `ceil(top_k / 2)` passages.
+Passage page ranges are zero-based PDF positions and include the starting
+page. Use scoped plans for maintenance on an existing corpus. A plain
+`rebuild` can regenerate unrelated cards, even with the fix that preserves
+an attached, book-local reading copy.
 ## Part-layout discovery and safe rebuilds
 
 For `academic_{notes,resources}/<course>/part_N/<category>/...`, discovery
