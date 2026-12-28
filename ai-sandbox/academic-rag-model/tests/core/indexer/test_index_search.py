@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from core.indexer.chunk_index import chunk, save_chunks
+from core.indexer.chunk_index import chunk, load_chunks, save_chunks
 from core.indexer.index_card import (
     compute_file_id, compute_id_from_parts, find_card_by_file_id, load_courses, load_shard, load_tags, save_shard, save_tags,
     recompute_course_entry, set_rag_md_path,
@@ -664,14 +664,15 @@ class TestRebuild(unittest.TestCase):
                 rebuild(tmp, client=_fake_client())
                 relative = book_dir.relative_to(Path(tmp) / "academic_resources")
                 original = Path("academic_notes") / relative / f"{name}.rag.md"
+                page = "A stationary process has a constant mean and autocovariances. " * 20
                 (Path(tmp) / original).parent.mkdir(parents=True)
-                (Path(tmp) / original).write_text("# Book\n\nrepeated page\n\nrepeated page", encoding="utf-8")
+                (Path(tmp) / original).write_text("<!-- page 0 -->\n# Book\n\n" + page + "\n<!-- page 1 -->\n" + page, encoding="utf-8")
                 metadata_path = book_dir / f"{name}_metadata.json"
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
                 metadata["rag_md_path"] = original.as_posix()
                 metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
                 cleaned = book_dir / f"{name}.cleaned.rag.md"
-                cleaned.write_text("# Book\n\nrepeated page", encoding="utf-8")
+                cleaned.write_text("<!-- page 0 -->\n# Book\n\n" + page + "\n<!-- page 1 -->\n", encoding="utf-8")
                 cleaned = cleaned.relative_to(tmp).as_posix()
                 [card] = load_shard(tmp, "math_methods")
                 set_rag_md_path(tmp, card["file_id"], cleaned)
@@ -681,6 +682,7 @@ class TestRebuild(unittest.TestCase):
 
                 [card] = load_shard(tmp, "math_methods")
                 self.assertEqual(card["rag_md_path"], cleaned)
+                self.assertTrue(load_chunks(tmp, "math_methods"))
                 stats = chunk(tmp, _fake_client(), course="math_methods", dry_run=True)
                 self.assertEqual(stats["passages_to_embed"], 0)
                 if not force:
