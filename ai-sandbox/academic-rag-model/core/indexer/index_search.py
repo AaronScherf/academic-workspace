@@ -220,7 +220,8 @@ def search_passages(
 
     A split book and its chapter files count as one of the file_top_k files,
     and a book passage that a chapter also carries is returned once, from
-    the chapter."""
+    the chapter. No family (a book plus its chapters, or one file) supplies more
+    than ceil(top_k / 2) of the returned passages unless too few others match."""
     ranked = search(roots, query, client, course=course, top_k=None, doc_type=doc_type,
                     include_subsets=include_subsets, publication_kind=publication_kind)
     if not ranked:
@@ -260,10 +261,31 @@ def search_passages(
             )))
 
     in_chapters = {(family, description_free_key(r.text)) for family, is_chapter, r in scored if is_chapter}
-    results = [r for family, is_chapter, r in scored
-               if is_chapter or (family, description_free_key(r.text)) not in in_chapters]
-    results.sort(key=lambda r: r.score, reverse=True)
-    return results[:top_k]
+    kept = [(family, r) for family, is_chapter, r in scored
+            if is_chapter or (family, description_free_key(r.text)) not in in_chapters]
+    kept.sort(key=lambda item: item[1].score, reverse=True)
+    return _cap_per_family(kept, top_k)
+
+
+def _cap_per_family(kept: list[tuple[tuple[str, str], PassageResult]], top_k: int) -> list[PassageResult]:
+    """Final top_k with at most ceil(top_k / 2) passages from one family (a book plus its chapters),
+    taken in score order. If that leaves fewer than top_k, the skipped passages fill the rest by score.
+    The result is sorted by score. `kept` must already be sorted by score, best first."""
+    cap = -(-top_k // 2)
+    taken: list[PassageResult] = []
+    skipped: list[PassageResult] = []
+    per_family: dict[tuple[str, str], int] = {}
+    for family, result in kept:
+        if len(taken) >= top_k:
+            break
+        if per_family.get(family, 0) < cap:
+            per_family[family] = per_family.get(family, 0) + 1
+            taken.append(result)
+        else:
+            skipped.append(result)
+    taken.extend(skipped[:top_k - len(taken)])
+    taken.sort(key=lambda r: r.score, reverse=True)
+    return taken
 
 
 def _notes_pdf_paths(academic_hub_root: str, course_filter: str | None):
