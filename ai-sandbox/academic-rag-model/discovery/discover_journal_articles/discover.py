@@ -50,6 +50,7 @@ from discovery.discover_journal_articles.sources import search_all
 from discovery.discover_journal_articles.sources.base import SourceAdapter
 from discovery.discover_journal_articles.sources.crossref import CrossrefAdapter
 from discovery.discover_journal_articles.sources.datacite import DataCiteAdapter
+from discovery.discover_journal_articles.sources.worldbank import WorldBankAdapter
 from discovery.discover_journal_articles.sources.file_import import SUPPORTED_SUFFIXES, FileImportAdapter
 from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
@@ -125,7 +126,8 @@ def _query_for(args: argparse.Namespace) -> Query:
     return query
 
 
-_SEARCH_SOURCES = {"openalex": OpenAlexAdapter, "crossref": CrossrefAdapter, "datacite": DataCiteAdapter}
+_SEARCH_SOURCES = {"openalex": OpenAlexAdapter, "crossref": CrossrefAdapter, "datacite": DataCiteAdapter,
+                   "worldbank": WorldBankAdapter}
 
 
 def _adapters(args: argparse.Namespace, query: Query, mailto: str) -> list[SourceAdapter]:

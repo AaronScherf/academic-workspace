@@ -6,9 +6,10 @@ from unittest import mock
 
 from discovery.discover_journal_articles import discover
 from discovery.discover_journal_articles.query import Query
-from discovery.discover_journal_articles.sources import crossref, datacite
+from discovery.discover_journal_articles.sources import crossref, datacite, worldbank
 from discovery.discover_journal_articles.sources.crossref import CrossrefAdapter
 from discovery.discover_journal_articles.sources.datacite import DataCiteAdapter
+from discovery.discover_journal_articles.sources.worldbank import WorldBankAdapter
 
 
 def _response(payload):
@@ -78,6 +79,15 @@ class TestCrossrefAdapter(_Fetch):
             _item("data", type="dataset"), _item("notitle", title=[]), _item("nodoi", DOI=""), _item("kept"))
         found = list(CrossrefAdapter(None).search(Query(topics=["cash"]), 10))
         self.assertEqual([c.doi for c in found], ["10.1/kept"])
+
+    def test_asks_for_documents_in_relevance_order(self):
+        # Without a sort, cursor paging returns matches in no useful order (seen live 2026-12-29).
+        self.fetch.return_value = _cr_page()
+        list(CrossrefAdapter(None).search(Query(topics=["cash"]), 5))
+        params = self.fetch.call_args.kwargs["params"]
+        self.assertEqual((params["sort"], params["order"]), ("relevance", "desc"))
+        self.assertIn("type:journal-article", params["filter"].split(","))
+        self.assertNotIn("component", params["filter"])
 
     def test_follows_the_cursor_and_pauses_between_pages(self):
         self.fetch.side_effect = [_cr_page(_item(1), _item(2), cursor="abc"), _cr_page(_item(3), cursor="def")]
@@ -172,6 +182,59 @@ class TestDataCiteAdapter(_Fetch):
         self.assertEqual(self.fetch.call_count, 1)
 
 
+def _wb_document(n, **extra):
+    return {"id": str(n), "display_title": f"Study {n}", "docty": "Policy Research Working Paper",
+            "url": f"http://documents.worldbank.org/curated/en/{n}", **extra}
+
+
+def _wb_page(*documents, total=None):
+    return _response({"total": len(documents) if total is None else total,
+                      "documents": {**{f"D{d['id']}": d for d in documents}, "facets": {}}})
+
+
+class TestWorldBankAdapter(_Fetch):
+    module = worldbank
+
+    def test_declares_capabilities(self):
+        adapter = WorldBankAdapter(None)
+        self.assertEqual((adapter.name, adapter.supports), ("worldbank", frozenset({"topic"})))
+        self.assertTrue(adapter.returns_abstracts)
+        self.assertFalse(adapter.has_citation_graph)
+
+    def test_maps_a_record_shaped_as_the_api_answered(self):
+        self.fetch.return_value = _wb_page(_wb_document(
+            7, display_title="Cash  and\nFood", docdt="2021-09-22T04:00:00Z", dois="10.1596/1813-9450-9778",
+            abstracts={"cdata!": "Cash transfers &amp; diets."}, pdfurl="http://documents.worldbank.org/7.pdf",
+            authors={"0": {"author": "Gerard, Fran\u00e7ois"}, "1": {"author": "World Bank Group"}},
+        ))
+        (found,) = WorldBankAdapter(None).search(Query(topics=["cash"]), 5)
+        self.assertEqual(found.title, "Cash and Food")
+        self.assertEqual(found.authors, ["Fran\u00e7ois Gerard", "World Bank Group"])
+        self.assertEqual((found.year, found.kind, found.doi), (2021, "working_paper", "10.1596/1813-9450-9778"))
+        self.assertEqual(found.abstract, "Cash transfers & diets.")
+        self.assertEqual((found.issuer, found.issuer_doc_id, found.source_id), ("World Bank", "7", "7"))
+        self.assertEqual(found.urls, ["http://documents.worldbank.org/curated/en/7"])
+        self.assertEqual((found.oa_url, found.is_oa), ("http://documents.worldbank.org/7.pdf", True))
+        self.assertEqual((found.source, found.query_label), ("worldbank", "cash"))
+
+    def test_a_record_without_optional_fields_is_kept(self):
+        self.fetch.return_value = _wb_page(_wb_document(1, docty="Brief"))
+        (found,) = WorldBankAdapter(None).search(Query(topics=["cash"]), 5)
+        self.assertEqual((found.doi, found.abstract, found.authors, found.oa_url, found.is_oa, found.kind),
+                         (None, None, [], None, False, "report"))
+
+    def test_asks_for_publications_and_pages_by_offset(self):
+        self.fetch.side_effect = [_wb_page(_wb_document(1), _wb_document(2), total=3),
+                                  _wb_page(_wb_document(3), total=3)]
+        found = list(WorldBankAdapter(None).search(Query(topics=["cash"]), 2))
+        self.assertEqual([c.source_id for c in found], ["1", "2", "3"])
+        params = [call.kwargs["params"] for call in self.fetch.call_args_list]
+        self.assertEqual([p["os"] for p in params], [0, 2])
+        self.assertEqual((params[0]["qterm"], params[0]["rows"], params[0]["majdocty_exact"]),
+                         ("cash", 2, "Publications & Research"))
+        self.sleep.assert_called_once()
+
+
 class TestSourceChoice(unittest.TestCase):
     def _names(self, **args):
         adapters = discover._adapters(argparse.Namespace(**args), Query(topics=["cash"]), "me@example.org")
@@ -183,6 +246,7 @@ class TestSourceChoice(unittest.TestCase):
 
     def test_named_sources_run_in_the_order_given_once_each(self):
         self.assertEqual(self._names(source=["datacite", "crossref", "datacite"]), ["datacite", "crossref"])
+        self.assertEqual(self._names(source=["worldbank"]), ["worldbank"])
 
 
 if __name__ == "__main__":

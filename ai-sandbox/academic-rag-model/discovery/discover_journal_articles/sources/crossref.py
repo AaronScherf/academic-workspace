@@ -16,12 +16,14 @@ from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.sources.registry_common import names_match, plain_text
 
 _WORKS_URL = "https://api.crossref.org/works"
-# Record types that are documents. Checked here, not with a request filter: the others are skipped.
+# Record types that are documents; the others are skipped.
 _KINDS = {
     "journal-article": "journal_article", "proceedings-article": "journal_article",
     "posted-content": "working_paper", "report": "report", "book": "report", "monograph": "report",
     "book-chapter": "report", "dissertation": "report",
 }
+# Asked for too, so that pages are not filled with the tables and figures Crossref also registers.
+_TYPE_FILTER = ",".join(f"type:{name}" for name in _KINDS)
 _HEADING_RE = re.compile(r"<jats:title>\s*abstract\s*</jats:title>", re.IGNORECASE)
 # Seconds between pages: Crossref allows 1 search a second without a contact address and 3 with one.
 _PAUSE_PUBLIC, _PAUSE_POLITE = 1.0, 0.4
@@ -50,7 +52,8 @@ class CrossrefAdapter:
                keep: Callable[[Candidate], bool] = lambda candidate: True) -> Iterator[Candidate]:
         cursor, empty_pages = "*", 0
         while True:
-            params = {parameter: value, "rows": batch_size, "cursor": cursor}
+            params = {parameter: value, "rows": batch_size, "cursor": cursor, "filter": _TYPE_FILTER,
+                      "sort": "relevance", "order": "desc"}
             if self.mailto:
                 params["mailto"] = self.mailto
             if self._requested:
