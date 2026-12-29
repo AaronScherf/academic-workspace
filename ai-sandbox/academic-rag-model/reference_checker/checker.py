@@ -65,6 +65,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tools.git_workflow import git_common_dir
+from core.env.openalex import openalex_auth
 
 
 def shared_project_root(cwd: Path | None = None) -> Path:
@@ -552,10 +553,8 @@ class RegistryClient:
             try:
                 accept = CSL_ACCEPT if url.startswith("https://doi.org/10.") else "application/json"
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
-                openalex_key = os.environ.get("OPENALEX_API_KEY")
-                if openalex_key and url.startswith("https://api.openalex.org/"):
-                    # A header, so the cache key (the URL) is unchanged; unredirected, so no other host sees it.
-                    req.add_unredirected_header("Authorization", f"Bearer {openalex_key}")
+                for name, value in openalex_auth(url).items():
+                    req.add_unredirected_header(name, value)  # no other host sees it
                 opener = _DOI_OPENER.open if url.startswith("https://doi.org/10.") else urllib.request.urlopen
                 with opener(req, timeout=15) as response:
                     result = {"status": response.status, "data": json.load(response)}

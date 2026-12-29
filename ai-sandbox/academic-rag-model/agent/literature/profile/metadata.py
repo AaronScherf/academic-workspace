@@ -8,6 +8,8 @@ import urllib.request
 from collections.abc import Callable
 from difflib import SequenceMatcher
 
+from core.env.openalex import openalex_auth
+
 Lookup = Callable[[str], dict | None]
 USER_AGENT = "academic-rag-model-doi-check/1.0"
 TITLE_RATIO = 0.9
@@ -59,6 +61,8 @@ def parse_openalex_work(work: dict) -> dict:
 def _get_json(url: str) -> dict | None:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        for name, value in openalex_auth(url).items():
+            req.add_unredirected_header(name, value)
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.load(resp)
     except (OSError, ValueError):

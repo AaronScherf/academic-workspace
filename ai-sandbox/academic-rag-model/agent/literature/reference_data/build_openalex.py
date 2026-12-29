@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from core.env.openalex import openalex_auth
+
 API = "https://api.openalex.org"
 OUT = Path(__file__).with_name("openalex_taxonomy.yaml")
 USER_AGENT = "academic-rag-model-taxonomy-builder/1.0"
@@ -23,6 +25,8 @@ def _fetch(entity: str) -> list[dict]:
     while True:
         url = f"{API}/{entity}?per-page=200&page={page}"
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        for name, value in openalex_auth(url).items():
+            req.add_unredirected_header(name, value)
         with urllib.request.urlopen(req, timeout=60) as resp:
             data = json.load(resp)
         batch = data.get("results", [])
