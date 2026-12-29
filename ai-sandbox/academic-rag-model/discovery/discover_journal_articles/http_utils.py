@@ -8,6 +8,7 @@ header.
 """
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -59,6 +60,11 @@ def fetch_with_retries(
     **request_kwargs,
 ) -> requests.Response:
     request_kwargs.setdefault("timeout", timeout)
+    # A free OpenAlex key raises the daily budget tenfold. A header, not a query parameter, so that it is never part
+    # of a URL in an error message or a log; requests drops it on a redirect to another host.
+    openalex_key = os.environ.get("OPENALEX_API_KEY")
+    if openalex_key and url.startswith("https://api.openalex.org/"):
+        request_kwargs["headers"] = {**(request_kwargs.get("headers") or {}), "Authorization": f"Bearer {openalex_key}"}
     last_response = None
     last_error = None
     for attempt in range(retries):

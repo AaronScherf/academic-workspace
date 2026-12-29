@@ -552,6 +552,10 @@ class RegistryClient:
             try:
                 accept = CSL_ACCEPT if url.startswith("https://doi.org/10.") else "application/json"
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+                openalex_key = os.environ.get("OPENALEX_API_KEY")
+                if openalex_key and url.startswith("https://api.openalex.org/"):
+                    # A header, so the cache key (the URL) is unchanged; unredirected, so no other host sees it.
+                    req.add_unredirected_header("Authorization", f"Bearer {openalex_key}")
                 opener = _DOI_OPENER.open if url.startswith("https://doi.org/10.") else urllib.request.urlopen
                 with opener(req, timeout=15) as response:
                     result = {"status": response.status, "data": json.load(response)}

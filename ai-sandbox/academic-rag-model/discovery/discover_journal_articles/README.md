@@ -23,6 +23,9 @@ pip install requests sentence-transformers pyzotero
 Add to `ai-sandbox/.env` (copy the placeholders from `.env.example`):
 - `OPENALEX_CONTACT_EMAIL` -- required. OpenAlex and Unpaywall both use
   this for their "polite pool" of higher, faster rate limits.
+- `OPENALEX_API_KEY` -- optional, free (https://openalex.org/settings/api-key). Raises OpenAlex's daily budget from
+  $0.10, shared with everyone on your network, to $1: a keyword search costs $0.001 per 25 papers, a filtered list
+  $0.0001, a DOI lookup nothing.
 - `CORE_API_KEY` -- optional. A fourth, free open-access-discovery tier
   (tried after Semantic Scholar, before arXiv). Register a free key at
   [core.ac.uk/services/api](https://core.ac.uk/services/api); the tier
