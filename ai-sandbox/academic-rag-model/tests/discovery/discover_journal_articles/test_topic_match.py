@@ -61,9 +61,8 @@ class FakeFetcher:
     def __call__(self, method, url, params=None):
         self.calls.append((url, dict(params)))
         records = CONCEPTS if url.endswith("/concepts") else TOPICS
-        start = 0 if params["cursor"] == "*" else int(params["cursor"])
-        following = str(start + 1) if start + 1 < len(records) else None
-        return _Response({"results": records[start:start + 1], "meta": {"next_cursor": following}})
+        start = params["page"] - 1
+        return _Response({"results": records[start:start + 1], "meta": {"count": len(records)}})
 
 
 def _index():
@@ -182,7 +181,7 @@ def test_labelled_from_sidecars_takes_openalex_papers_and_manifest_abstracts(tmp
 
 def test_a_partial_list_is_an_error_and_is_not_cached(tmp_path):
     def cut_off(method, url, params=None):
-        return _Response({"results": CONCEPTS[:1], "meta": {"count": 2, "next_cursor": None}})
+        return _Response({"results": CONCEPTS[:1] if params["page"] == 1 else [], "meta": {"count": 2}})
 
     with pytest.raises(RuntimeError, match="1 of 2"):
         load_topic_index(tmp_path / "c.json", level="concept", fetcher=cut_off)
@@ -195,3 +194,23 @@ def test_a_complete_list_with_a_count_is_cached(tmp_path):
 
     assert len(load_topic_index(tmp_path / "c.json", level="concept", fetcher=whole).names) == 2
     assert (tmp_path / "c.json").exists()
+
+
+def test_later_pages_are_asked_for_by_number_which_needs_no_api_key(tmp_path):
+    # OpenAlex refuses cursor paging past the first page without a key (401, seen live 2026-12-28).
+    fetcher = FakeFetcher()
+    load_topic_index(tmp_path / "c.json", level="concept", fetcher=fetcher)
+    assert [params["page"] for _, params in fetcher.calls] == [1, 2]
+    assert not any("cursor" in params for _, params in fetcher.calls)
+
+
+def test_topic_keywords_given_as_objects_are_read_by_name(tmp_path):
+    # The shape the live /topics list has (seen 2026-12-28); older answers gave plain strings.
+    record = _topic(3, "Plant taxonomy", "Agricultural and Biological Sciences", "Plant Science",
+                    [{"id": "https://openalex.org/keywords/asteraceae", "display_name": "Asteraceae", "score": 0.5}])
+
+    def fetch(method, url, params=None):
+        return _Response({"results": [record], "meta": {"count": 1}})
+
+    index = load_topic_index(tmp_path / "c.json", level="field", fetcher=fetch)
+    assert index.texts[0].endswith("Asteraceae")

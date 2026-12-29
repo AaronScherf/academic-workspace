@@ -42,31 +42,32 @@ def topic_index_path(articles_dir) -> Path:
 
 
 def _fetch_all(part: str, fetcher) -> list[dict]:
-    """Every record of /concepts (level 0 only) or /topics, following OpenAlex's cursor. RuntimeError when it
-    returned none, or fewer than it says there are: a partial list would be cached for good."""
-    params = {"per-page": 200, "cursor": "*"}
+    """Every record of /concepts (level 0 only) or /topics, page by page: OpenAlex refuses cursor paging past the
+    first page without an API key. RuntimeError when it returned none, or fewer than it says there are: a partial
+    list would be cached for good."""
+    params = {"per-page": 200, "page": 1}
     if part == "concepts":
         params["filter"] = "level:0"
     mailto = os.environ.get("OPENALEX_CONTACT_EMAIL")
     if mailto:
         params["mailto"] = mailto
     keep = ("id", "display_name", "description", "keywords", "field", "subfield")
-    records: list[dict] = []
+    records: dict[str, dict] = {}  # by id, so a record that moves between pages is not counted twice
     while True:
         data = fetcher("GET", f"{_OPENALEX_BASE}/{part}", params=dict(params)).json()
         results = data.get("results") or []
-        records.extend({k: r[k] for k in keep if r.get(k)} for r in results)
+        for r in results:
+            records[r.get("id") or r.get("display_name")] = {k: r[k] for k in keep if r.get(k)}
         meta = data.get("meta") or {}
         expected = meta.get("count") or 0
-        cursor = meta.get("next_cursor")
-        if not results or not cursor:
+        if not results or (expected and len(records) >= expected):
             break
-        params["cursor"] = cursor
+        params["page"] += 1
     if not records:
         raise RuntimeError(f"OpenAlex returned no {part}")
     if len(records) < expected:
         raise RuntimeError(f"OpenAlex returned {len(records)} of {expected} {part}")
-    return records
+    return list(records.values())
 
 
 def _build(level: str, records: list[dict]) -> TopicIndex:
@@ -81,7 +82,9 @@ def _build(level: str, records: list[dict]) -> TopicIndex:
             parts.append(record.get("display_name"))
             if record.get("id"):
                 index.topic_folders[record["id"]] = folder
-        parts += [record.get("description"), ", ".join(record.get("keywords") or [])]
+        # /topics gives keywords as objects with a display_name; plain strings are accepted too.
+        keywords = [k.get("display_name") if isinstance(k, dict) else k for k in record.get("keywords") or []]
+        parts += [record.get("description"), ", ".join(k for k in keywords if k)]
         index.names.append(folder)
         index.texts.append(". ".join(p for p in parts if p))
     return index
