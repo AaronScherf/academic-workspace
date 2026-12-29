@@ -1202,3 +1202,15 @@ def test_a_registry_outage_keeps_a_leftover_queued(tmp_path):
     with patch(f"{D}.make_client", return_value=RecordedRegistry()):
         _search_run(tmp_path, check_references=True)
     assert _statuses(tmp_path) == {"10.1234/a": "fetched"}
+
+
+def test_an_unreachable_registry_keeps_a_leftover_queued(tmp_path):
+    class Unreachable:
+        def get(self, url):
+            raise urllib.error.URLError("outage")
+
+    _cut_off_run(tmp_path, [_real_work(1, "10.1234/a")])
+    with patch(f"{D}.make_client", return_value=Unreachable()):
+        _search_run(tmp_path, check_references=True)
+    entry = load_manifest(manifest_path(tmp_path))["10.1234/a"]
+    assert (entry["status"], entry.get("fetch_pending")) == ("relevant", True)

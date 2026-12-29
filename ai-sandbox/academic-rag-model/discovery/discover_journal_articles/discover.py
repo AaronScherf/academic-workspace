@@ -248,7 +248,7 @@ def _check_recorded(
             counts["no_doi_unchecked"] += 1
         funnel.count(source_of(candidate) + (" (carried over)" if key in carried else ""), f"identity_{verdict}")
         if verdict == "held":
-            if not decision.reason.startswith("check failed:"):  # an outage is not a verdict: stay queued
+            if not (decision.tier == "UNRESOLVED" or decision.reason.startswith("check failed:")):  # outage: stay queued
                 entry.pop("fetch_pending", None)
             counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
             held.append((build_citation(candidate), candidate.doi))
