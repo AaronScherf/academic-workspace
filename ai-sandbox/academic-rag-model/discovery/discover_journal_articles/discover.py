@@ -207,6 +207,8 @@ def identify(
             funnel.failure(source, f"not recorded: {err}")
             continue
         funnel.count(source, f"identity_{verdict}")
+        if not getattr(args, "no_fetch", False):  # queued on disk now, so that even a killed run is taken up again
+            manifest[key]["fetch_pending"] = True
         if key in relevant_keys:  # merged with a paper this run already recorded
             funnel.duplicate(source, key_for(candidate), candidate.title, key)
         else:
@@ -220,8 +222,8 @@ def _warn_stopped(counts: dict, unrecorded: bool = False) -> None:
     """`unrecorded`: the reference check stopped part way, so some relevant papers are not in the manifest."""
     if counts["stopped_reason"]:
         print("WARNING: the time budget ran out before every relevant paper was tried; papers recorded as relevant "
-              "but not tried stay recorded as relevant. The next search run tries them, or fetch them now with "
-              "--acquire-relevant.")
+              "but not tried stay recorded as relevant. The next search run tries the ones queued for it; "
+              "--acquire-relevant fetches them all now.")
     if unrecorded:
         print("WARNING: the reference check did not reach every paper, and those were not recorded: rerun the "
               "search for them (--acquire-relevant will not find them).")
@@ -236,8 +238,6 @@ def _check_recorded(
     client = make_client()
     keys: list[str] = []
     for key in targets:
-        manifest[key]["fetch_pending"] = True  # what the deadline leaves unchecked stays queued
-    for key in targets:
         entry = manifest[key]
         if deadline is not None and time.monotonic() >= deadline:
             counts["stopped_reason"] = "time_budget_exhausted"
@@ -248,7 +248,8 @@ def _check_recorded(
             counts["no_doi_unchecked"] += 1
         funnel.count(source_of(candidate) + (" (carried over)" if key in carried else ""), f"identity_{verdict}")
         if verdict == "held":
-            entry.pop("fetch_pending", None)
+            if not decision.reason.startswith("check failed:"):  # an outage is not a verdict: stay queued
+                entry.pop("fetch_pending", None)
             counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
             held.append((build_citation(candidate), candidate.doi))
             continue

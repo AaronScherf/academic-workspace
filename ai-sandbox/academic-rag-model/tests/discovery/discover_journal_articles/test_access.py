@@ -569,7 +569,32 @@ class TestEveryDownloadIsChecked(unittest.TestCase):
 
 def test_a_host_that_does_not_resolve_is_a_dead_link():
     with patch("discovery.discover_journal_articles.access.socket.getaddrinfo", side_effect=OSError), \
+         patch("discovery.discover_journal_articles.access.time.sleep"), \
          patch("discovery.discover_journal_articles.access.fetch_with_retries") as fetch:
         result = resolve_full_text(_work(doi=None, oa_url="https://gone.example.org/p.pdf"), "me@example.com")
     assert result.reason == "link_dead"
     fetch.assert_not_called()
+
+
+def test_a_malformed_advertised_link_is_ignored():
+    page = MagicMock(status_code=200, headers={"Content-Type": "text/html"}, url="https://a.org/x",
+                     text='<meta name="citation_pdf_url" content="http://[bad/x.pdf">', content=b"")
+    with patch("discovery.discover_journal_articles.access.fetch_with_retries", return_value=page):
+        assert resolve_full_text(_work(doi=None, oa_url="https://a.org/x"), "me@example.com").status == "needs_manual"
+
+
+def test_a_utf8_redirect_location_is_requested_as_sent():
+    raw = "/caf\u00e9.pdf".encode("utf-8").decode("latin-1")  # how http headers arrive
+    with patch("discovery.discover_journal_articles.access.fetch_with_retries",
+               side_effect=[_redirect(raw), _pdf_response()]) as fetch:
+        resolve_full_text(_work(doi=None, oa_url="https://a.org/x"), "me@example.com")
+    assert fetch.call_args_list[1].args[1] == "https://a.org/caf\u00e9.pdf"
+
+
+def test_a_brief_dns_failure_is_retried():
+    answer = [(2, 1, 6, "", ("93.184.216.34", 0))]
+    with patch("discovery.discover_journal_articles.access.socket.getaddrinfo",
+               side_effect=[OSError, answer, answer, answer]), \
+         patch("discovery.discover_journal_articles.access.time.sleep"), \
+         patch("discovery.discover_journal_articles.access.fetch_with_retries", return_value=_pdf_response()):
+        assert resolve_full_text(_work(doi=None, oa_url="https://a.org/x"), "me@example.com").status == "fetched"

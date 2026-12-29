@@ -11,7 +11,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from discovery.discover_journal_articles.access import _is_public_http_url, resolve_full_text
+from discovery.discover_journal_articles.access import AccessResult, _is_public_http_url, resolve_full_text
 from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import doi_url
@@ -112,7 +112,11 @@ def acquire(
             counts["skipped_no_url"] += 1
         else:
             count(candidate, "fetch_attempted")
-            result = resolve_full_text(target, mailto, core_api_key, deadline=deadline)
+            try:
+                result = resolve_full_text(target, mailto, core_api_key, deadline=deadline)
+            except ValueError as err:  # unparseable page or URL data; one such page must not stop the run, or block the queue on every later one
+                print(scrub(f"WARNING: could not download {candidate.title!r}: {type(err).__name__}: {err}"))
+                result = AccessResult(status="needs_manual")
             if result.cut_off:  # not every URL was tried, so the entry stays "relevant"
                 counts["stopped_reason"] = "time_budget_exhausted"
                 break

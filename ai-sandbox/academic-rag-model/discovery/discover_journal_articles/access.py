@@ -176,7 +176,10 @@ def _citation_pdf_url(response) -> str | None:
     for pattern in _CITATION_PDF_META:
         match = pattern.search(text)
         if match:
-            return urljoin(getattr(response, "url", "") or "", html.unescape(match.group(1)).strip())
+            try:
+                return urljoin(getattr(response, "url", "") or "", html.unescape(match.group(1)).strip())
+            except ValueError:  # not a URL
+                return None
     return None
 
 
@@ -226,6 +229,17 @@ def _resolves(url: str) -> bool:
     return True
 
 
+def _public_after_lookup_retries(url: str) -> bool | None:
+    """_is_public_http_url, giving a host that does not resolve two more tries. None when it never resolves."""
+    for delay in (1, 2, 0):
+        if _is_public_http_url(url):
+            return True
+        if not (isinstance(url, str) and url.startswith(("http://", "https://"))) or _resolves(url):
+            return _is_public_http_url(url)
+        time.sleep(delay)
+    return None
+
+
 def _get_checked(url: str, failures: list[str]):
     """GET a URL someone else supplied (a provider, a page or an imported list), without credentials, following at
     most _MAX_FOLLOW_REDIRECTS redirects by hand so the URL and every Location are validated (requests would
@@ -233,10 +247,11 @@ def _get_checked(url: str, failures: list[str]):
     response, or None with why appended to `failures`."""
     cookies = RequestsCookieJar()
     for _ in range(_MAX_FOLLOW_REDIRECTS + 1):
-        if not _is_public_http_url(url):
-            if isinstance(url, str) and url.startswith(("http://", "https://")) and not _resolves(url):
-                failures.append("link_dead")
-                return None
+        public = _public_after_lookup_retries(url)
+        if public is None:
+            failures.append("link_dead")
+            return None
+        if not public:
             break
         try:
             response = fetch_with_retries(
@@ -248,6 +263,10 @@ def _get_checked(url: str, failures: list[str]):
             location = response.headers.get("Location")
             if response.status_code not in (301, 302, 303, 307, 308) or not location:
                 return response
+            try:  # headers are read as latin-1; servers that put UTF-8 in Location mean UTF-8, as requests assumes
+                location = location.encode("latin-1").decode("utf-8")
+            except UnicodeError:
+                pass
             url = urljoin(url, location)
         except FetchError as err:
             failures.append(_error_reason(err))

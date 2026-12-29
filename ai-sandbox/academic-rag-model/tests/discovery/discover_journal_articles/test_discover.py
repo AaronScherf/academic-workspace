@@ -1153,10 +1153,52 @@ def test_carried_over_papers_get_the_reference_check_and_a_held_one_is_dropped_f
     assert _statuses(tmp_path)["10.1234/b"] == "relevant"
 
 
-def test_an_acquire_relevant_run_cut_off_at_the_reference_check_is_carried_over(tmp_path):
+def test_a_reference_check_cut_off_queues_nothing_new(tmp_path, capsys):
     _search_run(tmp_path, [_oa(1)], no_fetch=True)
     with patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), patch(f"{D}.make_client"), patch(RESOLVE):
         run(_args(articles_dir=str(tmp_path), mailto="me@example.com", acquire_relevant=True,
                   check_references=True, time_budget_seconds=1))
+    _search_run(tmp_path)  # no check asked for: an unchecked, deferred paper stays put
+    assert _statuses(tmp_path) == {"10.1/1": "relevant"}
+
+
+def test_a_held_paper_is_not_queued_again_by_a_repeat_check(tmp_path):
+    works = [_real_work(2, "10.1234/b", title=OTHER_TITLE)]
+    _search_run(tmp_path, works, no_fetch=True)
+    with patch(f"{D}.make_client", return_value=RecordedRegistry()), patch(RESOLVE):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", acquire_relevant=True, check_references=True))
+    with patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), patch(f"{D}.make_client"), patch(RESOLVE):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", acquire_relevant=True,
+                  check_references=True, time_budget_seconds=1))
     _search_run(tmp_path)
-    assert _statuses(tmp_path) == {"10.1/1": "fetched"}
+    assert _statuses(tmp_path) == {"10.1234/b": "relevant"}
+
+
+def test_a_paper_is_queued_on_disk_before_fetching_starts(tmp_path):
+    seen = {}
+
+    def peek(*a, **kw):
+        seen.update(load_manifest(manifest_path(tmp_path))["10.1/1"])
+        return _fetch_ok()
+
+    with _fake_openalex([_oa(1)]), patch(RESOLVE, side_effect=peek):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    assert seen["fetch_pending"] is True
+
+
+def test_a_download_that_raises_does_not_block_the_queue(tmp_path, capsys):
+    with _fake_openalex([_oa(1), _oa(2)]), patch(RESOLVE, side_effect=[ValueError("bad page"), _fetch_ok()]):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com"))
+    assert _statuses(tmp_path) == {"10.1/1": "needs_manual", "10.1/2": "fetched"}
+    assert "bad page" in capsys.readouterr().out
+
+
+def test_a_registry_outage_keeps_a_leftover_queued(tmp_path):
+    _cut_off_run(tmp_path, [_real_work(1, "10.1234/a")])
+    with patch(f"{D}.make_client"), \
+         patch("discovery.discover_journal_articles.reference_gate.check", side_effect=RuntimeError("503")):
+        _search_run(tmp_path, check_references=True)
+    assert load_manifest(manifest_path(tmp_path))["10.1234/a"]["fetch_pending"] is True
+    with patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        _search_run(tmp_path, check_references=True)
+    assert _statuses(tmp_path) == {"10.1234/a": "fetched"}
