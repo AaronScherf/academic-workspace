@@ -26,6 +26,8 @@ Add to `ai-sandbox/.env` (copy the placeholders from `.env.example`):
 - `OPENALEX_API_KEY` -- optional, free (https://openalex.org/settings/api-key). Raises OpenAlex's daily budget from
   $0.10, shared with everyone on your network, to $1: a keyword search costs $0.001 per 25 papers, a filtered list
   $0.0001, a DOI lookup nothing.
+  `python -m tools.openalex_quota` shows what is left today, at no cost. With a key set, a search run also prints it
+  and warns when less than $0.20 is left (`OPENALEX_WARN_BELOW_USD` changes the level).
 - `CORE_API_KEY` -- optional. A fourth, free open-access-discovery tier
   (tried after Semantic Scholar, before arXiv). Register a free key at
   [core.ac.uk/services/api](https://core.ac.uk/services/api); the tier

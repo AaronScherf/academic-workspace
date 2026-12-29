@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.env.gemini_utils import load_dotenv_override
+from core.env.openalex import describe_quota, low_budget_warning, openalex_key, openalex_quota
 from discovery.discover_journal_articles.access import resolve_full_text
 from discovery.discover_journal_articles.acquire import acquire
 from discovery.discover_journal_articles.atomic_io import write_bytes_atomic
@@ -291,6 +292,19 @@ def _acquire_recorded(args: argparse.Namespace, mailto: str, core_api_key: str |
     return counts
 
 
+def _report_openalex_budget(before: bool = False) -> None:
+    """With a key, warns before a search if little of today's budget is left, and says what is left after it. Asking
+    costs nothing, and a failure to ask is ignored."""
+    quota = openalex_quota() if openalex_key() else None
+    if quota is None:
+        return
+    if not before:
+        print(describe_quota(quota))
+    warning = low_budget_warning(quota)
+    if warning:
+        print(warning)
+
+
 def run(args: argparse.Namespace) -> dict:
     mailto = getattr(args, "mailto", None) or os.environ.get("OPENALEX_CONTACT_EMAIL")
     core_api_key = getattr(args, "core_api_key", None) or os.environ.get("CORE_API_KEY")
@@ -314,6 +328,7 @@ def run(args: argparse.Namespace) -> dict:
     held: list[tuple[str, str]] = []
     funnel = Funnel(_new_run_id(), query, model=_DEFAULT_MODEL_NAME, threshold=args.relevance_threshold)
 
+    _report_openalex_budget(before=True)
     try:
         relevant_keys = identify(args, query, _adapters(args, query, mailto), manifest, funnel,
                                  counts=counts, held=held, deadline=deadline)
@@ -347,6 +362,7 @@ def run(args: argparse.Namespace) -> dict:
         funnel.write(args.articles_dir)
 
     _warn_stopped(counts, unrecorded)
+    _report_openalex_budget()
     write_needs_manual_worklist(manifest, args.articles_dir)
     failed = [f["source"] for f in funnel.record()["failures"]]
     if failed:  # added only then, so the CLIs can exit non-zero

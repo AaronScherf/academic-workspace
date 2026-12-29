@@ -1215,3 +1215,22 @@ def test_an_unreachable_registry_keeps_a_leftover_queued(tmp_path):
         _search_run(tmp_path, check_references=True)
     entry = load_manifest(manifest_path(tmp_path))["10.1234/a"]
     assert (entry["status"], entry.get("fetch_pending")) == ("relevant", True)
+
+
+def _quota(remaining):
+    return {"daily_budget_usd": 1, "daily_remaining_usd": remaining, "resets_at": "2026-12-29T07:05:00.000Z"}
+
+
+def test_a_search_run_reports_the_openalex_budget_and_warns_when_low(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("OPENALEX_API_KEY", "k")
+    with patch(f"{D}.openalex_quota", side_effect=[_quota(0.15), _quota(0.12)]):
+        _search_run(tmp_path, [_oa(1)])
+    out = capsys.readouterr().out
+    assert out.count("WARNING: OpenAlex budget is below") == 2  # before the search and after it
+    assert "$0.120 of $1.00 left" in out
+
+
+def test_without_a_key_a_run_makes_no_budget_request(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
+    with patch(f"{D}.openalex_quota", side_effect=AssertionError("asked")):
+        _search_run(tmp_path, [_oa(1)])
