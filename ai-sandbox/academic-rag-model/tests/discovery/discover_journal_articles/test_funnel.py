@@ -163,7 +163,7 @@ def test_run_appends_its_funnel_to_the_log(tmp_path):
         counts = run(args)
 
     assert set(counts) == {"retrieved", "examined", "accepted", "already_seen", "fetched", "needs_manual",
-                           "stopped_reason", "fetched_paths"}
+                           "stopped_reason", "fetched_paths", "carried_over"}
     [record] = load_runs(tmp_path)
     assert record["counts"] == {"openalex": {
         "found": 3, "new": 3, "scored": 3, "relevant": 2, "identity_unchecked": 2,

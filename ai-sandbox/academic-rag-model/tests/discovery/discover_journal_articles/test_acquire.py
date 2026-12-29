@@ -192,13 +192,12 @@ def test_imported_urls_that_are_not_public_are_never_requested(tmp_path):
     assert (manifest[key]["status"], manifest[key]["failure_reason"]) == ("needs_manual", "no_file_offered")
 
 
-def test_the_first_public_listing_url_is_tried_as_untrusted(tmp_path):
+def test_the_first_public_listing_url_is_tried(tmp_path):
     manifest = {}
     record_relevant(manifest, _report(oa_url="http://127.0.0.1/a.pdf",
                                       urls=["file:///b.pdf", "https://example.org/c.pdf"]), 0.8, "abstract")
     _, access = _acquire(tmp_path, manifest)
     assert access.call_args.args[0].oa_url == "https://example.org/c.pdf"
-    assert access.call_args.kwargs["untrusted_urls"] is True
 
 
 def test_openalex_candidates_are_fetched_as_before(tmp_path):
@@ -206,7 +205,6 @@ def test_openalex_candidates_are_fetched_as_before(tmp_path):
     record_relevant(manifest, _paper(oa_url="http://10.0.0.5/a.pdf"), 0.8, "abstract")
     _, access = _acquire(tmp_path, manifest)
     assert access.call_args.args[0].oa_url == "http://10.0.0.5/a.pdf"
-    assert access.call_args.kwargs["untrusted_urls"] is False
 
 
 def test_an_unclassified_failure_records_no_reason(tmp_path):

@@ -1101,3 +1101,62 @@ def test_retry_looks_up_dois_and_openalex_ids_only(tmp_path):
     assert counts == {"fetched": 2, "needs_manual": 0, "not_found": 3}
     entry = load_manifest(manifest_path(tmp_path))["https://openalex.org/W5"]
     assert (tmp_path / entry["folder"] / entry["pdf_name"]).exists()
+
+
+def _cut_off_run(tmp_path, works, **overrides):
+    """A run whose time budget is gone before the first paper is tried."""
+    with _fake_openalex(works), patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), patch(RESOLVE):
+        return run(_args(articles_dir=str(tmp_path), mailto="me@example.com", time_budget_seconds=1, **overrides))
+
+
+def _search_run(tmp_path, works=(), **overrides):
+    with _fake_openalex(works), patch(RESOLVE, side_effect=_fetch_ok):
+        return run(_args(articles_dir=str(tmp_path), mailto="me@example.com", **overrides))
+
+
+def test_the_next_search_run_fetches_what_the_time_budget_left(tmp_path, capsys):
+    _cut_off_run(tmp_path, [_oa(1)])
+    counts = _search_run(tmp_path, [_oa(2)])
+    assert _statuses(tmp_path) == {"10.1/1": "fetched", "10.1/2": "fetched"}
+    assert (counts["carried_over"], counts["fetched"], counts["accepted"]) == (1, 2, 1)
+    assert "earlier run" in capsys.readouterr().out
+    stages = load_runs(tmp_path)[-1]["counts"]
+    assert stages["openalex (carried over)"] == {"fetch_attempted": 1, "fetched": 1}
+    assert stages["openalex"]["fetched"] == 1
+    assert "fetch_pending" not in load_manifest(manifest_path(tmp_path))["10.1/1"]
+
+
+def test_papers_deferred_with_no_fetch_are_not_carried_over(tmp_path):
+    _search_run(tmp_path, [_oa(1)], no_fetch=True)
+    counts = _search_run(tmp_path, [_oa(2)])
+    assert _statuses(tmp_path) == {"10.1/1": "relevant", "10.1/2": "fetched"}
+    assert counts["carried_over"] == 0
+
+
+def test_a_no_fetch_run_leaves_leftovers_alone(tmp_path):
+    _cut_off_run(tmp_path, [_oa(1)])
+    _search_run(tmp_path, [], no_fetch=True)
+    assert _statuses(tmp_path) == {"10.1/1": "relevant"}
+    _search_run(tmp_path)
+    assert _statuses(tmp_path) == {"10.1/1": "fetched"}
+
+
+def test_carried_over_papers_get_the_reference_check_and_a_held_one_is_dropped_from_the_queue(tmp_path):
+    works = [_real_work(1, "10.1234/a"), _real_work(2, "10.1234/b", title=OTHER_TITLE)]
+    _cut_off_run(tmp_path, works)
+    with patch(f"{D}.make_client", return_value=RecordedRegistry()):
+        counts = _search_run(tmp_path, check_references=True)
+    assert _statuses(tmp_path) == {"10.1234/a": "fetched", "10.1234/b": "relevant"}
+    assert counts["reference_defect"] == 1
+    assert "10.1234/b" in (tmp_path / ".discovery" / "reference_check.md").read_text(encoding="utf-8")
+    _search_run(tmp_path)  # without the check: the held paper must not slip through
+    assert _statuses(tmp_path)["10.1234/b"] == "relevant"
+
+
+def test_an_acquire_relevant_run_cut_off_at_the_reference_check_is_carried_over(tmp_path):
+    _search_run(tmp_path, [_oa(1)], no_fetch=True)
+    with patch(f"{D}.time.monotonic", side_effect=[0.0, 100.0]), patch(f"{D}.make_client"), patch(RESOLVE):
+        run(_args(articles_dir=str(tmp_path), mailto="me@example.com", acquire_relevant=True,
+                  check_references=True, time_budget_seconds=1))
+    _search_run(tmp_path)
+    assert _statuses(tmp_path) == {"10.1/1": "fetched"}

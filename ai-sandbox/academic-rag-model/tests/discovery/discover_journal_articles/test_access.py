@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from discovery.discover_journal_articles.access import (
     AccessResult,
     resolve_full_text,
@@ -10,6 +12,14 @@ from discovery.discover_journal_articles.access import (
     try_unpaywall,
 )
 from discovery.discover_journal_articles.discovery import Work
+
+
+@pytest.fixture(autouse=True)
+def _every_host_is_public():
+    """Downloads resolve their host; tests use made-up hosts and no network. Tests of the check patch over this."""
+    with patch("discovery.discover_journal_articles.access.socket.getaddrinfo",
+               return_value=[(2, 1, 6, "", ("93.184.216.34", 0))]):
+        yield
 
 
 def _work(doi="10.1/abc", oa_url=None, arxiv_id=None):
@@ -467,7 +477,7 @@ def _redirect(location):
 @patch("discovery.discover_journal_articles.access.fetch_with_retries")
 class TestUntrustedUrls(unittest.TestCase):
     def _resolve(self, url, **kwargs):
-        return resolve_full_text(_work(doi=None, oa_url=url), "me@example.com", untrusted_urls=True, **kwargs)
+        return resolve_full_text(_work(doi=None, oa_url=url), "me@example.com", **kwargs)
 
     def test_non_public_urls_are_never_requested(self, mock_fetch, mock_dns):
         for url in ("file:///etc/passwd", "http://10.0.0.5/p.pdf", "http://localhost/p.pdf", "http://100.64.0.1/p.pdf",
@@ -490,7 +500,7 @@ class TestUntrustedUrls(unittest.TestCase):
     def test_redirects_are_bounded(self, mock_fetch, mock_dns):
         mock_fetch.return_value = _redirect("https://ok.example.org/loop")
         self.assertEqual(self._resolve("https://ok.example.org/p.pdf").status, "needs_manual")
-        self.assertEqual(mock_fetch.call_count, 4)
+        self.assertEqual(mock_fetch.call_count, 11)
 
     def test_the_landing_page_follow_up_is_checked_too(self, mock_fetch, mock_dns):
         page = MagicMock(status_code=200, headers={"Content-Type": "text/html"}, url="https://a.org/x",
@@ -521,3 +531,45 @@ def test_a_site_local_ipv6_address_is_not_public():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@patch("discovery.discover_journal_articles.access.socket.getaddrinfo",
+       return_value=[(2, 1, 6, "", ("93.184.216.34", 0))])
+@patch("discovery.discover_journal_articles.access.fetch_with_retries")
+class TestEveryDownloadIsChecked(unittest.TestCase):
+    """OpenAlex and provider links are third-party too: each hop must be a public address."""
+
+    def _resolve(self, url="https://ok.example.org/p.pdf"):
+        return resolve_full_text(_work(doi=None, oa_url=url), "me@example.com")
+
+    def test_a_provider_redirect_to_a_private_address_is_not_followed(self, mock_fetch, mock_dns):
+        mock_fetch.side_effect = [_redirect("http://127.0.0.1/p.pdf")]
+        self.assertEqual(self._resolve().status, "needs_manual")
+        self.assertEqual(mock_fetch.call_count, 1)
+        self.assertFalse(mock_fetch.call_args.kwargs["allow_redirects"])
+
+    def test_a_private_provider_url_is_never_requested(self, mock_fetch, mock_dns):
+        self.assertEqual(self._resolve("http://10.0.0.5/p.pdf").status, "needs_manual")
+        mock_fetch.assert_not_called()
+
+    def test_a_long_publisher_redirect_chain_still_downloads(self, mock_fetch, mock_dns):
+        hops = [_redirect(f"https://ok.example.org/{n}") for n in range(8)]
+        mock_fetch.side_effect = [*hops, _pdf_response()]
+        self.assertEqual(self._resolve().status, "fetched")
+
+    def test_cookies_set_by_a_redirect_are_sent_on_the_next_hop(self, mock_fetch, mock_dns):
+        from requests.cookies import RequestsCookieJar
+        first = _redirect("/q.pdf")
+        first.cookies = RequestsCookieJar()
+        first.cookies.set("session", "1", domain="ok.example.org", path="/")
+        mock_fetch.side_effect = [first, _pdf_response()]
+        self.assertEqual(self._resolve().status, "fetched")
+        self.assertEqual(mock_fetch.call_args_list[1].kwargs["cookies"].get("session"), "1")
+
+
+def test_a_host_that_does_not_resolve_is_a_dead_link():
+    with patch("discovery.discover_journal_articles.access.socket.getaddrinfo", side_effect=OSError), \
+         patch("discovery.discover_journal_articles.access.fetch_with_retries") as fetch:
+        result = resolve_full_text(_work(doi=None, oa_url="https://gone.example.org/p.pdf"), "me@example.com")
+    assert result.reason == "link_dead"
+    fetch.assert_not_called()

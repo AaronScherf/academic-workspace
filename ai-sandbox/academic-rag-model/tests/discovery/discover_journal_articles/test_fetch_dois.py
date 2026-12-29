@@ -336,7 +336,6 @@ def test_fetch_dois_unknown_to_openalex_is_recorded_not_dropped(tmp_path):
     assert entry["status"] == "needs_manual" and entry["failure_reason"] == "http_403"
     assert entry["candidate"]["source"] == "crossref_registry"
     assert (entry["title"], entry["authors"], entry["year"]) == ("A Registry Only Paper", ["Smith"], 2020)
-    assert access.call_args.kwargs["untrusted_urls"] is True
 
 
 def test_registry_paper_is_fetched_into_the_named_folder(tmp_path):
@@ -390,7 +389,6 @@ def test_registry_fallback_keeps_the_existing_entry_and_retries_it(tmp_path, sta
     assert (results[0]["outcome"], results[0]["folder"]) == ("needs_manual", "reviewed")
     tried = access.call_args.args[0]
     assert (tried.oa_url, tried.arxiv_id, tried.source) == ("https://example.org/a.pdf", "1901.00001", "openalex")
-    assert access.call_args.kwargs["untrusted_urls"] is False
     entry = load_manifest(manifest_path(tmp_path))["10.1234/zz"]
     kept = entry["candidate"]
     assert (kept["abstract"], kept["year"], kept["source"]) == ("An abstract", 2019, "openalex")

@@ -60,7 +60,7 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
   there. Its `year_from`, `year_to` and `kinds` fields are not applied yet.
 - `--no-fetch` stops after recording what is relevant (the reference check still runs).
 - `--acquire-relevant` searches nothing and fetches every entry recorded as `relevant`.
-- `--time-budget-seconds` (default `900`, `0` for no limit) stops fetching cleanly; what was not tried stays `relevant`.
+- `--time-budget-seconds` (default `900`, `0` for no limit) stops fetching cleanly; what was not tried stays `relevant` and the next search run tries it.
 - `--zotero` additionally pushes fetched papers into a Zotero collection matching the topic folder.
 - `--check-references` (off by default) checks each work's DOI against the registry that issued it before recording or
   downloading; see [Reference check](#reference-check) under Route 4.
@@ -86,7 +86,8 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
 6. **Funnel** (`funnel.py`): counts per source and stage, printed and logged.
 
 **Status `relevant`** means recorded, not yet fetched. It is not on the manual-download list, and later searches skip it
-as already seen, so use `--acquire-relevant` to fetch it.
+as already seen, so use `--acquire-relevant` to fetch it. The exception is one a run queued but did not get to (time
+budget or a crash): the next search run tries it, counted in the funnel as `<source> (carried over)`.
 
 **Identity.** An entry has an `entry_id` and a list of `identifiers` (DOI, OpenAlex ID, issuer and document number,
 URLs, or a hash of title, year and first author when there is nothing else). A candidate matching any of them is the
@@ -104,9 +105,9 @@ even with `--check-references`.
 `link_dead` (404, 410 or no connection), `no_file_offered` (nothing to try, or the response was not a PDF) or
 `no_open_access_copy` (no source listed one). It is left out when the failure was temporary or unclassified.
 
-**Untrusted URLs.** URLs for candidates that did not come from OpenAlex (imported files, lists, registry metadata) must
-be `http(s)` and resolve only to public addresses, including each redirect (at most 3, followed by hand). Links taken
-from a page's content are always checked this way. This does not defend against DNS rebinding.
+**Download URLs.** Every URL a paper is downloaded from, whether a provider, a page or an imported list supplied it,
+must be `http(s)` and resolve only to public addresses, including each redirect (at most 10, followed by hand).
+This does not defend against DNS rebinding.
 
 **Funnel report.** Each search or `--acquire-relevant` run appends one line to `.discovery/runs.jsonl` (query, model,
 threshold, counts, failures, skipped query parts, candidates below the threshold, dropped duplicates, any ceiling

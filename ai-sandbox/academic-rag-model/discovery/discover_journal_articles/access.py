@@ -26,8 +26,11 @@ import ipaddress
 import re
 import socket
 import time
+from http.cookiejar import CookieJar
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
+
+from requests.cookies import RequestsCookieJar
 
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.discovery import Work
@@ -177,7 +180,7 @@ def _citation_pdf_url(response) -> str | None:
     return None
 
 
-_MAX_FOLLOW_REDIRECTS = 3
+_MAX_FOLLOW_REDIRECTS = 10  # publisher chains through doi.org run to several hops
 
 
 def _address_is_public(address) -> bool:
@@ -192,7 +195,7 @@ def _is_public_http_url(url: str) -> bool:
     """True only for an http(s) URL whose host is not localhost and whose every resolved address is public. For
     links from page content or imported lists, which are untrusted. A DNS answer can change between this check and the connect
     (rebinding); closing that needs pinning the connection to the validated address, which this does not do."""
-    if "\\" in url:  # urlparse and the HTTP client disagree about which host a backslash leaves
+    if not isinstance(url, str) or "\\" in url:  # urlparse and the HTTP client disagree about which host a backslash leaves
         return False
     try:
         parsed = urlparse(url)
@@ -215,17 +218,33 @@ def _is_public_http_url(url: str) -> bool:
         return False
 
 
+def _resolves(url: str) -> bool:
+    try:
+        socket.getaddrinfo((urlparse(url).hostname or "").rstrip("."), None)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _get_checked(url: str, failures: list[str]):
-    """GET an untrusted URL without credentials, following at most _MAX_FOLLOW_REDIRECTS redirects by hand so the
-    URL and every Location are validated (requests would otherwise follow them unchecked). The final response, or
-    None with why appended to `failures`."""
+    """GET a URL someone else supplied (a provider, a page or an imported list), without credentials, following at
+    most _MAX_FOLLOW_REDIRECTS redirects by hand so the URL and every Location are validated (requests would
+    otherwise follow them unchecked). Cookies set along the way are kept, scoped to their own hosts. The final
+    response, or None with why appended to `failures`."""
+    cookies = RequestsCookieJar()
     for _ in range(_MAX_FOLLOW_REDIRECTS + 1):
         if not _is_public_http_url(url):
+            if isinstance(url, str) and url.startswith(("http://", "https://")) and not _resolves(url):
+                failures.append("link_dead")
+                return None
             break
         try:
             response = fetch_with_retries(
                 "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30, allow_redirects=False,
+                cookies=cookies,
             )
+            if isinstance(response.cookies, CookieJar):
+                cookies.update(response.cookies)
             location = response.headers.get("Location")
             if response.status_code not in (301, 302, 303, 307, 308) or not location:
                 return response
@@ -255,29 +274,13 @@ def _fetch_followup_pdf(url: str, failures: list[str]) -> bytes | None:
     return None if response is None else _pdf_content(response, failures)
 
 
-def _download(
-    url: str, failures: list[str] | None = None, untrusted: bool = False, _follow_landing: bool = True,
-) -> bytes | None:
-    """The PDF at url, or None with why appended to `failures`. An `untrusted` url, and each redirect from it, must
-    be a public address."""
+def _download(url: str, failures: list[str] | None = None, _follow_landing: bool = True) -> bytes | None:
+    """The PDF at url, or None with why appended to `failures`. The URL and each redirect from it must be a public
+    address. A refused or failed download simply leaves the caller to try its next tier."""
     failures = [] if failures is None else failures
-    if untrusted:
-        response = _get_checked(url, failures)
-        if response is None:
-            return None
-    else:
-        try:
-            response = fetch_with_retries(
-                "GET", url, headers={"User-Agent": _USER_AGENT}, timeout=30,
-            )
-        except FetchError as err:
-            # Confirmed live 2026-09-02: a real "open access" URL (aeaweb.org)
-            # returned a permanent 403 -- fetch_with_retries() raises rather
-            # than returning a response for a non-retryable status. This tier
-            # simply didn't work for this paper; the caller falls through to
-            # the next tier / needs_manual, exactly like a non-PDF response.
-            failures.append(_error_reason(err))
-            return None
+    response = _get_checked(url, failures)
+    if response is None:
+        return None
     if response.status_code == 200 and not is_pdf_response(response) and _follow_landing:
         # A landing page, not a PDF: follow its advertised PDF link once, without credentials. Bot-blocking publishers still fail here and fall through to the
         # next tier / needs_manual exactly as before.
@@ -312,14 +315,12 @@ def _oa_candidates(work: Work, mailto: str, core_api_key: str | None, failures: 
 
 def resolve_full_text(
     work: Work | Candidate, mailto: str, core_api_key: str | None = None, deadline: float | None = None,
-    untrusted_urls: bool = False,
 ) -> AccessResult:
     """deadline, when given, is a time.monotonic() timestamp checked
     before each individual download attempt -- A.5's per-run budget was
     previously only checked between papers in discover.py's own loop, so
     one paper's full OA+arXiv chain under sustained 429s could
-    still run well past the budget before the next check. `untrusted_urls` is
-    for URLs from imported files and lists: see _download."""
+    still run well past the budget before the next check."""
     def _deadline_exhausted() -> bool:
         return deadline is not None and time.monotonic() >= deadline
 
@@ -333,7 +334,7 @@ def resolve_full_text(
         if _deadline_exhausted():
             cut_off = True
             break
-        content = _download(url, failures, untrusted_urls)
+        content = _download(url, failures)
         if content:
             return AccessResult(status="fetched", content=content, tier=tier)
 
@@ -342,7 +343,7 @@ def resolve_full_text(
         if _deadline_exhausted():
             cut_off = True
         else:
-            content = _download(arxiv_url, failures, untrusted_urls)
+            content = _download(arxiv_url, failures)
             if content:
                 return AccessResult(status="fetched", content=content, tier="arxiv")
 

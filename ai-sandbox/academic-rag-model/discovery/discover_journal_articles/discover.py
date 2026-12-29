@@ -220,23 +220,25 @@ def _warn_stopped(counts: dict, unrecorded: bool = False) -> None:
     """`unrecorded`: the reference check stopped part way, so some relevant papers are not in the manifest."""
     if counts["stopped_reason"]:
         print("WARNING: the time budget ran out before every relevant paper was tried; papers recorded as relevant "
-              "but not tried stay recorded as relevant. Fetch them with --acquire-relevant.")
+              "but not tried stay recorded as relevant. The next search run tries them, or fetch them now with "
+              "--acquire-relevant.")
     if unrecorded:
         print("WARNING: the reference check did not reach every paper, and those were not recorded: rerun the "
               "search for them (--acquire-relevant will not find them).")
 
 
 def _check_recorded(
-    manifest: dict, articles_dir, funnel: Funnel, deadline: float | None, counts: dict,
+    manifest: dict, targets: list[str], funnel: Funnel, deadline: float | None, counts: dict, held: list,
+    carried: set[str] = frozenset(),
 ) -> list[str]:
-    """The reference check for --acquire-relevant: the keys of the "relevant" entries that may be fetched. A held
-    or defective one is counted, listed in reference_check.md and left "relevant"."""
+    """The reference check for entries recorded earlier: the keys among `targets` that may be fetched. A held or
+    defective one is counted, added to `held` and left "relevant", out of the queue the next run takes up."""
     client = make_client()
     keys: list[str] = []
-    held: list[tuple[str, str]] = []
-    for key, entry in manifest.items():
-        if entry.get("status") != "relevant":
-            continue
+    for key in targets:
+        manifest[key]["fetch_pending"] = True  # what the deadline leaves unchecked stays queued
+    for key in targets:
+        entry = manifest[key]
         if deadline is not None and time.monotonic() >= deadline:
             counts["stopped_reason"] = "time_budget_exhausted"
             break
@@ -244,15 +246,15 @@ def _check_recorded(
         verdict, decision = identity_decision(candidate, client, True)
         if candidate.doi is None:
             counts["no_doi_unchecked"] += 1
-        funnel.count(source_of(candidate), f"identity_{verdict}")
+        funnel.count(source_of(candidate) + (" (carried over)" if key in carried else ""), f"identity_{verdict}")
         if verdict == "held":
+            entry.pop("fetch_pending", None)
             counts["reference_defect" if decision.outcome == "reference_defect" else "reference_held"] += 1
             held.append((build_citation(candidate), candidate.doi))
             continue
         if decision is not None and decision.caveat:
             entry["reference_check_note"] = decision.caveat
         keys.append(key)
-    write_reference_check_file(articles_dir, held)
     return keys
 
 
@@ -267,7 +269,10 @@ def _acquire_recorded(args: argparse.Namespace, mailto: str, core_api_key: str |
         keys = None
         if getattr(args, "check_references", False):
             checks = {"reference_held": 0, "reference_defect": 0, "no_doi_unchecked": 0, "stopped_reason": None}
-            keys = _check_recorded(manifest, args.articles_dir, funnel, deadline, checks)
+            held: list[tuple[str, str]] = []
+            targets = [k for k, e in manifest.items() if e.get("status") == "relevant"]
+            keys = _check_recorded(manifest, targets, funnel, deadline, checks, held)
+            write_reference_check_file(args.articles_dir, held)
         counts = acquire(args.articles_dir, manifest, keys, mailto, core_api_key,
                          deadline=deadline, funnel=funnel, zotero=_zotero_hook(args))
         stopped = checks.pop("stopped_reason", None)
@@ -296,7 +301,7 @@ def run(args: argparse.Namespace) -> dict:
     manifest = load_manifest(manifest_file)
     counts = {
         "retrieved": 0, "examined": 0, "accepted": 0, "already_seen": 0,
-        "fetched": 0, "needs_manual": 0, "stopped_reason": None,
+        "fetched": 0, "needs_manual": 0, "stopped_reason": None, "carried_over": 0,
         # Populated below with the on-disk path of every PDF this run
         # actually fetched -- run_all.py (TODO-0037) scopes its downstream
         # conversion/index-card stage to exactly these, never the whole
@@ -312,14 +317,23 @@ def run(args: argparse.Namespace) -> dict:
         relevant_keys = identify(args, query, _adapters(args, query, mailto), manifest, funnel,
                                  counts=counts, held=held, deadline=deadline)
         unrecorded = counts["stopped_reason"] is not None  # only the reference check stops identify
+        leftovers = [] if getattr(args, "no_fetch", False) else [
+            k for k, e in manifest.items()
+            if e.get("status") == "relevant" and e.get("fetch_pending") and k not in relevant_keys
+        ]
+        counts["carried_over"] = len(leftovers)
+        if leftovers:
+            print(f"Also trying {len(leftovers)} paper(s) that an earlier run did not get to.")
+        carried = set(leftovers)
         if getattr(args, "check_references", False):
+            leftovers = _check_recorded(manifest, leftovers, funnel, deadline, counts, held, carried)
             write_reference_check_file(args.articles_dir, held)
         if getattr(args, "no_fetch", False):
             print(f"Not fetching (--no-fetch): {len(relevant_keys)} paper(s) recorded as relevant; fetch them "
                   "with `python -m discovery.discover_journal_articles.discover --acquire-relevant`.")
         else:
-            acquired = acquire(args.articles_dir, manifest, relevant_keys, mailto, core_api_key,
-                               deadline=deadline, funnel=funnel, zotero=_zotero_hook(args))
+            acquired = acquire(args.articles_dir, manifest, leftovers + relevant_keys, mailto, core_api_key,
+                               deadline=deadline, funnel=funnel, zotero=_zotero_hook(args), carried=carried)
             for name in ("fetched", "needs_manual", "fetched_paths"):
                 counts[name] = acquired[name]
             counts["stopped_reason"] = counts["stopped_reason"] or acquired["stopped_reason"]

@@ -56,22 +56,30 @@ def _file_name(manifest: dict, key: str, candidate: Candidate, folder: str) -> s
 def acquire(
     articles_dir, manifest: dict, keys: list[str] | None, mailto: str, core_api_key: str | None,
     deadline: float | None = None, funnel: Funnel | None = None, zotero=None, topic_matcher=None,
+    carried: set[str] = frozenset(),
 ) -> dict:
     """Takes every "relevant" entry, or those among `keys`. `deadline` is a time.monotonic() timestamp checked
     before each entry and before each download; an entry not reached, or not tried in full, stays "relevant". `zotero`, when given, is called with
     (candidate, pdf_path, folder_name) after a fetch. `skipped_no_url` counts the needs_manual entries that had
-    nothing to try. `fetched_tiers` names the source of each file in `fetched_paths`, in the same order."""
+    nothing to try. Every entry taken is marked
+    "fetch_pending" until it ends fetched or needs_manual, so one cut off by the time budget or a crash is tried by
+    the next search run. `carried` are such leftovers: the funnel counts them apart. `fetched_tiers` names the source of each file in `fetched_paths`, in the same order."""
     counts = {"fetched": 0, "needs_manual": 0, "skipped_no_url": 0, "fetched_paths": [], "fetched_tiers": [],
               "stopped_reason": None}
 
+    targets = [k for k in (list(manifest) if keys is None else keys)
+               if (manifest.get(k) or {}).get("status") == "relevant"]
+    for k in targets:
+        manifest[k]["fetch_pending"] = True
+
     def count(candidate: Candidate, stage: str) -> None:
         if funnel is not None:
-            funnel.count(source_of(candidate), stage)
+            funnel.count(source_of(candidate) + (" (carried over)" if key in carried else ""), stage)
 
     project_folders = load_project_folders(articles_dir)
     topic_matcher = topic_matcher or lazy_topic_matcher(articles_dir)
 
-    for key in list(manifest) if keys is None else keys:
+    for key in targets:
         entry = manifest.get(key)
         if not entry or entry.get("status") != "relevant":
             continue
@@ -104,7 +112,7 @@ def acquire(
             counts["skipped_no_url"] += 1
         else:
             count(candidate, "fetch_attempted")
-            result = resolve_full_text(target, mailto, core_api_key, deadline=deadline, untrusted_urls=untrusted)
+            result = resolve_full_text(target, mailto, core_api_key, deadline=deadline)
             if result.cut_off:  # not every URL was tried, so the entry stays "relevant"
                 counts["stopped_reason"] = "time_budget_exhausted"
                 break
