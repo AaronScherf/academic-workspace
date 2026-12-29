@@ -111,7 +111,9 @@ or `--all-courses` to widen the reuse pool. The report makes no model calls
 and writes only its JSON output.
 
 A linked book and its chapters share a family in passage search. After
-deduplication one family can supply at most `ceil(top_k / 2)` passages.
+deduplication, search initially takes at most `ceil(top_k / 2)` passages per
+family. If fewer than `top_k` results survive that cap, search fills the
+remaining slots with skipped passages in score order.
 Passage page ranges are zero-based PDF positions and include the starting
 page. Use scoped plans for maintenance on an existing corpus. A plain
 `rebuild` can regenerate unrelated cards, even with the fix that preserves
