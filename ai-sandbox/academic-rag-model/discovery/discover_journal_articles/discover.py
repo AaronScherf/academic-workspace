@@ -48,6 +48,8 @@ from discovery.discover_journal_articles.relevance import (
 )
 from discovery.discover_journal_articles.sources import search_all
 from discovery.discover_journal_articles.sources.base import SourceAdapter
+from discovery.discover_journal_articles.sources.crossref import CrossrefAdapter
+from discovery.discover_journal_articles.sources.datacite import DataCiteAdapter
 from discovery.discover_journal_articles.sources.file_import import SUPPORTED_SUFFIXES, FileImportAdapter
 from discovery.discover_journal_articles.sources.openalex import OpenAlexAdapter
 from discovery.discover_journal_articles.topic_routing import pdf_filename, route_to_folder
@@ -123,13 +125,18 @@ def _query_for(args: argparse.Namespace) -> Query:
     return query
 
 
+_SEARCH_SOURCES = {"openalex": OpenAlexAdapter, "crossref": CrossrefAdapter, "datacite": DataCiteAdapter}
+
+
 def _adapters(args: argparse.Namespace, query: Query, mailto: str) -> list[SourceAdapter]:
     adapters: list[SourceAdapter] = []
     import_file = getattr(args, "import_file", None)
     if import_file:  # first, so the run's ceilings cannot be used up before the owner's list is read
         adapters.append(FileImportAdapter(import_file, args.import_label, mailto))
     if query.topics or query.authors or query.seeds:
-        adapters.append(OpenAlexAdapter(mailto))
+        # In the order named: the run's ceilings are shared, so an earlier source can use them up.
+        names = dict.fromkeys(getattr(args, "source", None) or ["openalex"])
+        adapters.extend(_SEARCH_SOURCES[name](mailto) for name in names)
     return adapters
 
 
@@ -449,6 +456,9 @@ def main():
                              "download nothing.")
     parser.add_argument("--acquire-relevant", action="store_true",
                         help="Skip the search and fetch every manifest entry recorded as relevant.")
+    parser.add_argument("--source", action="append", choices=sorted(_SEARCH_SOURCES),
+                        help="Where to search (repeatable; default openalex). Sources are read in the order given "
+                             "and share the run's ceilings. Seeds are only followed by openalex.")
     parser.add_argument("--import-file", metavar="PATH",
                         help="Also take candidates from a hand-exported .ris, .bib or .csv list.")
     parser.add_argument("--import-label", metavar="NAME",

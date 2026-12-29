@@ -56,6 +56,12 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
   it locally with `sentence-transformers`, with no Gemini API cost.
 - `--relevance-threshold` (default `0.5`), `--max-results` (default `100`) and `--max-examined` (default `300`) control
   the two-layer volume cap; a run that reaches either ceiling reads no further, and prints and logs that -- tune the threshold against a few real runs before trusting the default.
+- `--source openalex|crossref|datacite` (repeatable) picks where to search; the default is `openalex` alone. Sources are
+  read one after another in the order given and share both ceilings, so a later source is reached only if the earlier
+  ones have not filled them. Crossref and DataCite take topics and authors, not seeds. Crossref is asked for documents
+  (articles, preprints, reports, books) and DataCite leaves out datasets and software. A contact address
+  (`--mailto` or `OPENALEX_CONTACT_EMAIL`) is sent to both for their higher rate limits. Neither gives a download link
+  for most records, so the fetch relies on the DOI lookups in the access chain.
 - `--import-file PATH --import-label NAME` also takes candidates from a hand-exported `.ris`, `.bib` or `.csv` list (CSV
   needs a `Title` column), as source `file:NAME`. Titled records are read before any OpenAlex results
   and scored like the rest, until `--max-results` or `--max-examined` is reached: raise both for a long list. A record lacking a DOI or an abstract is looked up in OpenAlex and Crossref, and filled only from a
@@ -82,7 +88,7 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
 `query -> source adapters -> known filter and scoring -> identity check and record -> acquire -> funnel report`
 
 1. **Query** (`query.py`): what to look for, independent of the source that answers it.
-2. **Adapters** (`sources/`): the file list and OpenAlex yield `Candidate` records (`candidate.py`).
+2. **Adapters** (`sources/`): the file list and the chosen sources yield `Candidate` records (`candidate.py`).
 3. **Scoring** (`relevance.py`): documents already in the manifest are skipped first, then the rest are scored and cut by
    the threshold and caps.
 4. **Identity and record** (`identity.py`, `manifest.py`): the optional reference check, then a manifest entry with
@@ -122,7 +128,7 @@ Each rate is a share of the previous stage, and a source that fetched under half
 
 **Adding a source.** Write one module in `sources/` implementing the `SourceAdapter` protocol (`sources/base.py`):
 `name`, `supports` (any of `topic`, `author`, `seed`), `returns_abstracts`, `has_citation_graph`, and a lazy
-`search(query, batch_size)` yielding `Candidate`s. Construct it in `discover._adapters`. Test it against recorded
+`search(query, batch_size)` yielding `Candidate`s. Add it to `discover._SEARCH_SOURCES`. Test it against recorded
 answers, with no live network, as in `tests/discovery/discover_journal_articles/test_sources.py`.
 
 **Measuring the threshold.** `python -m tools.relevance_sample --seen <seen.json> --out <sample.json>` draws recorded
