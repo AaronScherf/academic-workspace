@@ -22,6 +22,7 @@ _LANDING_INPUTS = frozenset({
     "reference_checker/review.py",
     "core/indexer/review_envelope.py",
     "reference_checker/checker.py",
+    "core/env/openalex.py",
     "tests/tools/git_fixture.py",
 })
 
