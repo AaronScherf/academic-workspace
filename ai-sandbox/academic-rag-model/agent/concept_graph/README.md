@@ -2,16 +2,20 @@
 
 ## Status
 
-2026-12-01. The graph viewer and review merge are implemented. Conditional edges and typed prerequisites are represented explicitly. Course adapters and staged proposals were exercised on two course graphs.
+**Microeconomics, December 30, 2026.** The [published graph](https://aaronscherf.github.io/microecon-concept-graph/)
+has 187 concepts and 360 connections across 16 sections (build `b9114b9c1bdb`). Part B adds 83 concepts and eight
+section summaries, from efficiency and the Edgeworth box through social choice. All 201 active connections that
+touch Part B received a supporting verdict from an independent AI critic and remain proposed pending human review.
+The broader syllabus gap review and decisions about optional topics remain open.
 
-A study aid for a course (first built for microeconomics): a directed **concept graph** whose nodes are the course's
-key ideas (binary relation, preorder, WARP, Szpilrajn extension, ... up through demand) and whose edges say how they
-connect and **under what conditions** one implies another. It is read by people, in a single self-contained
-HTML page, and reviewed by colleagues through that page.
+**Econometrics.** A [separate graph](https://aaronscherf.github.io/econometrics-concept-graph-site/) uses the same
+pipeline. The microeconomics release counts and review status apply to the microeconomics graph.
 
-This package has two halves: the **core** (data, validation, viewer, review loop, repo scaffolding) and the
-**drafting stages** (`seed`, `fill`, `link`, `critic`) that propose nodes, explanations and edges from the
-corpus for people to review. Nothing a stage writes is ever `verified`.
+The reusable pipeline builds a directed **concept graph** whose nodes are course ideas and whose edges explain
+how they connect and **under what conditions** one implies another. The core handles data, validation, the
+self-contained HTML viewer, review merging, and graph repository scaffolding. Use `seed`, `fill`, and `link` to
+draft concepts, explanations, and connections from course material, `critic` for an independent AI check of
+proposed connections, and `summary` for section summaries. Human review determines which proposals are verified.
 
 All commands run from `ai-sandbox/academic-rag-model/` as modules:
 
@@ -248,7 +252,7 @@ Layouts: the Layout dropdown offers Spread, Section rows, By section and Course 
 `config/layouts/<name>.json` (`{"name": ..., "positions": {id: {"x": n, "y": n}}}`), which `build` validates and
 embeds. "Download layout" saves the current positions in that format; dragged positions are kept per browser.
 
-Summaries: `collect summary` writes one card per section (8 today); `submit` stores the paragraph as the section's
+Summaries: `collect summary` writes one card per section; `submit` stores the paragraph as the section's
 `summary` with a hash of its members, and `validate` warns when a summary is missing or stale. The page never shows
 composed summaries.
 
