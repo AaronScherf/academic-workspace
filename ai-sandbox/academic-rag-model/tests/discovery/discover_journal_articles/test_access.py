@@ -10,8 +10,10 @@ from discovery.discover_journal_articles.access import (
     try_core,
     try_semantic_scholar,
     try_unpaywall,
+    try_zenodo,
 )
 from discovery.discover_journal_articles.discovery import Work
+from discovery.discover_journal_articles.http_utils import FetchError
 
 
 @pytest.fixture(autouse=True)
@@ -135,6 +137,51 @@ class TestTryCore(unittest.TestCase):
         _, kwargs = mock_fetch.call_args
         self.assertEqual(kwargs["headers"], {"Authorization": "Bearer my-api-key"})
         self.assertEqual(kwargs["params"], {"q": 'doi:"10.1/abc"'})
+
+
+def _zenodo_record(*files, access="open"):
+    """Shaped as GET /api/records/12768 answered on 2026-12-30."""
+    record = {"metadata": {"access_right": access}, "files": [
+        {"key": key, "size": size, "links": {"self": f"https://zenodo.org/api/records/1/files/{key}/content"}}
+        for key, size in files]}
+    return MagicMock(status_code=200, json=MagicMock(return_value=record))
+
+
+@patch("discovery.discover_journal_articles.access.fetch_with_retries")
+class TestTryZenodo(unittest.TestCase):
+    def test_gives_the_largest_pdf_of_an_open_record(self, mock_fetch):
+        mock_fetch.return_value = _zenodo_record(("annex.pdf", 10), ("data.csv", 900), ("Paper.PDF", 500))
+        self.assertEqual(try_zenodo("10.5281/zenodo.12768"),
+                         "https://zenodo.org/api/records/1/files/Paper.PDF/content")
+        self.assertEqual(mock_fetch.call_args.args, ("GET", "https://zenodo.org/api/records/12768"))
+
+    def test_other_dois_are_not_asked_about(self, mock_fetch):
+        for doi in (None, "10.1/abc", "10.5281/zenodo.12a", "10.5281/other.1"):
+            self.assertIsNone(try_zenodo(doi))
+        mock_fetch.assert_not_called()
+
+    def test_nothing_from_a_record_that_is_not_open(self, mock_fetch):
+        for access in ("closed", "embargoed", "restricted", None):
+            mock_fetch.return_value = _zenodo_record(("paper.pdf", 5), access=access)
+            self.assertIsNone(try_zenodo("10.5281/zenodo.1"))
+
+    def test_nothing_from_a_record_without_a_pdf(self, mock_fetch):
+        mock_fetch.return_value = _zenodo_record(("data.zip", 5))
+        self.assertIsNone(try_zenodo("10.5281/zenodo.1"))
+
+    def test_a_failed_lookup_is_noted(self, mock_fetch):
+        mock_fetch.side_effect = FetchError("boom", status_code=500)
+        failures = []
+        self.assertIsNone(try_zenodo("10.5281/zenodo.1", failures))
+        self.assertEqual(failures, ["unknown"])
+
+    def test_the_chain_downloads_from_zenodo_before_asking_the_aggregators(self, mock_fetch):
+        mock_fetch.return_value = _zenodo_record(("paper.pdf", 5))
+        with patch("discovery.discover_journal_articles.access._download", return_value=b"%PDF-") as download:
+            result = resolve_full_text(_work(doi="10.5281/zenodo.1"), "me@example.org")
+        self.assertEqual((result.status, result.tier), ("fetched", "zenodo"))
+        self.assertEqual(mock_fetch.call_count, 1)
+        download.assert_called_once()
 
 
 class TestTryArxivUrl(unittest.TestCase):

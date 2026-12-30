@@ -43,6 +43,8 @@ from discovery.discover_journal_articles.http_utils import (
 
 _UNPAYWALL_BASE = "https://api.unpaywall.org/v2"
 _SEMANTIC_SCHOLAR_BASE = "https://api.semanticscholar.org/graph/v1/paper"
+_ZENODO_BASE = "https://zenodo.org/api/records"
+_ZENODO_DOI_RE = re.compile(r"10\.5281/zenodo\.(\d+)", re.IGNORECASE)
 _CORE_BASE = "https://api.core.ac.uk/v3/search/works"
 
 # Confirmed live 2026-09-03: a real CORE.ac.uk downloadUrl 403'd with
@@ -103,6 +105,28 @@ def try_unpaywall(doi: str | None, mailto: str, failures: list[str] | None = Non
     if response.status_code != 200:
         return None
     return (response.json().get("best_oa_location") or {}).get("url_for_pdf")
+
+
+def try_zenodo(doi: str | None, failures: list[str] | None = None) -> str | None:
+    """The PDF of an open Zenodo record, for a Zenodo DOI. Its DOI record has no file link and the services below
+    often have none either. Of several PDFs the largest is taken, as the others are usually annexes."""
+    match = _ZENODO_DOI_RE.fullmatch(doi or "")
+    if not match:
+        return None
+    try:
+        response = fetch_with_retries("GET", f"{_ZENODO_BASE}/{match.group(1)}")
+    except FetchError as err:
+        _note_lookup_failure(err, failures)
+        return None
+    if response.status_code != 200:
+        return None
+    record = response.json()
+    if (record.get("metadata") or {}).get("access_right") != "open":
+        return None
+    pdfs = [f for f in record.get("files") or [] if (f.get("key") or "").lower().endswith(".pdf")]
+    if not pdfs:
+        return None
+    return (max(pdfs, key=lambda f: f.get("size") or 0).get("links") or {}).get("self")
 
 
 def try_semantic_scholar(doi: str | None, failures: list[str] | None = None) -> str | None:
@@ -321,6 +345,9 @@ def _oa_candidates(work: Work, mailto: str, core_api_key: str | None, failures: 
     core finding)."""
     if work.oa_url:
         yield "open_access", work.oa_url
+    url = try_zenodo(work.doi, failures)
+    if url:
+        yield "zenodo", url
     url = try_unpaywall(work.doi, mailto, failures)
     if url:
         yield "unpaywall", url

@@ -238,7 +238,7 @@ python -m discovery.discover_journal_articles.snowball confirm
 ```
 
 Fetches full text only for checked candidates, through the same acquire step as `discover` (an open-access URL from
-OpenAlex, then Unpaywall -> Semantic Scholar -> CORE.ac.uk -> arXiv), so a failure records `failure_reason`. A confirmed candidate that can't be auto-fetched lands in
+OpenAlex, then the Zenodo record for a Zenodo DOI -> Unpaywall -> Semantic Scholar -> CORE.ac.uk -> arXiv), so a failure records `failure_reason`. A confirmed candidate that can't be auto-fetched lands in
 `needs_manual_downloads.md` exactly like any other route's outcome --
 nothing downstream treats a snowball-sourced paper any differently once
 you've confirmed it.
