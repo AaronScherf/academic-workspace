@@ -184,6 +184,32 @@ class TestTryZenodo(unittest.TestCase):
         download.assert_called_once()
 
 
+class TestZenodoOctetStream(unittest.TestCase):
+    """Zenodo serves record files as application/octet-stream (seen 2026-12-30)."""
+
+    def _fetched(self, url, content=_REAL_PDF_BYTES):
+        response = MagicMock(status_code=200, content=content,
+                             headers={"Content-Type": "application/octet-stream"})
+        with patch("discovery.discover_journal_articles.access.fetch_with_retries", return_value=response), \
+                patch("discovery.discover_journal_articles.access._public_after_lookup_retries", return_value=True):
+            return resolve_full_text(_work(doi=None, oa_url=url), "me@example.org").content
+
+    def test_a_zenodo_file_link_gives_the_pdf(self):
+        for url in ("https://zenodo.org/api/records/1/files/p.pdf/content",
+                    "https://zenodo.org/records/1/files/p.pdf?download=1"):
+            self.assertEqual(self._fetched(url), _REAL_PDF_BYTES, url)
+
+    def test_the_bytes_must_still_be_a_pdf(self):
+        self.assertIsNone(self._fetched("https://zenodo.org/records/1/files/p.pdf", b"MZ not a pdf"))
+
+    def test_other_links_still_need_the_pdf_label(self):
+        for url in ("https://example.org/records/1/files/p.pdf",
+                    "https://zenodo.org.example.org/records/1/files/p.pdf",
+                    "http://zenodo.org/records/1/files/p.pdf",
+                    "https://zenodo.org/communities/x/p.pdf"):
+            self.assertIsNone(self._fetched(url), url)
+
+
 class TestTryArxivUrl(unittest.TestCase):
     def test_builds_pdf_url(self):
         self.assertEqual(try_arxiv_url("2401.12345"), "https://arxiv.org/pdf/2401.12345.pdf")

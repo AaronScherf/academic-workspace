@@ -13,7 +13,8 @@ CORE.ac.uk but deliberately not built: it has no single-DOI lookup API
 and its content is already harvested into CORE.ac.uk's own index, so a
 dedicated integration would add real engineering cost for likely
 redundant coverage. A response that isn't actually application/pdf (a
-login or landing page) is never written to disk.
+login or landing page) is never written to disk. Zenodo file links are the
+one exception on the label (_labelled_pdf); their bytes are still checked.
 
 An institutional-proxy (EZProxy) tier and its download pacing were removed
 2026-12-07: the tier never worked in practice and implied that gated papers
@@ -44,6 +45,7 @@ from discovery.discover_journal_articles.http_utils import (
 _UNPAYWALL_BASE = "https://api.unpaywall.org/v2"
 _SEMANTIC_SCHOLAR_BASE = "https://api.semanticscholar.org/graph/v1/paper"
 _ZENODO_BASE = "https://zenodo.org/api/records"
+_ZENODO_FILE_PATH_RE = re.compile(r"/(api/)?records/\d+/files/")
 _ZENODO_DOI_RE = re.compile(r"10\.5281/zenodo\.(\d+)", re.IGNORECASE)
 _CORE_BASE = "https://api.core.ac.uk/v3/search/works"
 
@@ -301,11 +303,22 @@ def _get_checked(url: str, failures: list[str]):
     return None
 
 
-def _pdf_content(response, failures: list[str]) -> bytes | None:
+def _labelled_pdf(response, url: str) -> bool:
+    """Whether the response to `url` is offered as a PDF. Zenodo labels its record files
+    application/octet-stream, so for those links only that label is enough; the bytes are checked either way."""
+    if is_pdf_response(response):
+        return True
+    parts = urlparse(url)
+    return (parts.scheme == "https" and parts.hostname == "zenodo.org"
+            and bool(_ZENODO_FILE_PATH_RE.match(parts.path))
+            and "application/octet-stream" in response.headers.get("Content-Type", "").lower())
+
+
+def _pdf_content(response, url: str, failures: list[str]) -> bytes | None:
     if response.status_code != 200:
         failures.append("unknown")
         return None
-    if not is_pdf_response(response) or not is_valid_pdf_bytes(response.content):
+    if not _labelled_pdf(response, url) or not is_valid_pdf_bytes(response.content):
         failures.append("no_file_offered")
         return None
     return response.content
@@ -314,7 +327,7 @@ def _pdf_content(response, failures: list[str]) -> bytes | None:
 def _fetch_followup_pdf(url: str, failures: list[str]) -> bytes | None:
     """Fetches a page-advertised PDF link; it comes from page content, so it is always checked."""
     response = _get_checked(url, failures)
-    return None if response is None else _pdf_content(response, failures)
+    return None if response is None else _pdf_content(response, url, failures)
 
 
 def _download(url: str, failures: list[str] | None = None, _follow_landing: bool = True) -> bytes | None:
@@ -324,7 +337,7 @@ def _download(url: str, failures: list[str] | None = None, _follow_landing: bool
     response = _get_checked(url, failures)
     if response is None:
         return None
-    if response.status_code == 200 and not is_pdf_response(response) and _follow_landing:
+    if response.status_code == 200 and not _labelled_pdf(response, url) and _follow_landing:
         # A landing page, not a PDF: follow its advertised PDF link once, without credentials. Bot-blocking publishers still fail here and fall through to the
         # next tier / needs_manual exactly as before.
         pdf_url = _citation_pdf_url(response)
@@ -332,7 +345,7 @@ def _download(url: str, failures: list[str] | None = None, _follow_landing: bool
             return _fetch_followup_pdf(pdf_url, failures)
         failures.append("no_file_offered")
         return None
-    return _pdf_content(response, failures)
+    return _pdf_content(response, url, failures)
 
 
 def _oa_candidates(work: Work, mailto: str, core_api_key: str | None, failures: list[str]):
