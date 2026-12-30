@@ -2,7 +2,7 @@
 worldbank.py
 The World Bank Documents & Reports source: topics only, through GET /api/v3/wds
 with offset paging, limited to publications and research (the rest is project
-paperwork). The documentation shows no answer layout; the field shapes here are
+paperwork) and leaving out briefs. The documentation shows no answer layout; the field shapes here are
 those the API returned on 2026-12-29. Non-commercial use only, with attribution:
 https://www.worldbank.org/en/about/legal/terms-and-conditions
 """
@@ -21,6 +21,8 @@ _KINDS = {
     "Policy Research Working Paper": "working_paper", "Working Paper": "working_paper",
     "Journal Article": "journal_article",
 }
+# Two or three page web summaries of a project or study, not the study itself.
+_EXCLUDED_DOCTYPES = frozenset({"Brief"})
 _PAUSE_SECONDS = 1.0  # no published limit beyond "reasonable request volume"
 
 
@@ -62,7 +64,7 @@ def _author(name: str) -> str:
 def _candidate(record: dict, query_label: str) -> Candidate | None:
     doc_id = str(record.get("id") or "")
     title = plain_text(record.get("display_title"))
-    if not (doc_id and title):
+    if not (doc_id and title) or record.get("docty") in _EXCLUDED_DOCTYPES:
         return None
     authors = [_author(a.get("author") or "") for a in (record.get("authors") or {}).values()]
     abstract = plain_text((record.get("abstracts") or {}).get("cdata!"))

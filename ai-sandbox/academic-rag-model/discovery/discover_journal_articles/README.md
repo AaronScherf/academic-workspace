@@ -59,7 +59,7 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
 - `--source openalex|crossref|datacite|worldbank` (repeatable) picks where to search; the default is `openalex` alone. Sources are
   read one after another in the order given and share both ceilings, so a later source is reached only if the earlier
   ones have not filled them. Crossref and DataCite take topics and authors, not seeds; World Bank takes topics only, is limited to its publications
-  and research, and is for non-commercial use with attribution. Crossref is asked for documents
+  and research without briefs, and is for non-commercial use with attribution. Crossref is asked for documents
   (articles, preprints, reports, books) and DataCite leaves out datasets and software. A contact address
   (`--mailto` or `OPENALEX_CONTACT_EMAIL`) is sent to both for their higher rate limits. Neither gives a download link
   for most records, so the fetch relies on the DOI lookups in the access chain (World Bank does give one).

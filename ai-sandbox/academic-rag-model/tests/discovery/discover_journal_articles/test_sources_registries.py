@@ -218,10 +218,16 @@ class TestWorldBankAdapter(_Fetch):
         self.assertEqual((found.source, found.query_label), ("worldbank", "cash"))
 
     def test_a_record_without_optional_fields_is_kept(self):
-        self.fetch.return_value = _wb_page(_wb_document(1, docty="Brief"))
+        self.fetch.return_value = _wb_page(_wb_document(1, docty="Report"))
         (found,) = WorldBankAdapter(None).search(Query(topics=["cash"]), 5)
         self.assertEqual((found.doi, found.abstract, found.authors, found.oa_url, found.is_oa, found.kind),
                          (None, None, [], None, False, "report"))
+
+    def test_leaves_out_briefs_and_keeps_paging_past_them(self):
+        self.fetch.side_effect = [_wb_page(_wb_document(1, docty="Brief"), total=2),
+                                  _wb_page(_wb_document(2, docty="Journal Article"), total=2)]
+        found = list(WorldBankAdapter(None).search(Query(topics=["cash"]), 1))
+        self.assertEqual([c.source_id for c in found], ["2"])
 
     def test_asks_for_publications_and_pages_by_offset(self):
         self.fetch.side_effect = [_wb_page(_wb_document(1), _wb_document(2), total=3),
