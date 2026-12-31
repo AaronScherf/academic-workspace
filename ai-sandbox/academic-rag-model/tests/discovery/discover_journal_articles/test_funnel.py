@@ -1,3 +1,4 @@
+import unittest
 import argparse
 from unittest.mock import MagicMock, patch
 
@@ -6,6 +7,7 @@ import pytest
 from discovery.discover_journal_articles.access import AccessResult
 from discovery.discover_journal_articles.discover import run
 from discovery.discover_journal_articles.discovery import Work
+from discovery.discover_journal_articles import funnel
 from discovery.discover_journal_articles.funnel import STAGES, Funnel, format_report, load_runs
 from discovery.discover_journal_articles.query import Query
 from discovery.discover_journal_articles.relevance import ScoredCandidate, select_relevant_works
@@ -250,3 +252,10 @@ def test_old_records_without_the_new_fields_still_report():
     record = _funnel().record()
     del record["ceiling_reached"], record["duplicates"]
     assert "Duplicates" not in format_report([record])
+
+
+class TestScrubAppname(unittest.TestCase):
+    def test_redacts_the_appname_in_a_connection_error(self):
+        text = "Max retries exceeded with url: /v2/reports?appname=my-app-x7 (Caused by NewConnectionError)"
+        self.assertEqual(funnel.scrub(text),
+                         "Max retries exceeded with url: /v2/reports?appname=REDACTED (Caused by NewConnectionError)")

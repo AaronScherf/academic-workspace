@@ -24,7 +24,7 @@ _OUTCOME_STAGES = {"identity_confirmed", "identity_held", "identity_unchecked", 
 _ACQUIRE_STAGES = ("fetch_attempted", "fetched", "needs_manual", "failed")
 _LOW_FETCH_SHARE = 0.5
 # Query parameters that carry the owner's address or a key (mailto, email, api_key, access_token...).
-_SECRET_PARAM_RE = re.compile(r"""([?&][\w.-]*(?:mailto|email|key|token)=)[^&\s'"]+""", re.IGNORECASE)
+_SECRET_PARAM_RE = re.compile(r"""([?&][\w.-]*(?:mailto|email|key|token|appname)=)[^&\s'"]+""", re.IGNORECASE)
 
 
 def scrub(text: str) -> str:
