@@ -48,6 +48,7 @@ def test_branch_that_deletes_the_marker_is_still_judged(repo):
 @pytest.mark.parametrize("mount", [
     "ai-sandbox/academic-rag-model/docs", "ai-sandbox/academic-hub",
     "ai-sandbox/research", "ai-sandbox/academic-network", "ai-sandbox/personal-website", "ai-sandbox/trading",
+    "ai-sandbox/virtual-reality",
 ])
 def test_forced_add_under_each_private_mount_is_refused(repo, mount):
     (repo / ".public-repo").touch()

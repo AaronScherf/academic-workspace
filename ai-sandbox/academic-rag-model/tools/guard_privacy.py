@@ -18,6 +18,7 @@ PRIVATE_MOUNTS = (
     "ai-sandbox/academic-network",
     "ai-sandbox/personal-website",
     "ai-sandbox/trading",
+    "ai-sandbox/virtual-reality",
 )
 FIXES = {
     "M1": "Remove the private mount path.",

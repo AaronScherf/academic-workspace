@@ -113,6 +113,7 @@ would do and the right route is unclear, ask the owner.
 | `academic-workspace-research` | Private | `ai-sandbox/research/` | Direct commits on `main`; agents may push; its `pre-push` hook runs the citation gate |
 | Project repositories | Mixed | `ai-sandbox/research/independent-research/projects/<name>/` | Each its own repository, ignored by the research repository; follow its own `AGENTS.md`/`protocol.md`, or ask |
 | `AaronScherf.github.io` | Public | `ai-sandbox/personal-website/AaronScherf.github.io/` | Branch + worktree, `tools.land_website check`, owner approves the change ID, `land` pushes |
+| `academic-workspace-vr` | Private | `ai-sandbox/virtual-reality/` | Direct commits on `main`; agents may push |
 | `academic-network`, `trading` | Private, no remote | `ai-sandbox/academic-network/`, `ai-sandbox/trading/` | Own repositories; follow their own instructions |
 
 - The public repository ignores every private path above, so `git status` at the root never shows their changes.
@@ -136,7 +137,8 @@ writing: one task, one branch, one worktree, one writer; integration is serializ
 direct commits on `main` instead (see the table above).
 
 - **Private folders.** `ai-sandbox/academic-rag-model/docs/`, `ai-sandbox/academic-hub/`, `ai-sandbox/research/`,
-  `ai-sandbox/academic-network/`, `ai-sandbox/trading/`, and any other Git repository under `ai-sandbox/` except the public
+  `ai-sandbox/academic-network/`, `ai-sandbox/trading/`,
+  `ai-sandbox/virtual-reality/`, and any other Git repository under `ai-sandbox/` except the public
   `ai-sandbox/personal-website/` hold private data. They may be absent; a worktree
   never contains the ones that are separate repositories, so look in the main checkout before concluding one is missing.
   A rule that names a file in them applies when that file exists. Do not read them unless the task is about them, and

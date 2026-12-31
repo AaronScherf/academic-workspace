@@ -53,6 +53,7 @@ def test_public_ignore_blocks_mounts_and_secrets(public_checkout):
         "ai-sandbox/academic-network/private.md",
         "ai-sandbox/personal-website/private.md",
         "ai-sandbox/trading/private.md",
+        "ai-sandbox/virtual-reality/private.md",
         "ai-sandbox/.env", ".mcp.json", ".claude/settings.local.json",
         ".worktrees/task/x", "local/.reports/report.json", "local/__pycache__/x.pyc",
     ]

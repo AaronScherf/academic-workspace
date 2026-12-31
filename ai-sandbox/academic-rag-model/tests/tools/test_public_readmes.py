@@ -15,6 +15,7 @@ PRIVATE_PREFIXES = (
     "ai-sandbox/research/",
     "ai-sandbox/personal-website/",
     "ai-sandbox/trading/",
+    "ai-sandbox/virtual-reality/",
     "ai-sandbox/.obsidian/",
 )
 
