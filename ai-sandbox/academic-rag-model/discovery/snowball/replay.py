@@ -1,7 +1,7 @@
 """
 replay.py
-Offline support for the recorded test (design section 7). `RecordingGraph` wraps a real citation graph and saves every
-answer to a JSON file; `FixtureGraph` serves those answers back with no network and raises KeyError for anything not
+Offline support for the recorded test (design section 7). `RecordingGraph` wraps a real citation graph, appends every
+answer to a JSON-lines file and serves a saved answer instead of asking again; `FixtureGraph` serves those answers back with no network and raises KeyError for anything not
 recorded; `replay` takes a run's round log and says, for each stopping rule, where it would have stopped and how much
 recall that gave up. Using `RecordingGraph` on a live graph is a paid-quota step that needs the owner's go-ahead.
 
@@ -22,13 +22,27 @@ from discovery.snowball.stopping import Rule
 _METHODS = ("references", "citations")
 
 
+def load_answers(path) -> dict[str, dict[str, list[dict]]]:
+    """method -> paper id -> the saved candidates; a later line for the same question wins."""
+    answers: dict[str, dict[str, list[dict]]] = {m: {} for m in _METHODS}
+    path = Path(path)
+    if path.exists():
+        with open(path, encoding="ascii") as handle:
+            for line in handle:
+                row = json.loads(line)
+                answers[row["method"]][row["id"]] = row["answer"]
+    return answers
+
+
 class FixtureGraph:
     has_citation_graph = True
     calls = 0
 
     def __init__(self, path, name: str = "fixture"):
         self.name = name
-        self._answers = json.loads(Path(path).read_text(encoding="ascii"))
+        if not Path(path).exists():
+            raise FileNotFoundError(path)
+        self._answers = load_answers(path)
 
     def _serve(self, method: str, paper_id: str, limit: int) -> Iterator[Candidate]:
         self.calls += 1
@@ -42,13 +56,14 @@ class FixtureGraph:
 
 
 class RecordingGraph:
+    """An empty saved answer is asked again, because an adapter also answers nothing when a lookup fails. A saved
+    answer is served whatever `limit` it was recorded with, so keep one per-seed limit per file."""
+
     has_citation_graph = True
 
     def __init__(self, inner, path):
         self.inner, self.path, self.name = inner, Path(path), inner.name
-        self._answers: dict[str, dict[str, list[dict]]] = {m: {} for m in _METHODS}
-        if self.path.exists():
-            self._answers.update(json.loads(self.path.read_text(encoding="ascii")))
+        self._answers = load_answers(self.path)
 
     @property
     def calls(self) -> int:
@@ -59,10 +74,14 @@ class RecordingGraph:
         return getattr(self.inner, "cost", 0.0)
 
     def _record(self, method: str, paper_id: str, limit: int) -> Iterator[Candidate]:
+        saved = self._answers[method].get(paper_id)
+        if saved:
+            return iter([Candidate.from_dict(d) for d in islice(saved, limit)])
         got = list(getattr(self.inner, method)(paper_id, limit))
-        self._answers[method][paper_id] = [c.to_dict() for c in got]
+        answer = self._answers[method][paper_id] = [c.to_dict() for c in got]
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self._answers), encoding="ascii", newline="\n")
+        with open(self.path, "a", encoding="ascii", newline="\n") as handle:
+            handle.write(json.dumps({"method": method, "id": paper_id, "answer": answer}) + "\n")
         return iter(got)
 
     def references(self, paper_id: str, limit: int) -> Iterator[Candidate]:

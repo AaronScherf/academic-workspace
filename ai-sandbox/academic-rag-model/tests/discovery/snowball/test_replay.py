@@ -89,3 +89,34 @@ def test_replay_makes_no_network_call(tmp_path, monkeypatch):
     list(FixtureGraph(path).references("W1", 5))
     never = lambda log: RuleResult("never", False, "r", {})  # noqa: E731
     replay(_records(), KNOWN, REACHABLE, {"never": never})
+
+
+def test_a_saved_answer_is_served_without_asking_the_source_again(tmp_path):
+    path = tmp_path / "answers.jsonl"
+    first = list(RecordingGraph(_Inner(), path).references("W1", 5))
+    inner = _Inner()
+    again = list(RecordingGraph(inner, path).references("W1", 5))
+    assert inner.calls == 0
+    assert [c.title for c in again] == [c.title for c in first]
+
+
+def test_an_empty_answer_is_asked_again(tmp_path):
+    class Flaky(_Inner):
+        def references(self, paper_id, limit):
+            self.calls += 1
+            return iter([] if self.calls == 1 else [Candidate(title="late", openalex_id="W9")])
+
+    inner, path = Flaky(), tmp_path / "answers.jsonl"
+    recording = RecordingGraph(inner, path)
+    assert list(recording.references("W1", 5)) == []
+    assert [c.title for c in recording.references("W1", 5)] == ["late"]
+    assert [c.title for c in FixtureGraph(path).references("W1", 5)] == ["late"]
+
+
+def test_saving_an_answer_appends_and_leaves_earlier_ones_untouched(tmp_path):
+    path = tmp_path / "answers.jsonl"
+    recording = RecordingGraph(_Inner(), path)
+    list(recording.references("W1", 5))
+    before = path.read_bytes()
+    list(recording.references("W2", 5))
+    assert path.read_bytes().startswith(before) and len(path.read_bytes()) > len(before)
