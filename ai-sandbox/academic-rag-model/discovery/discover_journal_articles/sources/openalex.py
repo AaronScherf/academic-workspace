@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from itertools import islice
 
 from discovery.discover_journal_articles import discovery
 from discovery.discover_journal_articles.candidate import Candidate
@@ -50,3 +51,21 @@ class OpenAlexAdapter:
             print(f"WARNING: could not resolve seed DOI {doi!r}; skipping.")
             return None
         return work.openalex_id
+
+    def references(self, paper_id: str, limit: int) -> Iterator[Candidate]:
+        """The works `paper_id` (an OpenAlex ID or DOI) cites. Nothing if the paper cannot be resolved."""
+        openalex_id = self._seed_openalex_id(paper_id)
+        if openalex_id is None:
+            return
+        works = discovery.iter_referenced_works(openalex_id, self.mailto, 50)
+        for work in islice(works, limit):
+            yield Candidate.from_work(work, query_label=paper_id)
+
+    def citations(self, paper_id: str, limit: int) -> Iterator[Candidate]:
+        """The works that cite `paper_id`, the forward half of what `search` does for a seed."""
+        openalex_id = self._seed_openalex_id(paper_id)
+        if openalex_id is None:
+            return
+        for work in islice(discovery.iter_citing_works(openalex_id, self.mailto, 50), limit):
+            yield Candidate.from_work(work, query_label=paper_id)
+

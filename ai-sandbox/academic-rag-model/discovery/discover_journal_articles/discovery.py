@@ -274,6 +274,34 @@ def iter_citing_works(openalex_id: str, mailto: str, batch_size: int):
         page += 1
 
 
+# OpenAlex documents 100 IDs per OR filter in its newer recipes and 50 in older guides; 50 is safe under both.
+_MAX_IDS_PER_FILTER = 50
+
+
+def iter_referenced_works(openalex_id: str, mailto: str, batch_size: int):
+    """Yields the works a paper cites (its `referenced_works`), resolved in OR-filter batches of at most
+    `batch_size` IDs (never more than 50). A seed OpenAlex cannot supply yields nothing."""
+    try:
+        response = fetch_with_retries(
+            "GET", f"{_OPENALEX_BASE}/works/{openalex_id}",
+            params={"select": "id,referenced_works", "mailto": mailto},
+        )
+    except FetchError:
+        return
+    if response.status_code != 200:
+        return
+    short_ids = [ref.rsplit("/", 1)[-1] for ref in response.json().get("referenced_works") or []]
+    size = max(1, min(batch_size, _MAX_IDS_PER_FILTER))
+    for start in range(0, len(short_ids), size):
+        batch = short_ids[start:start + size]
+        params = {"filter": "openalex:" + "|".join(batch), "per-page": size, "mailto": mailto}
+        results = fetch_with_retries("GET", f"{_OPENALEX_BASE}/works", params=params).json().get("results", [])
+        for record in results:
+            if record.get("type") in _EXCLUDED_WORK_TYPES:
+                continue
+            yield _work_from_openalex(record)
+
+
 def resolve_works(faculty: list[str], topics: list[str], mailto: str, batch_size: int):
     """Chains every --faculty query (fully paged) then every --topic query
     into one generator, per spec S4 step 1. Deliberately lazy (a
