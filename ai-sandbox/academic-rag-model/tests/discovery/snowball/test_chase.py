@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from discovery.discover_journal_articles import identity
@@ -190,3 +192,14 @@ def test_batches_split_by_batch_size(tmp_path):
     batches = [r for r in load_records(tmp_path) if r["kind"] == "batch"]
     assert [b["examined"] for b in batches] == [3, 3, 1]
     assert [b["index"] for b in batches] == [0, 1, 2]
+
+
+def test_round_writes_a_sample_of_accepted_and_just_below_threshold(tmp_path):
+    refs = [_c(n) for n in range(10, 15)] + [_c(n, f"bad paper {n}") for n in range(20, 25)]
+    chaser = _chaser(tmp_path, FakeGraph(refs={"W1": refs}), sample_size=2, max_rounds=1)
+    chaser.run([_c(1)])
+    sample = json.loads((tmp_path / ".discovery" / "snowball" / "run1" / "round-1-sample.json").read_text())
+    assert len(sample["accepted"]) == 2 and len(sample["just_below"]) == 2
+    assert all(i["score"] >= 0.5 for i in sample["accepted"])
+    assert all(i["score"] < 0.5 for i in sample["just_below"])
+    assert {"key", "title", "score", "scored_from"} <= set(sample["accepted"][0])

@@ -173,7 +173,9 @@ def _write_checkbox_worklist(
             note = " (scored from title only, no abstract)" if entry.get("scored_from") == "title" else ""
             lines.append(f"  - Relevance score: {entry['relevance_score']:.2f}{note}")
         if "cites_seed" in entry:
-            lines.append(f"  - Cites: {_one_line(entry['cites_seed'])}")
+            seeds = entry["cites_seed"]
+            seeds = ", ".join(map(str, seeds)) if isinstance(seeds, (list, tuple)) else seeds
+            lines.append(f"  - Cites: {_one_line(seeds)}")
     lines.append("")
 
     path.parent.mkdir(parents=True, exist_ok=True)

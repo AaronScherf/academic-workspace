@@ -8,6 +8,7 @@ batch, round and stopping decision is appended to rounds.jsonl. Rules are adviso
 from __future__ import annotations
 
 import json
+import random
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
@@ -249,6 +250,7 @@ class Chaser:
                 "calls": batch.calls, "cost": batch.cost, "seconds": batch.seconds,
             })
 
+        self._write_sample(result, accepted)
         reason = self._stop_reason(result, accepted, round_batches)
         roundlog.append_record(self.articles_dir, {
             "kind": "round", "run_id": self.run_id, "round": n, "direction": cfg.direction,
@@ -271,6 +273,24 @@ class Chaser:
             for s in accepted:
                 self.funnel.count(getattr(s.candidate, "source", "") or "unknown", "relevant")
         return reason
+
+    def _write_sample(self, result: RoundResult, accepted: list[ScoredCandidate]) -> Path:
+        """A sample of what was accepted and of what just missed, for a person to check the threshold against."""
+        k = self.config.sample_size
+
+        def row(s: ScoredCandidate) -> dict:
+            return {"key": identity.key_for(s.candidate), "title": s.candidate.title, "score": s.score,
+                    "scored_from": s.scored_from}
+
+        chosen = {identity.key_for(s.candidate) for s in accepted}
+        below = sorted((s for s in result.scored if identity.key_for(s.candidate) not in chosen and s.score is not None),
+                       key=lambda s: -s.score)[:k]
+        picked = random.Random(result.round).sample(accepted, min(k, len(accepted)))
+        path = Path(self.articles_dir) / ".discovery" / "snowball" / self.run_id / f"round-{result.round}-sample.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"round": result.round, "accepted": [row(s) for s in picked],
+                                    "just_below": [row(s) for s in below]}, indent=1), encoding="ascii", newline="\n")
+        return path
 
     def _stop_reason(self, result: RoundResult, accepted: list[ScoredCandidate], round_batches: list[Batch]) -> str | None:
         cfg = self.config

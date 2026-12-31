@@ -252,6 +252,34 @@ leaving it unchecked *is* the reject; there's no separate action
 needed. Change your mind later by checking it before your next
 `confirm`.
 
+### Route 3b: rounds, both directions, stopping rules (`discovery/snowball/`)
+
+`python -m discovery.snowball` chases citations in **rounds**, backward (what a paper cites), forward (what cites it)
+or both, from your fetched papers (`--seed-doi`, or `--seed-sample N --random-seed S` for a repeatable random subset).
+Round n asks only about the papers accepted in round n-1, drops what the manifest already knows, scores the rest with
+the same relevance gate, and accepts.
+
+```powershell
+python -m discovery.snowball run --relevance-prompt "..." --direction both --rounds 3 --stop-rule no_new --stop-rule round_yield
+# round 1 stops: it lists its candidates for you to decide (accept / reject / offtopic per key)
+python -m discovery.snowball resume --run-id <id> --decisions-file answers.json
+python -m discovery.snowball report --run-id <id>
+```
+
+- **Round 1 is always yours.** Nothing from it is accepted automatically; your answers are saved as relevance labels
+  (`.discovery/snowball/<run>/labels.jsonl`, for TODO-0098). Later rounds accept on score and write a sample of what
+  was accepted and what just missed (`round-N-sample.json`).
+- **Accepted papers are recorded `relevant`** (not fetched); fetch them with the acquire step as for any route. Each
+  carries `cites_seed` (a list) and `chase_direction`.
+- **Stopping rules are advisory.** `--stop-rule no_new | round_yield | chao` report a decision each round
+  (`.discovery/rounds.jsonl`); `--halt-on-stop` makes a rule end the chase. Caps (`--rounds`, `--max-calls`,
+  `--max-cost`, `--max-seconds`) always stop it. **Every default number (2 quiet batches, 5 percent yield, 3 rounds,
+  500 candidates a round) is an untested draft**, labelled `UNTESTED_DRAFT` in the output. A spent OpenAlex budget
+  (HTTP 402 or 429 after retries) ends the chase with reason `quota` and keeps the partial round.
+- The Chao rule gives a lower bound on what is still unseen, not a recall figure, and refuses on too little data.
+  The knee rule exists in `stopping.py` but is not offered here: it needs candidates examined in score order.
+- The older `snowball propose` / `confirm` commands above are unchanged.
+
 ## Gated papers
 
 Only open-access and arXiv sources are searched for automatically (an imported item with no DOI is also tried at the URL
