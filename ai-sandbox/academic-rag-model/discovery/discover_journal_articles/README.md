@@ -56,13 +56,16 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
   it locally with `sentence-transformers`, with no Gemini API cost.
 - `--relevance-threshold` (default `0.5`), `--max-results` (default `100`) and `--max-examined` (default `300`) control
   the two-layer volume cap; a run that reaches either ceiling reads no further, and prints and logs that -- tune the threshold against a few real runs before trusting the default.
-- `--source openalex|crossref|datacite|worldbank` (repeatable) picks where to search; the default is `openalex` alone. Sources are
+- `--source openalex|crossref|datacite|worldbank|reliefweb` (repeatable) picks where to search; the default is `openalex` alone. Sources are
   read one after another in the order given and share both ceilings, so a later source is reached only if the earlier
   ones have not filled them. Crossref and DataCite take topics and authors, not seeds; World Bank takes topics only, is limited to its publications
   and research without briefs, and is for non-commercial use with attribution. Crossref is asked for documents
   (articles, preprints, reports, books) and DataCite leaves out datasets and software. A contact address
   (`--mailto` or `OPENALEX_CONTACT_EMAIL`) is sent to both for their higher rate limits. Neither gives a download link
   for most records, so the fetch relies on the DOI lookups in the access chain (World Bank does give one).
+  ReliefWeb (reports; topics only) needs an approved appname in `RELIEFWEB_APPNAME` and keeps only the first 2,000
+  characters of a report as its abstract. Its [terms](https://reliefweb.int/terms-conditions) allow personal,
+  non-commercial use without redistributing or compiling its materials; attribution goes to each report's source.
 - `--import-file PATH --import-label NAME` also takes candidates from a hand-exported `.ris`, `.bib` or `.csv` list (CSV
   needs a `Title` column), as source `file:NAME`. Titled records are read before any OpenAlex results
   and scored like the rest, until `--max-results` or `--max-examined` is reached: raise both for a long list. A record lacking a DOI or an abstract is looked up in OpenAlex and Crossref, and filled only from a

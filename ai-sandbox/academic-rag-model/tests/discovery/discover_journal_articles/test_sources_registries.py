@@ -6,9 +6,10 @@ from unittest import mock
 
 from discovery.discover_journal_articles import discover
 from discovery.discover_journal_articles.query import Query
-from discovery.discover_journal_articles.sources import crossref, datacite, worldbank
+from discovery.discover_journal_articles.sources import crossref, datacite, worldbank, reliefweb
 from discovery.discover_journal_articles.sources.crossref import CrossrefAdapter
 from discovery.discover_journal_articles.sources.datacite import DataCiteAdapter
+from discovery.discover_journal_articles.sources.reliefweb import ReliefWebAdapter
 from discovery.discover_journal_articles.sources.worldbank import WorldBankAdapter
 
 
@@ -253,6 +254,76 @@ class TestSourceChoice(unittest.TestCase):
     def test_named_sources_run_in_the_order_given_once_each(self):
         self.assertEqual(self._names(source=["datacite", "crossref", "datacite"]), ["datacite", "crossref"])
         self.assertEqual(self._names(source=["worldbank"]), ["worldbank"])
+
+
+def _rw_report(n, **fields):
+    return {"id": str(n), "fields": {"title": f"Evaluation {n}", **fields}}
+
+
+def _rw_page(*reports, total=None):
+    return _response({"totalCount": len(reports) if total is None else total, "count": len(reports),
+                      "data": list(reports)})
+
+
+class TestReliefWebAdapter(_Fetch):
+    module = reliefweb
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict("os.environ", {"RELIEFWEB_APPNAME": "my-app"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_declares_capabilities(self):
+        adapter = ReliefWebAdapter(None)
+        self.assertEqual((adapter.name, adapter.supports), ("reliefweb", frozenset({"topic"})))
+        self.assertTrue(adapter.returns_abstracts)
+        self.assertFalse(adapter.has_citation_graph)
+
+    def test_maps_a_report(self):
+        self.fetch.return_value = _rw_page(_rw_report(
+            7, title="Cash  and\nFood", body="**Cash** transfers &amp; diets. " + "x" * 3000,
+            date={"original": "2021-09-22T00:00:00+00:00", "created": "2022-01-01T00:00:00+00:00"},
+            source=[{"name": "World Food Programme"}], url="https://reliefweb.int/node/7",
+            url_alias="https://reliefweb.int/report/x/cash", origin="https://wfp.org/cash",
+            file=[{"url": "https://reliefweb.int/a.jpg", "mimetype": "image/jpeg"},
+                  {"url": "https://reliefweb.int/a.pdf", "mimetype": "application/pdf"}],
+        ))
+        (found,) = ReliefWebAdapter(None).search(Query(topics=["cash"]), 5)
+        self.assertEqual(found.title, "Cash and Food")
+        self.assertEqual(found.authors, ["World Food Programme"])
+        self.assertEqual(found.year, 2021)
+        self.assertTrue(found.abstract.startswith("**Cash** transfers & diets."))
+        self.assertEqual(len(found.abstract), 2000)
+        self.assertEqual(found.urls, ["https://reliefweb.int/report/x/cash", "https://wfp.org/cash"])
+        self.assertEqual((found.oa_url, found.is_oa), ("https://reliefweb.int/a.pdf", True))
+        self.assertEqual((found.source, found.issuer, found.issuer_doc_id), ("reliefweb", "ReliefWeb", "7"))
+        self.assertEqual((found.doi, found.kind, found.query_label), (None, "report", "cash"))
+
+    def test_sparse_report_and_untitled_one(self):
+        self.fetch.return_value = _rw_page(_rw_report(1, date={"created": "2019-05-01T00:00:00+00:00"}),
+                                           _rw_report(2, title=""))
+        (found,) = ReliefWebAdapter(None).search(Query(topics=["cash"]), 5)
+        self.assertEqual((found.year, found.abstract, found.oa_url, found.is_oa, found.urls, found.authors),
+                         (2019, None, None, False, [], []))
+
+    def test_pages_by_offset_and_sends_the_appname_in_the_url_parameters(self):
+        self.fetch.side_effect = [_rw_page(_rw_report(1), _rw_report(2), total=3), _rw_page(_rw_report(3), total=3)]
+        found = list(ReliefWebAdapter(None).search(Query(topics=["cash"]), 2))
+        self.assertEqual([c.issuer_doc_id for c in found], ["1", "2", "3"])
+        first, second = self.fetch.call_args_list
+        self.assertEqual(first.args, ("POST", "https://api.reliefweb.int/v2/reports"))
+        self.assertEqual(first.kwargs["params"], {"appname": "my-app"})
+        self.assertEqual(first.kwargs["json"]["query"], {"value": "cash"})
+        self.assertEqual((first.kwargs["json"]["offset"], second.kwargs["json"]["offset"]), (0, 2))
+        self.assertIn("body", first.kwargs["json"]["fields"]["include"])
+        self.assertEqual(self.sleep.call_count, 1)
+
+    def test_without_an_appname_nothing_is_sent(self):
+        with mock.patch.dict("os.environ", {"RELIEFWEB_APPNAME": ""}):
+            with self.assertRaisesRegex(ValueError, "RELIEFWEB_APPNAME"):
+                list(ReliefWebAdapter(None).search(Query(topics=["cash"]), 5))
+        self.fetch.assert_not_called()
 
 
 if __name__ == "__main__":
