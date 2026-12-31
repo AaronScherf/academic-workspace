@@ -2,7 +2,7 @@
 
 ## Status
 
-**Microeconomics, December 30, 2026.** The [published graph](https://aaronscherf.github.io/microecon-concept-graph/)
+2026-12-30. **Microeconomics.** The [published graph](https://aaronscherf.github.io/microecon-concept-graph/)
 has 187 concepts and 360 connections across 16 sections (build `b9114b9c1bdb`). Part B adds 83 concepts and eight
 section summaries, from efficiency and the Edgeworth box through social choice. All 201 active connections that
 touch Part B received a supporting verdict from an independent AI critic and remain proposed pending human review.
