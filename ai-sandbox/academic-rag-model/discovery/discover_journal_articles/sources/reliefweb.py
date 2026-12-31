@@ -2,8 +2,9 @@
 reliefweb.py
 The ReliefWeb reports source: topics only, through POST /v2/reports with offset paging. Every request needs
 an appname that ReliefWeb has approved (RELIEFWEB_APPNAME in ai-sandbox/.env); the limits are 1,000 entries a
-call and 10,000 calls a day (https://apidoc.reliefweb.int/). The field shapes here are those the documentation
-describes and have not been checked against a live answer.
+call and 10,000 calls a day (https://apidoc.reliefweb.int/). The field shapes and the filter were checked against
+live answers on 2026-12-30. Results are limited to evaluations, assessments and analyses in English; without that,
+about a third of a topic search is news releases.
 
 The terms allow personal, non-commercial use, without redistributing or compiling the materials, and they may
 belong to their original sources: https://reliefweb.int/terms-conditions. Only the start of a report's text is
@@ -23,6 +24,10 @@ from discovery.discover_journal_articles.sources.registry_common import plain_te
 _REPORTS_URL = "https://api.reliefweb.int/v2/reports"
 _FIELDS = ["title", "body", "date.original", "date.created", "source.name", "url", "url_alias", "origin",
            "file.url", "file.mimetype"]
+_FILTER = {"operator": "AND", "conditions": [
+    {"field": "format.name", "operator": "OR", "value": ["Evaluation and Lessons Learned", "Assessment", "Analysis"]},
+    {"field": "language.code", "value": "en"},  # the relevance model is English
+]}
 _ABSTRACT_CHARS = 2000  # relevance scoring reads less than this
 _MAX_LIMIT = 1000
 _PAUSE_SECONDS = 1.0  # no published rate limit beyond the daily one
@@ -45,8 +50,8 @@ class ReliefWebAdapter:
         for keywords in query.topics:
             offset = 0
             while True:
-                body = {"query": {"value": keywords}, "fields": {"include": _FIELDS}, "offset": offset,
-                        "limit": limit}
+                body = {"query": {"value": keywords}, "filter": _FILTER, "fields": {"include": _FIELDS},
+                        "offset": offset, "limit": limit}
                 if self._requested:
                     time.sleep(_PAUSE_SECONDS)
                 self._requested = True

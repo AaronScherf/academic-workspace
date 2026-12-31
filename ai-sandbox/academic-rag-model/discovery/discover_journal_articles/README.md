@@ -63,7 +63,7 @@ python -m discovery.discover_journal_articles.discover --acquire-relevant
   (articles, preprints, reports, books) and DataCite leaves out datasets and software. A contact address
   (`--mailto` or `OPENALEX_CONTACT_EMAIL`) is sent to both for their higher rate limits. Neither gives a download link
   for most records, so the fetch relies on the DOI lookups in the access chain (World Bank does give one).
-  ReliefWeb (reports; topics only) needs an approved appname in `RELIEFWEB_APPNAME` and keeps only the first 2,000
+  ReliefWeb (English evaluations, assessments and analyses; topics only) needs an approved appname in `RELIEFWEB_APPNAME` and keeps only the first 2,000
   characters of a report as its abstract. Its [terms](https://reliefweb.int/terms-conditions) allow personal,
   non-commercial use without redistributing or compiling its materials; attribution goes to each report's source.
 - `--import-file PATH --import-label NAME` also takes candidates from a hand-exported `.ris`, `.bib` or `.csv` list (CSV

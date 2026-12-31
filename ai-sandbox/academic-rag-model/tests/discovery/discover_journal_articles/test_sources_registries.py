@@ -317,6 +317,11 @@ class TestReliefWebAdapter(_Fetch):
         self.assertEqual(first.kwargs["json"]["query"], {"value": "cash"})
         self.assertEqual((first.kwargs["json"]["offset"], second.kwargs["json"]["offset"]), (0, 2))
         self.assertIn("body", first.kwargs["json"]["fields"]["include"])
+        self.assertEqual(first.kwargs["json"]["filter"], {"operator": "AND", "conditions": [
+            {"field": "format.name", "operator": "OR",
+             "value": ["Evaluation and Lessons Learned", "Assessment", "Analysis"]},
+            {"field": "language.code", "value": "en"},
+        ]})
         self.assertEqual(self.sleep.call_count, 1)
 
     def test_without_an_appname_nothing_is_sent(self):
