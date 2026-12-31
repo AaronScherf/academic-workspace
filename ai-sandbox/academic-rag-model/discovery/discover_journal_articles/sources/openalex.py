@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterator
 from itertools import islice
 
-from discovery.discover_journal_articles import discovery
+from discovery.discover_journal_articles import discovery, http_utils
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.query import Query
 
@@ -41,12 +41,23 @@ class OpenAlexAdapter:
             for work in discovery.iter_citing_works(openalex_id, self.mailto, batch_size):
                 yield Candidate.from_work(work, query_label=seed)
 
-    def _seed_openalex_id(self, seed: str) -> str | None:
+    @property
+    def calls(self) -> int:
+        """HTTP requests this process has sent to any API through the shared fetch helper, retries included. A chase
+        takes differences, so other traffic in the same process would be counted too."""
+        return http_utils.requests_made()
+
+    def _seed_openalex_id(self, seed: str, strict: bool = False) -> str | None:
+        """The seed's OpenAlex ID. With `strict`, a spent budget (HTTP 402 or 429) is raised, not read as an unknown
+        paper; `search` keeps the lenient behaviour."""
         value = seed.strip()
         if _OPENALEX_ID_RE.fullmatch(value):
             return value
         doi = _DOI_PREFIX_RE.sub("", value)
-        work = discovery.resolve_work_by_doi(doi, self.mailto)
+        if strict:
+            work = discovery.resolve_work_by_doi(doi, self.mailto, http_utils.QUOTA_STATUSES)
+        else:
+            work = discovery.resolve_work_by_doi(doi, self.mailto)
         if work is None:
             print(f"WARNING: could not resolve seed DOI {doi!r}; skipping.")
             return None
@@ -54,7 +65,7 @@ class OpenAlexAdapter:
 
     def references(self, paper_id: str, limit: int) -> Iterator[Candidate]:
         """The works `paper_id` (an OpenAlex ID or DOI) cites. Nothing if the paper cannot be resolved."""
-        openalex_id = self._seed_openalex_id(paper_id)
+        openalex_id = self._seed_openalex_id(paper_id, strict=True)
         if openalex_id is None:
             return
         works = discovery.iter_referenced_works(openalex_id, self.mailto, 50)
@@ -63,7 +74,7 @@ class OpenAlexAdapter:
 
     def citations(self, paper_id: str, limit: int) -> Iterator[Candidate]:
         """The works that cite `paper_id`, the forward half of what `search` does for a seed."""
-        openalex_id = self._seed_openalex_id(paper_id)
+        openalex_id = self._seed_openalex_id(paper_id, strict=True)
         if openalex_id is None:
             return
         for work in islice(discovery.iter_citing_works(openalex_id, self.mailto, 50), limit):

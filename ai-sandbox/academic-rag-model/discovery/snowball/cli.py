@@ -51,9 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-candidates", type=int, default=500, help="Candidates scored per round.")
     run.add_argument("--stop-rule", action="append", default=[], choices=sorted(RULES))
     run.add_argument("--halt-on-stop", action="store_true", help="End the chase when a rule says stop.")
-    run.add_argument("--skip-review", action="store_true", help="Accept round 1 on score too (not recommended).")
     run.add_argument("--max-calls", type=int)
-    run.add_argument("--max-cost", type=float)
     run.add_argument("--max-seconds", type=float)
     run.add_argument("--mailto")
     run.add_argument("--run-id")
@@ -62,10 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
     resume.add_argument("--run-id", required=True)
     resume.add_argument("--decisions-file", required=True, help='JSON object: {"<key>": "accept"|"reject"|"offtopic"}.')
 
+    cont = sub.add_parser("continue", help="Carry on a chase that stopped on its quota or call cap.")
+    cont.add_argument("--run-id", required=True)
+
     report = sub.add_parser("report", help="Print what a run did.")
     report.add_argument("--run-id", required=True)
 
-    for p in (run, resume, report):
+    for p in (run, resume, cont, report):
         p.add_argument("--articles-dir", default=str(_default_articles_dir()))
     return parser
 
@@ -75,8 +76,7 @@ def config_from_args(args: argparse.Namespace) -> ChaseConfig:
         direction=args.direction, max_rounds=args.rounds, max_candidates_per_round=args.max_candidates,
         per_seed_limit=args.per_seed_limit, batch_size=args.batch_size, threshold=args.threshold,
         rules=[RULES[name] for name in args.stop_rule], halt_on_stop=args.halt_on_stop,
-        review_first_round=not args.skip_review, max_calls=args.max_calls, max_cost=args.max_cost,
-        max_seconds=args.max_seconds,
+        max_calls=args.max_calls, max_seconds=args.max_seconds,
     )
 
 
@@ -163,6 +163,8 @@ def _after(args, reason: str, run_id: str) -> None:
         print("Publish them on a review page, collect accept/reject/offtopic per key, save the answers as JSON, then:")
         print(f"  python -m discovery.snowball resume --run-id {run_id} --decisions-file <answers.json>")
     else:
+        if reason in ("quota", "max_calls"):
+            print(f"Stopped early; carry on later with: python -m discovery.snowball continue --run-id {run_id}")
         print(format_report(args.articles_dir, run_id))
 
 
@@ -178,21 +180,22 @@ def main(argv: list[str] | None = None) -> int:
         if not seeds:
             print("No seed papers: nothing is fetched or downloaded yet, and no --seed-doi was given.")
             return 1
-        reason = _chaser(args, manifest, run_id).run(seeds)
-        if reason == "awaiting_review":
-            state = load_state(args.articles_dir, run_id)
-            state["args"] = {k: v for k, v in vars(args).items() if k != "command"}
-            state["seed_keys"] = [c.doi or c.openalex_id for c in seeds]
-            save_state(args.articles_dir, run_id, state)
-        _after(args, reason, run_id)
+        # What a later `resume` or `continue` needs, saved before any request. The contact address is left out: it is
+        # read from OPENALEX_CONTACT_EMAIL again, so it never sits in a state file.
+        stored_args = {k: v for k, v in vars(args).items() if k not in ("command", "mailto")}
+        save_state(args.articles_dir, run_id, {"phase": "starting", "args": stored_args, "batch_index": 0,
+                                               "seed_keys": [c.doi or c.openalex_id for c in seeds]})
+        _after(args, _chaser(args, manifest, run_id).run(seeds), run_id)
         return 0
     state = load_state(args.articles_dir, args.run_id)
     stored = argparse.Namespace(**{**state["args"], "articles_dir": args.articles_dir})
-    answers = json.loads(Path(args.decisions_file).read_text(encoding="utf-8"))
+    if args.command == "continue":
+        _after(args, _chaser(stored, manifest, args.run_id).continue_run(), args.run_id)
+        return 0
+    answers = json.loads(Path(args.decisions_file).read_text(encoding="utf-8-sig"))
     accepted = review.apply_decisions(args.articles_dir, args.run_id, answers)
     review.export_labels(args.articles_dir, args.run_id)
-    reason = _chaser(stored, manifest, args.run_id).resume(accepted)
-    _after(args, reason, args.run_id)
+    _after(args, _chaser(stored, manifest, args.run_id).resume(accepted), args.run_id)
     return 0
 
 

@@ -263,6 +263,7 @@ the same relevance gate, and accepts.
 python -m discovery.snowball run --relevance-prompt "..." --direction both --rounds 3 --stop-rule no_new --stop-rule round_yield
 # round 1 stops: it lists its candidates for you to decide (accept / reject / offtopic per key)
 python -m discovery.snowball resume --run-id <id> --decisions-file answers.json
+python -m discovery.snowball continue --run-id <id>   # after a stop on the quota or a call cap
 python -m discovery.snowball report --run-id <id>
 ```
 
@@ -273,9 +274,12 @@ python -m discovery.snowball report --run-id <id>
   carries `cites_seed` (a list) and `chase_direction`.
 - **Stopping rules are advisory.** `--stop-rule no_new | round_yield | chao` report a decision each round
   (`.discovery/rounds.jsonl`); `--halt-on-stop` makes a rule end the chase. Caps (`--rounds`, `--max-calls`,
-  `--max-cost`, `--max-seconds`) always stop it. **Every default number (2 quiet batches, 5 percent yield, 3 rounds,
-  500 candidates a round) is an untested draft**, labelled `UNTESTED_DRAFT` in the output. A spent OpenAlex budget
-  (HTTP 402 or 429 after retries) ends the chase with reason `quota` and keeps the partial round.
+  `--max-seconds`) always stop it; `--max-calls` counts HTTP requests this process sends (retries included) and is
+  checked before each request. **Every default number (2 quiet batches, 5 percent yield, 3 rounds, 500 candidates a
+  round, 200 per seed) is an untested draft**; the rule results label theirs `UNTESTED_DRAFT`. A spent OpenAlex budget
+  (HTTP 402 or 429 after retries) or a call cap ends the chase with reason `quota` or `max_calls`, keeps the partial
+  round, and `continue` asks the seeds not yet asked. Round-1 `resume` can be run once per review.
+- `rounds.jsonl` keeps every scored candidate with its score (below-threshold ones too) in each batch record.
 - The Chao rule gives a lower bound on what is still unseen, not a recall figure, and refuses on too little data.
   The knee rule exists in `stopping.py` but is not offered here: it needs candidates examined in score order.
 - The older `snowball propose` / `confirm` commands above are unchanged.

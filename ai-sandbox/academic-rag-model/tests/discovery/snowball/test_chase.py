@@ -23,9 +23,11 @@ class FakeGraph:
     def __init__(self, refs=None, cites=None, fail=(), quota_on=None):
         self.refs, self.cites, self.fail, self.quota_on = refs or {}, cites or {}, set(fail), quota_on
         self.asked = []
+        self.calls = 0
 
     def _serve(self, table, pid):
         self.asked.append(pid)
+        self.calls += 1
         if pid in self.fail:
             raise RuntimeError(f"graph exploded for {pid} at https://x.org/?mailto=me@example.org")
         if pid == self.quota_on:
@@ -203,3 +205,88 @@ def test_round_writes_a_sample_of_accepted_and_just_below_threshold(tmp_path):
     assert all(i["score"] >= 0.5 for i in sample["accepted"])
     assert all(i["score"] < 0.5 for i in sample["just_below"])
     assert {"key", "title", "score", "scored_from"} <= set(sample["accepted"][0])
+
+
+def test_max_calls_stops_mid_round_and_keeps_the_unasked_seeds(tmp_path):
+    graph = FakeGraph(refs={"W1": [_c(11)], "W2": [_c(12)], "W3": [_c(13)]})
+    chaser = _chaser(tmp_path, graph, max_calls=2)
+    assert chaser.run([_c(1), _c(2), _c(3)]) == "max_calls"
+    assert graph.asked == ["W1", "W2"]
+    state = load_state(tmp_path, "run1")
+    assert state["phase"] == "ready" and state["next_round"] == 1
+    assert [c["openalex_id"] for c in state["next_seeds"]] == ["W3"]
+
+
+def test_continue_after_quota_asks_the_unasked_seeds_and_carries_the_accepted(tmp_path):
+    manifest = {}
+    first = FakeGraph(refs={"W1": [_c(11)], "W2": [_c(12)], "W3": [_c(13)]}, quota_on="W3")
+    assert _chaser(tmp_path, first, manifest=manifest, max_rounds=2).run([_c(1), _c(2), _c(3)]) == "quota"
+    second = FakeGraph(refs={"W3": [_c(13)], "W11": [_c(21)], "W12": [_c(22)], "W13": [_c(23)]})
+    again = _chaser(tmp_path, second, manifest=manifest, max_rounds=2)
+    assert again.continue_run() == "max_rounds"
+    assert second.asked == ["W3", "W11", "W12", "W13"]  # the unasked seed, then every accepted paper so far
+    relevant = sorted(k for k, e in manifest.items() if e.get("status") == "relevant")
+    assert relevant == ["W11", "W12", "W13", "W21", "W22", "W23"]
+
+
+def test_a_second_resume_is_refused_and_repeats_nothing(tmp_path):
+    manifest, graph = {}, FakeGraph(refs={"W1": [_c(2), _c(3)], "W2": [_c(4)]})
+
+    def make():
+        return Chaser([(graph, "references")], _score, ChaseConfig(direction="backward", max_rounds=2),
+                      tmp_path, manifest, "run1")
+
+    assert make().run([_c(1)]) == "awaiting_review"
+    assert make().resume(["W2"]) == "max_rounds"
+    before = len(load_records(tmp_path))
+    with pytest.raises(ValueError):
+        make().resume(["W2", "W3"])
+    assert len(load_records(tmp_path)) == before
+
+
+def test_continue_needs_a_ready_state(tmp_path):
+    graph = FakeGraph(refs={"W1": [_c(2)]})
+    chaser = Chaser([(graph, "references")], _score, ChaseConfig(direction="backward"), tmp_path, {}, "run1")
+    assert chaser.run([_c(1)]) == "awaiting_review"
+    with pytest.raises(ValueError):
+        chaser.continue_run()
+
+
+def test_batch_index_continues_across_a_restart(tmp_path):
+    manifest, graph = {}, FakeGraph(refs={"W1": [_c(2)], "W2": [_c(4)]})
+
+    def make():
+        return Chaser([(graph, "references")], _score, ChaseConfig(direction="backward", max_rounds=2),
+                      tmp_path, manifest, "run1")
+
+    make().run([_c(1)])
+    make().resume(["W2"])
+    indexes = [r["index"] for r in load_records(tmp_path) if r["kind"] == "batch"]
+    assert indexes == sorted(set(indexes)) and len(indexes) == 2
+
+
+def test_batch_records_keep_below_threshold_candidates_with_their_scores(tmp_path):
+    graph = FakeGraph(refs={"W1": [_c(2), _c(3, "bad paper 3")]})
+    _chaser(tmp_path, graph, max_rounds=1).run([_c(1)])
+    (batch,) = [r for r in load_records(tmp_path) if r["kind"] == "batch"]
+    scored = {s["key"]: s for s in batch["scored"]}
+    assert scored["W3"]["score"] == 0.1 and scored["W3"]["found_by"] == ["references:W1"]
+    assert scored["W2"]["score"] == 0.9
+    assert batch["included_ids"] == ["W2"]
+
+
+def test_a_legacy_string_cites_seed_is_kept_whole(tmp_path):
+    manifest = {}
+    chaser = _chaser(tmp_path, FakeGraph(refs={"W1": [_c(7)]}), manifest=manifest)
+    result = chaser._score_round([_c(1)], 1)
+    identity.record_relevant(manifest, _c(7), 0.9, "abstract")  # recorded meanwhile, e.g. by the older snowball propose
+    manifest["W7"]["cites_seed"] = "10.1/legacy"
+    chaser._finish_round(result, result.scored, "auto")
+    assert manifest["W7"]["cites_seed"] == ["10.1/legacy", "W1"]
+
+
+def test_warnings_are_ascii_safe(tmp_path, capsys):
+    chaser = _chaser(tmp_path, FakeGraph())
+    chaser._failure("snowball", "seed 'Caf\u00e9 \u6f22\u5b57' had no identifier")
+    out = capsys.readouterr().out
+    assert out.isascii() and "Caf" in out

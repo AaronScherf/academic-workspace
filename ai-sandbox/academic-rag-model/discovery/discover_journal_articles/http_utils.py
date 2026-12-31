@@ -17,6 +17,16 @@ import requests
 from core.env.openalex import openalex_auth
 
 
+QUOTA_STATUSES = frozenset({402, 429})  # what a spent API budget or a rate limit looks like once retries run out
+_requests_made = 0
+
+
+def requests_made() -> int:
+    """How many HTTP requests this process has sent through fetch_with_retries, retries included. Callers take the
+    difference between two readings to count their own."""
+    return _requests_made
+
+
 class FetchError(RuntimeError):
     """Raised when an HTTP request fails after exhausting all retries. status_code is None when no response came;
     connection_failed then says whether the host could not be reached (a timeout does not count)."""
@@ -67,6 +77,8 @@ def fetch_with_retries(
     last_response = None
     last_error = None
     for attempt in range(retries):
+        global _requests_made
+        _requests_made += 1
         try:
             response = requests.request(method, url, **request_kwargs)
         except requests.RequestException as err:

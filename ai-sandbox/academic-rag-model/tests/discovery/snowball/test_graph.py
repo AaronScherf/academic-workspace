@@ -110,3 +110,48 @@ def test_paper_id_of_prefers_openalex_then_doi():
     assert paper_id_of(Candidate(title="t", openalex_id="W5", doi="10.1/x")) == "W5"
     assert paper_id_of(Candidate(title="t", doi="10.1/x")) == "10.1/x"
     assert paper_id_of(Candidate(title="t")) is None
+
+
+def test_openalex_adapter_counts_every_request_it_makes():
+    from discovery.discover_journal_articles import http_utils
+
+    adapter = OpenAlexAdapter("me@example.org")
+    answers = iter([_response({"referenced_works": ["https://openalex.org/W5"]}),
+                    _response({"results": [_record(5)]})])
+    with mock.patch.object(http_utils.requests, "request", side_effect=lambda *a, **k: next(answers)):
+        before = adapter.calls
+        got = list(adapter.references("W1", 5))
+    assert len(got) == 1
+    assert adapter.calls - before == 2
+
+
+def test_references_reraises_quota_when_resolving_a_doi_seed():
+    adapter = OpenAlexAdapter("me@example.org")
+    with mock.patch.object(discovery, "fetch_with_retries", side_effect=FetchError("slow down", status_code=429)):
+        with pytest.raises(FetchError):
+            list(adapter.references("10.1/x", 5))
+        with pytest.raises(FetchError):
+            list(adapter.citations("10.1/x", 5))
+    with mock.patch.object(discovery, "fetch_with_retries", side_effect=FetchError("boom", status_code=500)):
+        assert list(adapter.references("10.1/x", 5)) == []
+
+
+def test_search_still_swallows_a_failed_seed_resolution():
+    from discovery.discover_journal_articles.query import Query
+
+    adapter = OpenAlexAdapter("me@example.org")
+    with mock.patch.object(discovery, "fetch_with_retries", side_effect=FetchError("slow down", status_code=429)):
+        assert list(adapter.search(Query(seeds=["10.1/x"]), 50)) == []
+
+
+def test_iter_referenced_works_reraises_quota_on_the_record_fetch():
+    with mock.patch.object(discovery, "fetch_with_retries", side_effect=FetchError("slow down", status_code=429)):
+        with pytest.raises(FetchError):
+            list(discovery.iter_referenced_works("W1", "me@example.org", 50))
+
+
+def test_iter_referenced_works_raises_on_an_unexpected_batch_status():
+    answers = iter([_response({"referenced_works": ["https://openalex.org/W5"]}), _response({}, status=204)])
+    with mock.patch.object(discovery, "fetch_with_retries", side_effect=lambda *a, **k: next(answers)):
+        with pytest.raises(FetchError):
+            list(discovery.iter_referenced_works("W1", "me@example.org", 50))

@@ -22,7 +22,7 @@ def test_run_parses_direction_rounds_and_rules():
     log = [Batch(index=0, examined=50, new_included=0), Batch(index=1, examined=50, new_included=0)]
     assert [rule(log).rule for rule in config.rules] == ["no_new_in_k_batches", "round_yield_below"]
     assert all(rule(log).numbers["defaults"] == "UNTESTED_DRAFT" for rule in config.rules)
-    assert config.review_first_round is True and cli.config_from_args(_parse("--skip-review")).review_first_round is False
+    assert config.review_first_round is True
 
 
 def test_run_refuses_to_start_without_a_relevance_prompt():
@@ -103,3 +103,60 @@ def test_run_then_resume_end_to_end_with_a_fake_graph(tmp_path, monkeypatch, cap
     manifest = load_manifest(manifest_path(tmp_path))
     assert [k for k, e in manifest.items() if e.get("status") == "relevant"] == ["W10"]
     assert (tmp_path / ".discovery" / "snowball" / "r1" / "labels.jsonl").exists()
+
+
+def _fakes(monkeypatch, graph):
+    monkeypatch.setattr(cli, "_make_graphs", lambda args: [graph])
+    monkeypatch.setattr(cli, "_make_score_fn",
+                        lambda args: (lambda cands: (ScoredCandidate(c, 0.9, "abstract") for c in cands)))
+
+
+class _Quota:
+    name = "fake"
+    has_citation_graph = True
+    calls = 0
+
+    def references(self, paper_id, limit):
+        from discovery.discover_journal_articles.http_utils import FetchError
+
+        raise FetchError("slow down", status_code=429)
+
+
+class _Fine(_Quota):
+    def references(self, paper_id, limit):
+        return iter([Candidate(title="good A", openalex_id="W10", source="fake")])
+
+
+def test_the_state_file_never_holds_the_mailto_address(tmp_path, monkeypatch):
+    save_manifest(manifest_path(tmp_path), {"10.1/seed": {"status": "fetched", "title": "Seed"}})
+    _fakes(monkeypatch, _Fine())
+    cli.main(["run", "--articles-dir", str(tmp_path), "--relevance-prompt", "x", "--direction", "backward",
+              "--mailto", "someone@example.org", "--run-id", "r1"])
+    state_text = (tmp_path / ".discovery" / "snowball" / "r1.json").read_text(encoding="ascii")
+    assert "someone@example.org" not in state_text and '"args"' in state_text
+
+
+def test_skip_review_is_not_offered():
+    with pytest.raises(SystemExit):
+        _parse("--skip-review")
+
+
+def test_a_quota_stop_can_be_continued_from_the_command_line(tmp_path, monkeypatch, capsys):
+    save_manifest(manifest_path(tmp_path), {"10.1/seed": {"status": "fetched", "title": "Seed"}})
+    _fakes(monkeypatch, _Quota())
+    assert cli.main(["run", "--articles-dir", str(tmp_path), "--relevance-prompt", "x", "--direction", "backward",
+                     "--run-id", "r1"]) == 0
+    assert "quota" in capsys.readouterr().out
+    _fakes(monkeypatch, _Fine())
+    assert cli.main(["continue", "--articles-dir", str(tmp_path), "--run-id", "r1"]) == 0
+    assert "awaiting_review" in capsys.readouterr().out
+
+
+def test_a_decisions_file_saved_with_a_bom_is_read(tmp_path, monkeypatch):
+    save_manifest(manifest_path(tmp_path), {"10.1/seed": {"status": "fetched", "title": "Seed"}})
+    _fakes(monkeypatch, _Fine())
+    cli.main(["run", "--articles-dir", str(tmp_path), "--relevance-prompt", "x", "--direction", "backward",
+              "--rounds", "1", "--run-id", "r1"])
+    answers = tmp_path / "answers.json"
+    answers.write_bytes(b"\xef\xbb\xbf" + json.dumps({"W10": "accept"}).encode("ascii"))
+    assert cli.main(["resume", "--articles-dir", str(tmp_path), "--run-id", "r1", "--decisions-file", str(answers)]) == 0

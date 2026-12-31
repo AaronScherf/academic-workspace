@@ -20,14 +20,14 @@ from typing import Literal
 from discovery.discover_journal_articles import identity
 from discovery.discover_journal_articles.candidate import Candidate
 from discovery.discover_journal_articles.funnel import Funnel, scrub
-from discovery.discover_journal_articles.http_utils import FetchError
+from discovery.discover_journal_articles.http_utils import QUOTA_STATUSES, FetchError
 from discovery.discover_journal_articles.manifest import manifest_path, save_manifest
 from discovery.discover_journal_articles.relevance import ScoredCandidate
 from discovery.snowball import roundlog
 from discovery.snowball.graph import paper_id_of
 from discovery.snowball.stopping import Batch, Rule, caps, decide
 
-QUOTA_STATUSES = frozenset({402, 429})  # what a spent OpenAlex budget or a rate limit looks like after retries
+RESUMABLE = frozenset({"quota", "max_calls"})  # stops that leave seeds unasked, so `continue_run` can carry on
 _DIRECTION_OF = {"references": "backward", "citations": "forward"}
 
 
@@ -58,6 +58,8 @@ class RoundResult:
     found_by: dict[str, list[str]] = field(default_factory=dict)  # candidate key -> "method:seed id" labels
     stop_reason: str | None = None
     already_seen: int = 0
+    pending_seeds: list[Candidate] = field(default_factory=list)  # seeds not (fully) asked when the round stopped
+    unasked: list[str] = field(default_factory=list)  # seeds left out when max_candidates cut the round short
     calls: int = 0
     cost: float = 0.0
     seconds: float = 0.0
@@ -94,12 +96,16 @@ class Chaser:
 
     def run(self, seeds: Sequence[Candidate]) -> str:
         """Chases from `seeds`. Returns "awaiting_review" after round 1 when it is to be reviewed by hand, else the
-        reason the chase ended."""
-        return self._loop(list(seeds), 1)
+        reason the chase ended. "quota" and "max_calls" can be carried on with `continue_run`."""
+        return self._loop(list(seeds), 1, [])
 
     def resume(self, accepted_keys: Collection[str]) -> str:
-        """Continues after round 1: `accepted_keys` are the candidates the owner accepted."""
+        """Continues after round 1: `accepted_keys` are the candidates the owner accepted. Allowed once per review."""
         state = load_state(self.articles_dir, self.run_id)
+        if state.get("phase") != "awaiting_review":
+            raise ValueError(f"run {self.run_id!r} is not awaiting review (phase {state.get('phase')!r}); "
+                             "use continue_run to pick up a stopped chase")
+        self._batch_index = state.get("batch_index", 0)
         scored = [ScoredCandidate(Candidate.from_dict(i["candidate"]), i["score"], i["scored_from"])
                   for i in state["pending"]]
         chosen = set(accepted_keys)
@@ -107,16 +113,33 @@ class Chaser:
         meta = state["round"]
         result = RoundResult(1, meta["seeds"], scored, found_by=state["found_by"], stop_reason=meta["stop_reason"],
                              already_seen=meta["already_seen"], calls=meta["calls"], cost=meta["cost"],
-                             seconds=meta["seconds"])
-        reason = self._finish_round(result, accepted, "hand")
+                             seconds=meta["seconds"],
+                             pending_seeds=[Candidate.from_dict(d) for d in state.get("pending_seeds", [])])
+        carry = [Candidate.from_dict(d) for d in state.get("carry", [])]
+        reason = self._advance(result, accepted, carry, self._finish_round(result, accepted, "hand"))
         if reason:
             return reason
-        return self._loop([s.candidate for s in accepted], 2)
+        return self._loop(carry + [s.candidate for s in accepted], 2, [])
+
+    def continue_run(self) -> str:
+        """Picks up a chase that stopped on its quota or call cap (or was left ready): asks the seeds not yet asked,
+        carries the papers already accepted into the next round, and goes on."""
+        state = load_state(self.articles_dir, self.run_id)
+        if state.get("phase") != "ready":
+            raise ValueError(f"run {self.run_id!r} cannot be continued (phase {state.get('phase')!r})")
+        self._batch_index = state.get("batch_index", 0)
+        seeds = [Candidate.from_dict(d) for d in state["next_seeds"]]
+        carry = [Candidate.from_dict(d) for d in state.get("carry", [])]
+        n = state["next_round"]
+        if not seeds:
+            seeds, carry, n = carry, [], n + 1
+        return self._loop(seeds, n, carry)
 
     def run_round(self, seeds: Sequence[Candidate], n: int,
                   accept: Callable[[list[ScoredCandidate]], list[ScoredCandidate]]) -> RoundResult:
         """One round: gather, score, accept, record. Returns the result; its `stop_reason` is why the round or the
-        chase ended, if it did."""
+        chase ended, if it did. A low-level step: it does not stop for the round-1 review, so a reviewed chase uses
+        `run` and `resume` instead."""
         result = self._score_round(seeds, n)
         accepted = accept(result.scored) if result.scored else []
         reason = self._finish_round(result, accepted, "auto")
@@ -125,20 +148,45 @@ class Chaser:
 
     # -- the loop -------------------------------------------------------------------------------------------------
 
-    def _loop(self, seeds: list[Candidate], n: int) -> str:
+    def _loop(self, seeds: list[Candidate], n: int, carry: list[Candidate]) -> str:
         while True:
             if not seeds:
+                self._save_state(phase="done", last_reason="no_seeds")
                 return "no_seeds"
             result = self._score_round(seeds, n)
             if n == 1 and self.config.review_first_round and result.scored:
-                self._save_pending(result)
+                self._save_pending(result, carry)
                 return "awaiting_review"
             accepted = accept_above(self.config.threshold)(result.scored)
-            reason = self._finish_round(result, accepted, "auto")
+            reason = self._advance(result, accepted, carry, self._finish_round(result, accepted, "auto"))
             if reason:
                 return reason
-            seeds = [s.candidate for s in accepted]
+            seeds = carry + [s.candidate for s in accepted]
+            carry = []
             n += 1
+
+    def _save_state(self, **fields) -> Path:
+        try:
+            state = load_state(self.articles_dir, self.run_id)
+        except FileNotFoundError:
+            state = {}
+        state.update(fields)
+        state["batch_index"] = self._batch_index
+        return save_state(self.articles_dir, self.run_id, state)
+
+    def _advance(self, result: RoundResult, accepted: list[ScoredCandidate], carry: list[Candidate],
+                 reason: str | None) -> str | None:
+        """Writes what a restart needs and passes the stop reason on."""
+        carried = [c.to_dict() for c in carry + [s.candidate for s in accepted]]
+        if reason in RESUMABLE:
+            self._save_state(phase="ready", next_round=result.round,
+                             next_seeds=[c.to_dict() for c in result.pending_seeds], carry=carried, last_reason=reason)
+        elif reason:
+            self._save_state(phase="done", last_reason=reason)
+        else:
+            self._save_state(phase="ready", next_round=result.round + 1, next_seeds=carried, carry=[],
+                             last_reason=None)
+        return reason
 
     # -- one round ------------------------------------------------------------------------------------------------
 
@@ -146,20 +194,27 @@ class Chaser:
         graphs = {id(g): g for g, _ in self.graphs}.values()
         return sum(getattr(g, "calls", 0) for g in graphs), sum(getattr(g, "cost", 0.0) for g in graphs)
 
+    def _logged_calls(self) -> int:
+        return sum(b.calls for b in roundlog.batches_from_records(roundlog.load_records(self.articles_dir, self.run_id)))
+
     def _failure(self, source: str, reason: str) -> None:
         if self.funnel is not None:
             self.funnel.failure(source, reason)
         else:
-            print(f"WARNING: {source}: {scrub(reason)}")
+            text = f"WARNING: {source}: {scrub(reason)}"
+            print(text.encode("ascii", "backslashreplace").decode("ascii"))
 
     def _score_round(self, seeds: Sequence[Candidate], n: int) -> RoundResult:
         started, (calls0, cost0) = self._clock(), self._usage()
+        logged_calls = self._logged_calls() if self.config.max_calls is not None else 0
+        pending: list[Candidate] = []
+        unasked: list[str] = []
         cands: dict[str, Candidate] = {}
         found_by: dict[str, list[str]] = {}
         seen: set[str] = set()
         stop: str | None = None
         seed_ids: list[str] = []
-        for seed in seeds:
+        for index, seed in enumerate(seeds):
             pid = paper_id_of(seed)
             if pid is None:
                 self._failure("snowball", f"seed {seed.title!r} has no identifier and was skipped")
@@ -167,6 +222,10 @@ class Chaser:
             seed_ids.append(pid)
             for graph, method in self.graphs:
                 label = f"{method}:{pid}"
+                cap = self.config.max_calls
+                if cap is not None and logged_calls + self._usage()[0] - calls0 >= cap:
+                    stop = "max_calls"
+                    break
                 try:
                     limit = self.config.per_seed_limit
                     for cand in islice(getattr(graph, method)(pid, limit), limit):
@@ -194,21 +253,27 @@ class Chaser:
                 if stop:
                     break
             if stop:
+                if stop in RESUMABLE:
+                    pending = list(seeds[index:])
+                else:
+                    unasked = [paper_id_of(s) or s.title for s in seeds[index + 1:]]
                 break
         scored = list(self.score_fn(cands.values())) if cands else []
         calls1, cost1 = self._usage()
         return RoundResult(n, seed_ids, scored, found_by=found_by, stop_reason=stop, already_seen=len(seen),
+                           pending_seeds=pending, unasked=unasked,
                            calls=calls1 - calls0, cost=cost1 - cost0, seconds=self._clock() - started)
 
-    def _save_pending(self, result: RoundResult) -> None:
+    def _save_pending(self, result: RoundResult, carry: list[Candidate]) -> None:
         pending = [{"key": identity.key_for(s.candidate), "candidate": s.candidate.to_dict(), "score": s.score,
                     "scored_from": s.scored_from, "found_by": result.found_by.get(identity.key_for(s.candidate), [])}
                    for s in result.scored]
-        save_state(self.articles_dir, self.run_id, {
-            "phase": "awaiting_review", "pending": pending, "found_by": result.found_by,
-            "round": {"seeds": result.seeds, "stop_reason": result.stop_reason, "already_seen": result.already_seen,
-                      "calls": result.calls, "cost": result.cost, "seconds": result.seconds},
-        })
+        self._save_state(
+            phase="awaiting_review", pending=pending, found_by=result.found_by,
+            pending_seeds=[c.to_dict() for c in result.pending_seeds], carry=[c.to_dict() for c in carry],
+            round={"seeds": result.seeds, "stop_reason": result.stop_reason, "already_seen": result.already_seen,
+                   "calls": result.calls, "cost": result.cost, "seconds": result.seconds},
+        )
 
     def _finish_round(self, result: RoundResult, accepted: list[ScoredCandidate], by: str) -> str | None:
         """Records the accepted candidates, writes the batch, round and decision records, and returns the reason the
@@ -223,7 +288,9 @@ class Chaser:
             directions = {_DIRECTION_OF[r.split(":", 1)[0]] for r in routes}
             recorded = identity.record_relevant(self.manifest, s.candidate, s.score, s.scored_from)
             entry = self.manifest[recorded]
-            entry["cites_seed"] = sorted(set(entry.get("cites_seed") or []) | set(seeds))
+            earlier = entry.get("cites_seed") or []
+            earlier = [earlier] if isinstance(earlier, str) else list(earlier)  # older entries hold one string
+            entry["cites_seed"] = sorted(set(earlier) | set(seeds))
             entry["chase_direction"] = next(iter(directions)) if len(directions) == 1 else "both"
             per_seed.update(seeds)
         result.accepted = accepted
@@ -247,6 +314,8 @@ class Chaser:
                 "kind": "batch", "run_id": self.run_id, "round": n, "index": batch.index, "examined": batch.examined,
                 "new_included": batch.new_included, "included_ids": list(batch.included_ids),
                 "found_by": {k: list(v) for k, v in (batch.found_by or {}).items()},
+                "scored": [{"key": k, "score": sc.score, "scored_from": sc.scored_from,
+                            "found_by": result.found_by.get(k, [])} for k, sc in zip(keys, chunk)],
                 "calls": batch.calls, "cost": batch.cost, "seconds": batch.seconds,
             })
 
@@ -259,7 +328,7 @@ class Chaser:
             "accepted": len(accepted), "accepted_by": by,
             "titles_only": sum(1 for s in result.scored if s.scored_from == "title"),
             "per_seed_accepted": dict(per_seed), "truncated": result.stop_reason if result.stop_reason ==
-            "max_candidates" else None, "stop_reason": reason, "calls": result.calls, "cost": result.cost,
+            "max_candidates" else None, "unasked_seeds": result.unasked, "stop_reason": reason, "calls": result.calls, "cost": result.cost,
             "seconds": result.seconds,
         })
         if reason:
@@ -305,8 +374,8 @@ class Chaser:
                 "results": [{"rule": r.rule, "stop": r.stop, "reason": r.reason, "refused": r.refused,
                              "numbers": dict(r.numbers)} for r in decision.results],
             })
-        if result.stop_reason == "quota":
-            return "quota"
+        if result.stop_reason in RESUMABLE:
+            return result.stop_reason
         if not result.scored:
             return "exhausted"
         if result.round >= cfg.max_rounds:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from discovery.discover_journal_articles.http_utils import FetchError, fetch_with_retries
+from discovery.discover_journal_articles.http_utils import QUOTA_STATUSES, FetchError, fetch_with_retries
 
 _OPENALEX_BASE = "https://api.openalex.org"
 COLUMBIA_ROR = "https://ror.org/00hj8s172"
@@ -195,12 +195,16 @@ def iter_topic_works(keywords: str, mailto: str, batch_size: int, ror: str | Non
         page += 1
 
 
-def resolve_work_by_doi(doi: str, mailto: str) -> Work | None:
+def resolve_work_by_doi(doi: str, mailto: str, raise_on: frozenset[int] = frozenset()) -> Work | None:
+    """None when OpenAlex cannot supply the work. A failure whose HTTP status is in `raise_on` is raised instead, for
+    a caller that must tell a spent budget from a missing paper."""
     try:
         response = fetch_with_retries(
             "GET", f"{_OPENALEX_BASE}/works/https://doi.org/{doi}", params={"mailto": mailto},
         )
-    except FetchError:
+    except FetchError as err:
+        if err.status_code in raise_on:
+            raise
         return None
     if response.status_code != 200:
         return None
@@ -280,13 +284,16 @@ _MAX_IDS_PER_FILTER = 50
 
 def iter_referenced_works(openalex_id: str, mailto: str, batch_size: int):
     """Yields the works a paper cites (its `referenced_works`), resolved in OR-filter batches of at most
-    `batch_size` IDs (never more than 50). A seed OpenAlex cannot supply yields nothing."""
+    `batch_size` IDs (never more than 50). A seed OpenAlex cannot supply yields nothing; a spent budget (402 or 429)
+    and any batch answer that is not a 200 are raised, so they are not mistaken for a paper with no references."""
     try:
         response = fetch_with_retries(
             "GET", f"{_OPENALEX_BASE}/works/{openalex_id}",
             params={"select": "id,referenced_works", "mailto": mailto},
         )
-    except FetchError:
+    except FetchError as err:
+        if err.status_code in QUOTA_STATUSES:
+            raise
         return
     if response.status_code != 200:
         return
@@ -295,8 +302,11 @@ def iter_referenced_works(openalex_id: str, mailto: str, batch_size: int):
     for start in range(0, len(short_ids), size):
         batch = short_ids[start:start + size]
         params = {"filter": "openalex:" + "|".join(batch), "per-page": size, "mailto": mailto}
-        results = fetch_with_retries("GET", f"{_OPENALEX_BASE}/works", params=params).json().get("results", [])
-        for record in results:
+        batch_response = fetch_with_retries("GET", f"{_OPENALEX_BASE}/works", params=params)
+        if batch_response.status_code != 200:
+            raise FetchError(f"unexpected status {batch_response.status_code} resolving referenced works",
+                             status_code=batch_response.status_code)
+        for record in batch_response.json().get("results", []):
             if record.get("type") in _EXCLUDED_WORK_TYPES:
                 continue
             yield _work_from_openalex(record)
